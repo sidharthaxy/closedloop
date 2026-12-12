@@ -1,0 +1,7 @@
+/* Jira's own font and text colour from the ADS tokens (loaded by view.theme.enable()). */
+html, body {
+  font: var(--ds-font-body, normal 400 14px/20px ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, system-ui, "Helvetica Neue", sans-serif);
+  color: var(--ds-text, #172B4D);
+  background: var(--ds-surface, #FFFFFF);
+}
+button, input, select, textarea { font: inherit; }

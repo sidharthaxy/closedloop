@@ -1,15 +1,19 @@
-// ClosedLoop project page. Tabs so far: Data (M2), Demo (M7) and Setup. Overview and Scorecard come
-// in later milestones (guide part 6.2). While the time slider has set a simulated date, a banner on
-// every tab says so, with "Back to today".
+// The ClosedLoop page (Jira Apps menu). Tabs: Overview, Problems, Data, Demo and Setup. While the time
+// slider has set a simulated date, a banner on every tab says so, with "Back to today".
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
+import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
+import OverviewTab from './OverviewTab.jsx';
+import ProblemsTab from './ProblemsTab.jsx';
 import DataTab from './DataTab.jsx';
 import DemoTab from './DemoTab.jsx';
 import SetupTab from './SetupTab.jsx';
-import { Button, colors, errorText } from './ui.jsx';
+import { Box, Button, Heading, Inline, Stack, Text, errorText, xcss } from './ui.jsx';
 
 const TABS = [
+  { id: 'overview', label: 'Overview', Component: OverviewTab },
+  { id: 'problems', label: 'Problems', Component: ProblemsTab },
   { id: 'data', label: 'Data', Component: DataTab },
   { id: 'demo', label: 'Demo', Component: DemoTab },
   { id: 'setup', label: 'Setup', Component: SetupTab },
@@ -17,37 +21,48 @@ const TABS = [
 
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
+const bannerStyle = xcss({
+  backgroundColor: 'color.background.warning', borderRadius: 'radius.large', paddingBlock: 'space.100', paddingInline: 'space.200',
+  marginBlockEnd: 'space.200',
+});
+
 function SimulatedBanner({ appState, onBack, busy, error }) {
   if (!appState?.simDate) return null;
+  const day = daysBetween(appState.origin ?? appState.today, appState.simDate);
   const ahead = daysBetween(appState.today, appState.simDate);
   return (
-    <div
-      role="status"
-      style={{
-        display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: colors.warnBg, border: '1px solid #F5CD47',
-        borderRadius: 4, padding: '8px 12px', margin: '8px 0 12px', fontSize: 14,
-      }}
-    >
-      <span>
-        <strong>Simulated date: {appState.simDate}</strong> ({ahead} day{ahead === 1 ? '' : 's'} after today, {appState.today}).
-        ClosedLoop reads only data up to this date; verdicts made now are marked simulated.
-      </span>
-      <Button kind="subtle" disabled={busy} onClick={onBack}>{busy ? 'Going back…' : 'Back to today'}</Button>
-      {error && <span style={{ color: colors.danger }}>{error}</span>}
-    </div>
+    <Box xcss={bannerStyle} role="status">
+      <Inline space="space.200" alignBlock="center" spread="space-between">
+        <Text>
+          <Text weight="bold">Simulated date:</Text>{' '}
+          {appState.hasFix
+            ? `day ${day} after the fix went live (${appState.simDate}).`
+            : `${appState.simDate}, ${ahead} day${ahead === 1 ? '' : 's'} from today.`}
+          {' '}Every page shows this date until you go back.
+          {error ? ` ${error}` : ''}
+        </Text>
+        <Button appearance="default" loading={busy} onClick={onBack}>Back to today</Button>
+      </Inline>
+    </Box>
   );
 }
 
+const pageStyle = xcss({ paddingInline: 'space.400', paddingBlock: 'space.300', maxWidth: '1200px', marginInline: 'auto' });
+
 export default function App() {
-  const [tab, setTab] = useState('data');
+  const [tab, setTab] = useState(() => Math.max(0, TABS.findIndex((t) => `#${t.id}` === window.location.hash)));
   const [appState, setAppState] = useState(null);
   const [backBusy, setBackBusy] = useState(false);
   const [backError, setBackError] = useState(null);
-  const Current = TABS.find((t) => t.id === tab).Component;
+  const [stamp, setStamp] = useState(0); // bumps when the working date changes, so tabs reload
 
   const refreshAppState = useCallback(async () => {
     try {
-      setAppState(await invoke('getAppState'));
+      const s = await invoke('getAppState');
+      setAppState((old) => {
+        if (old && old.simDate !== s.simDate) setStamp((n) => n + 1);
+        return s;
+      });
     } catch (e) {
       setAppState(null);
     }
@@ -66,29 +81,32 @@ export default function App() {
       setBackBusy(false);
     }
   };
+  const go = useCallback((id) => setTab(TABS.findIndex((t) => t.id === id)), []);
 
   return (
-    <div style={{ fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif', padding: '8px 24px 24px', maxWidth: 1000, color: colors.text }}>
-      <SimulatedBanner appState={appState} onBack={backToToday} busy={backBusy} error={backError} />
-      <div role="tablist" aria-label="ClosedLoop" style={{ display: 'flex', gap: 4, borderBottom: `2px solid ${colors.border}`, marginBottom: 20 }}>
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            type="button"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            style={{
-              background: 'none', border: 0, padding: '8px 12px', fontSize: 14, cursor: 'pointer', fontFamily: 'inherit',
-              color: tab === t.id ? colors.brand : colors.subtle, fontWeight: tab === t.id ? 600 : 400,
-              borderBottom: `2px solid ${tab === t.id ? colors.brand : 'transparent'}`, marginBottom: -2,
-            }}
-          >
-            {t.label}
-          </button>
+    <Box xcss={pageStyle}>
+      <Stack space="space.300">
+        <Inline spread="space-between" alignBlock="start">
+          <Stack space="space.050">
+            <Heading size="large" as="h1">ClosedLoop</Heading>
+            <Text color="color.text.subtle">A quality problem stays open until the data proves it is fixed.</Text>
+          </Stack>
+          {TABS[tab].id !== 'data' && <Button appearance="primary" onClick={() => go('data')}>Import data</Button>}
+        </Inline>
+        <SimulatedBanner appState={appState} onBack={backToToday} busy={backBusy} error={backError} />
+      </Stack>
+      <Tabs id="closedloop-tabs" selected={tab} onChange={setTab}>
+        <TabList>
+          {TABS.map((t) => <Tab key={t.id}>{t.label}</Tab>)}
+        </TabList>
+        {TABS.map((t, i) => (
+          <TabPanel key={t.id}>
+            <Box xcss={xcss({ paddingBlockStart: 'space.300', width: '100%' })}>
+              {i === tab && <t.Component key={t.id === 'demo' ? 'demo' : stamp} appState={appState} refreshAppState={refreshAppState} go={go} />}
+            </Box>
+          </TabPanel>
         ))}
-      </div>
-      <div role="tabpanel"><Current appState={appState} refreshAppState={refreshAppState} /></div>
-    </div>
+      </Tabs>
+    </Box>
   );
 }

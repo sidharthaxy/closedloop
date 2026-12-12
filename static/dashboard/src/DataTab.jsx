@@ -1,72 +1,231 @@
-// Data tab: import CSV files (line data, defects by code, roster, training), download templates,
-// and see what is stored. The file is read in the browser, cut into chunks that fit one job-queue
-// event, and sent through the resolver; the queue job checks the whole file and writes it only if
-// every row is good. This tab polls the import's status row for progress.
+// Data: bring in line data (production file, optional bad parts by type), people and training, and
+// see past imports with what each one found. Every file is checked first; nothing is saved until
+// "Import N rows". Rows are all-or-nothing: a file with any row to fix is not imported.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@forge/bridge';
-import { chunkLines, splitLines, stripBom } from '../../../src/engine/csv.js';
+import Spinner from '@atlaskit/spinner';
+import ProgressBar from '@atlaskit/progress-bar';
+import { cancelChecked, checkFile, checkSummary, confirmChecked } from './importFlow.js';
 import {
-  Button, Notice, ProgressBar, Section, colors, downloadText, errorText, fmt, num, table, td, th,
+  Box, Button, Card, Columns, Heading, Inline, LinkButton, Lozenge, Notice, Section, Stack, Subtle, Text,
+  downloadText, errorText, fmt, tableStyle, td, th, token, when, xcss,
 } from './ui.jsx';
-import DetectionSection from './DetectionSection.jsx';
 
-const CHUNK_BYTES = 64_000; // JSON-encoded; a queue event may be at most 100 KB
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const POLL_MS = 1500;
-const TERMINAL = new Set(['DONE', 'REJECTED', 'FAILED']);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-const STATUS_TEXT = {
-  RECEIVING: 'Waiting for the import job',
-  VALIDATING: 'Checking every row',
-  WRITING: 'Writing',
-  DONE: 'Imported',
-  REJECTED: 'Rejected',
-  FAILED: 'Failed',
-  UNDOING: 'Undoing…',
-  UNDONE: 'Undone',
+const KIND_TEXT = {
+  line: { title: 'Production file', sub: 'Parts made and bad parts, per station, week and shift.', badge: 'REQUIRED', look: 'inprogress' },
+  defects: { title: 'Bad parts by type', sub: 'Splits bad parts into types like “low torque”, so each problem is tracked on its own.', badge: 'OPTIONAL', look: 'default' },
+  roster: { title: 'Roster', sub: 'Who works which station and shift' },
+  training: { title: 'Training records', sub: 'Who is trained on which SOP version' },
 };
+const WRITE_TEXT = { QUEUED: 'Waiting to start', VALIDATING: 'Checking again', WRITING: 'Saving' };
 
 function errorsCsv(errors) {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  return ['line,column,value,problem', ...errors.map((e) => [e.line || '', q(e.column), q(e.value), q(e.message)].join(','))].join('\n') + '\n';
+  return ['file,line,column,value,problem', ...errors.map((e) => [q(e.file), e.line || '', q(e.column), q(e.value), q(e.message)].join(','))].join('\n') + '\n';
 }
 
-/** The browser's file picker has no clear button; this one empties the picker and the state. */
-function ClearFile({ name, inputRef, onClear, disabled }) {
+/** A hidden file input behind an ADS button. */
+function FilePick({ file, onPick, disabled, label = 'Choose CSV file' }) {
+  const input = useRef(null);
   return (
-    <button
-      type="button"
-      aria-label={`Remove ${name}`}
-      title={`Remove ${name}`}
-      disabled={disabled}
-      onClick={() => { if (inputRef.current) inputRef.current.value = ''; onClear(); }}
-      style={{
-        border: 0, background: '#E9EBEE', color: colors.text, borderRadius: 12, width: 24, height: 24,
-        cursor: disabled ? 'default' : 'pointer', fontSize: 15, lineHeight: '24px', padding: 0, opacity: disabled ? 0.55 : 1,
-      }}
-    >
-      ×
-    </button>
+    <Inline space="space.100" alignBlock="center" shouldWrap>
+      <input
+        ref={input} type="file" accept=".csv,text/csv" hidden
+        onChange={(e) => { onPick(e.target.files?.[0] ?? null); e.target.value = ''; }}
+      />
+      <Button onClick={() => input.current?.click()} disabled={disabled}>{file ? 'Choose another file' : label}</Button>
+      {file && (
+        <Inline space="space.050" alignBlock="center">
+          <Text weight="medium">{file.name}</Text>
+          <Button appearance="subtle" spacing="compact" disabled={disabled} onClick={() => onPick(null)} aria-label={`Remove ${file.name}`}>Remove</Button>
+        </Inline>
+      )}
+    </Inline>
   );
+}
+
+function UploadButton({ onPick, disabled }) {
+  const input = useRef(null);
+  return (
+    <>
+      <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={(e) => { onPick(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+      <Button onClick={() => input.current?.click()} disabled={disabled}>Upload</Button>
+    </>
+  );
+}
+
+function Progress({ p }) {
+  if (!p) return null;
+  const text = p.phase === 'setup' ? 'Updating the database first. This takes up to a minute…'
+    : p.phase === 'sending' ? `Sending ${p.name}: part ${fmt(p.done + 1)} of ${fmt(p.total)}`
+      : p.phase === 'checking' ? `Checking every row of ${p.name}…`
+        : p.phase === 'writing' ? `${WRITE_TEXT[p.status] ?? 'Saving'} ${p.name}${p.status === 'WRITING' && p.total ? `: ${fmt(p.done)} of ${fmt(p.total)} rows` : '…'}`
+          : '';
+  const value = p.phase === 'sending' && p.total ? (p.done + 1) / p.total : p.phase === 'writing' && p.status === 'WRITING' && p.total ? p.done / p.total : undefined;
+  return (
+    <Stack space="space.075">
+      <ProgressBar value={value} isIndeterminate={value === undefined} ariaLabel={text} />
+      <Subtle>{text}</Subtle>
+    </Stack>
+  );
+}
+
+/** "Ready to import" after a check: counts, problems, and Import / Fix the file first. */
+function CheckResult({ checks, onImport, onCancel, writing }) {
+  const [all, setAll] = useState(false);
+  const sums = checks.map((c) => ({ ...c, sum: checkSummary(c.row) }));
+  const ok = sums.every((c) => c.row.status === 'CHECKED');
+  const good = sums.reduce((n, c) => n + (c.sum.good ?? 0), 0);
+  const bad = sums.reduce((n, c) => n + c.sum.bad, 0);
+  const first = sums[0];
+  const errors = sums.flatMap((c) => c.sum.errors.map((e) => ({ ...e, file: c.row.file_name })));
+  const shown = all ? errors : errors.slice(0, 8);
+  const big = (n, label, color) => (
+    <Stack space="space.025">
+      <span style={{ font: token('font.heading.large'), color: token(color) }}>{n}</span>
+      <Subtle size="medium">{label}</Subtle>
+    </Stack>
+  );
+  return (
+    <Card>
+      <Stack space="space.200">
+        <Heading size="small" as="h3">{ok ? 'Ready to import' : 'Some rows need fixing'}</Heading>
+        <Inline space="space.600" shouldWrap>
+          {big(fmt(good), 'rows look good', 'color.text.success')}
+          {first?.sum.stations !== null && first?.sum.stations !== undefined && big(fmt(first.sum.stations), `stations${first.sum.newStations ? `, ${fmt(first.sum.newStations)} of them new` : ''}`, 'color.text')}
+          {big(fmt(bad), bad === 1 ? 'row needs fixing' : 'rows need fixing', bad ? 'color.text.danger' : 'color.text.subtlest')}
+        </Inline>
+        {sums.filter((c) => c.row.status === 'FAILED').map((c) => (
+          <Notice key={c.row.id} tone="danger" title={`${c.row.file_name} could not be checked`}>{c.row.message ?? 'Try again.'}</Notice>
+        ))}
+        {errors.length > 0 && (
+          <Stack space="space.075">
+            {shown.map((e, i) => (
+              <Text key={i}>
+                {e.line ? `Row ${fmt(e.line)}` : e.file}{checks.length > 1 && e.line ? ` of ${e.file}` : ''}: {e.message}
+              </Text>
+            ))}
+            <Inline space="space.200">
+              {errors.length > shown.length && <LinkButton onClick={() => setAll(true)}>Show all {fmt(errors.length)}</LinkButton>}
+              <LinkButton onClick={() => downloadText('problems.csv', errorsCsv(errors))}>Download the list</LinkButton>
+            </Inline>
+          </Stack>
+        )}
+        {writing ? <Progress p={writing} /> : (
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            {ok ? (
+              <>
+                <Button appearance="primary" onClick={onImport}>Import {fmt(good)} rows</Button>
+                <Button appearance="subtle" onClick={onCancel}>Cancel</Button>
+              </>
+            ) : (
+              <>
+                <Button appearance="primary" onClick={onCancel}>Fix the file first</Button>
+                <Subtle>Nothing was saved. Fix these rows and check the file again.</Subtle>
+              </>
+            )}
+          </Inline>
+        )}
+      </Stack>
+    </Card>
+  );
+}
+
+/** The check, confirm, cancel cycle for one group of files (line data, roster or training). */
+function useImport(onSaved) {
+  const [progress, setProgress] = useState(null);
+  const [checks, setChecks] = useState(null); // [{ kind, row }]
+  const [writing, setWriting] = useState(null);
+  const [error, setError] = useState(null);
+  const [saved, setSaved] = useState(null);
+
+  const check = async (files) => {
+    setError(null); setSaved(null); setChecks(null);
+    const out = [];
+    try {
+      for (const f of files) {
+        const name = f.file.name;
+        setProgress({ phase: 'sending', name, done: 0, total: 1 });
+        const row = await checkFile(f.kind, f.file, {
+          runDetection: f.runDetection ?? true,
+          batchId: f.withLine ? out[0]?.row.id : null,
+          onProgress: (p) => setProgress({ ...p, name }),
+        });
+        out.push({ kind: f.kind, row });
+        if (row.status !== 'CHECKED') break; // the bad parts file is not checked against a rejected production file
+      }
+      setChecks(out);
+    } catch (e) {
+      setError(errorText(e));
+      await Promise.all(out.map((c) => cancelChecked(c.row.id)));
+    } finally {
+      setProgress(null);
+    }
+  };
+  const confirm = async () => {
+    setError(null);
+    const done = [];
+    try {
+      for (const c of checks) {
+        const name = c.row.file_name;
+        setWriting({ phase: 'writing', name, status: 'QUEUED' });
+        const row = await confirmChecked(c.row.id, (r) => setWriting({
+          phase: 'writing', name, status: r.status, done: Number(r.rows_written ?? 0), total: Number(r.rows_to_write ?? 0),
+        }));
+        done.push(row);
+        if (row.status !== 'DONE') throw new Error(`${name} was not saved: ${row.message ?? row.status.toLowerCase()}`);
+      }
+      setSaved(done);
+      setChecks(null);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setWriting(null);
+      onSaved?.();
+    }
+  };
+  const cancel = async () => {
+    const ids = (checks ?? []).filter((c) => c.row.status === 'CHECKED').map((c) => c.row.id);
+    setChecks(null);
+    await Promise.all(ids.map(cancelChecked));
+  };
+  return { progress, checks, writing, error, saved, check, confirm, cancel, busy: Boolean(progress || writing), clearSaved: () => setSaved(null) };
+}
+
+function savedText(rows) {
+  return rows.map((r) => {
+    const parts = [
+      Number(r.rows_new) ? `${fmt(r.rows_new)} new` : null,
+      Number(r.rows_changed) ? `${fmt(r.rows_changed)} changed` : null,
+      Number(r.rows_unchanged) ? `${fmt(r.rows_unchanged)} already there` : null,
+    ].filter(Boolean);
+    return `${r.file_name}: ${fmt(r.rows_to_write ?? r.rows_total)} rows saved${parts.length ? ` (${parts.join(', ')})` : ''}.`;
+  }).join(' ');
+}
+
+const isTrue = (v) => v === true || Number(v) === 1;
+
+function foundLook(r) {
+  if (r.status === 'UNDONE') return { text: 'Undone' };
+  if (r.status === 'UNDOING') return { text: 'Undoing…' };
+  if (r.status === 'REJECTED') return { text: `Not imported: ${fmt(r.error_count)} problem${Number(r.error_count) === 1 ? '' : 's'}`, lozenge: 'removed' };
+  if (r.status === 'FAILED') return { text: 'Failed', lozenge: 'removed' };
+  if (r.status !== 'DONE') return { text: 'Importing…' };
+  if (r.kind === 'roster') return { text: 'Roster updated' };
+  if (r.kind === 'training') return { text: 'Training records updated' };
+  if (r.kind !== 'line' && r.kind !== 'defects') return { text: r.message ?? 'Imported' };
+  if (!r.found) return { text: r.kind === 'line' && !isTrue(r.run_detection) ? 'Checked with its bad parts file' : 'Checking stations…' };
+  return { text: r.found, lozenge: /new problem|known problem/.test(r.found) ? 'removed' : null };
 }
 
 export default function DataTab() {
   const [overview, setOverview] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const [kind, setKind] = useState('line');
-  const [file, setFile] = useState(null);
-  const [defectsFile, setDefectsFile] = useState(null); // optional, with line data
-  const [step, setStep] = useState(null); // which file of a pair is being imported
-  const [detectionWait, setDetectionWait] = useState(null); // { importId } of the import that queued detection
-  const [phase, setPhase] = useState('idle'); // idle | sending | setup | processing
-  const [sent, setSent] = useState({ done: 0, total: 0 });
-  const [importRow, setImportRow] = useState(null);
-  const [runError, setRunError] = useState(null);
-  const [showAll, setShowAll] = useState(false);
-  const fileInput = useRef(null);
-  const defectsInput = useRef(null);
+  const [lineFile, setLineFile] = useState(null);
+  const [defectsFile, setDefectsFile] = useState(null);
+  const [confirmUndo, setConfirmUndo] = useState(null);
+  const [undoError, setUndoError] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -76,18 +235,23 @@ export default function DataTab() {
       setLoadError(errorText(e));
     }
   }, []);
-
   useEffect(() => { refresh(); }, [refresh]);
 
-  // Undo import: a confirmation on the row, then the queued job; the table polls until it is done.
-  const [confirmUndo, setConfirmUndo] = useState(null); // batch id
-  const [undoError, setUndoError] = useState(null);
-  const undoing = overview?.imports?.some((r) => r.status === 'UNDOING');
+  const lineImport = useImport(refresh);
+  const rosterImport = useImport(refresh);
+  const trainingImport = useImport(refresh);
+  const anyBusy = lineImport.busy || rosterImport.busy || trainingImport.busy;
+
+  const imports = (overview?.imports ?? []).filter((r) => !isTrue(r.check_only) && r.status !== 'CANCELLED');
+  const undoing = imports.some((r) => r.status === 'UNDOING');
+  const waitingFound = imports.some((r) => foundLook(r).text === 'Checking stations…'
+    && Date.now() - Date.parse(`${String(r.created_at).replace(' ', 'T').replace(/Z?$/, 'Z')}`) < 10 * 60_000);
   useEffect(() => {
-    if (!undoing) return undefined;
+    if (!undoing && !waitingFound) return undefined;
     const t = setTimeout(refresh, 3000);
     return () => clearTimeout(t);
-  }, [undoing, overview, refresh]);
+  }, [undoing, waitingFound, overview, refresh]);
+
   async function undo(batchId) {
     setUndoError(null);
     setConfirmUndo(null);
@@ -100,327 +264,160 @@ export default function DataTab() {
     }
   }
 
-  const format = overview?.formats.find((f) => f.kind === kind);
-  const busy = phase !== 'idle';
-
-  async function waitForSetup() {
-    for (let i = 0; i < 60; i += 1) {
-      await sleep(3000);
-      const s = await invoke('getSetupStatus');
-      if (!s.pending.length && !s.missing.length) return;
-    }
-    throw new Error('The database update is taking too long. Open the Setup tab and check it.');
-  }
-
-  /** Imports one file and waits for its result. Returns the final imports row. */
-  async function importOne(kindToSend, theFile, runDetection, batchId = null) {
-    if (theFile.size > MAX_FILE_BYTES) throw new Error(`${theFile.name} is larger than 20 MB. Split it into smaller files.`);
-    setPhase('sending');
-    setImportRow(null);
-    const lines = splitLines(stripBom(await theFile.text()));
-    if (!lines.length || !lines[0].trim()) throw new Error(`${theFile.name} is empty, or its first line (the header) is blank.`);
-    const [header, ...data] = lines;
-    while (data.length && !data[data.length - 1].trim()) data.pop();
-    const chunks = chunkLines(data, 2, CHUNK_BYTES);
-    setSent({ done: 0, total: chunks.length });
-
-    const input = { kind: kindToSend, fileName: theFile.name, header, totalChunks: chunks.length, runDetection, ...(batchId ? { batchId } : {}) };
-    let started = await invoke('startImport', input);
-    if (started.needsSetup) {
-      setPhase('setup');
-      await waitForSetup();
-      setPhase('sending');
-      started = await invoke('startImport', input);
-    }
-    if (started.error) throw new Error(`${theFile.name}: ${started.error}`);
-
-    for (const [seq, c] of chunks.entries()) {
-      const r = await invoke('importChunk', { importId: started.importId, seq, firstLine: c.firstLine, text: c.text });
-      if (r.error) throw new Error(`Sending part ${seq + 1} of ${chunks.length}: ${r.error}`);
-      setSent({ done: seq + 1, total: chunks.length });
-    }
-
-    setPhase('processing');
-    for (;;) {
-      const row = await invoke('getImport', { importId: started.importId });
-      if (row.error) throw new Error(row.error);
-      setImportRow(row);
-      if (TERMINAL.has(row.status)) return row;
-      await sleep(POLL_MS);
-    }
-  }
-
-  async function runImport() {
-    if (!file || busy) return;
-    setRunError(null);
-    setImportRow(null);
-    setShowAll(false);
-    try {
-      const pair = kind === 'line' && defectsFile;
-      setStep(pair ? `1 of 2: ${file.name}` : null);
-      // Line data sent with its defects file: detection waits for the defects file.
-      let last = await importOne(kind, file, !pair);
-      if (pair && last.status === 'DONE') {
-        setStep(`2 of 2: ${defectsFile.name}`);
-        // The defects file joins the line data's batch: one "Undo import" removes both.
-        last = await importOne('defects', defectsFile, true, last.id);
-      } else if (pair) {
-        setRunError(`${file.name} was not imported, so ${defectsFile.name} was not sent either.`);
-      }
-      // A finished line data or defects import queues detection; the section below waits for it.
-      if (last.status === 'DONE' && (last.kind === 'line' || last.kind === 'defects')) setDetectionWait({ importId: last.id });
-      await refresh();
-    } catch (e) {
-      setRunError(errorText(e));
-    } finally {
-      setPhase('idle');
-      setStep(null);
-    }
-  }
-
-  const st = importRow?.status;
-  const errors = importRow?.errors ?? [];
-  const shown = showAll ? errors : errors.slice(0, 50);
+  const template = (kind) => {
+    const f = overview?.formats.find((x) => x.kind === kind);
+    if (f) downloadText(f.fileName, f.template);
+  };
+  const checkLine = () => lineImport.check([
+    { kind: 'line', file: lineFile, runDetection: !defectsFile },
+    ...(defectsFile ? [{ kind: 'defects', file: defectsFile, withLine: true }] : []),
+  ]);
 
   return (
-    <div>
-      {loadError && <Notice tone="danger">Could not load the Data tab: {loadError}</Notice>}
+    <Stack space="space.400">
+      {loadError && <Notice tone="danger" title="Could not load the Data tab">{loadError}</Notice>}
       {overview?.pending?.length > 0 && (
-        <Notice tone="warn">
-          The database needs an update ({overview.pending.length} change{overview.pending.length === 1 ? '' : 's'}).
-          It runs by itself when you start an import, or from the Setup tab.
-        </Notice>
+        <Notice tone="warn">The database needs an update. It runs by itself when you check a file, or from the Setup tab.</Notice>
       )}
 
-      <Section title="Import a CSV file">
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }} role="radiogroup" aria-label="What the file holds">
-          {(overview?.formats ?? []).map((f) => (
-            <label
-              key={f.kind}
-              style={{
-                border: `1px solid ${kind === f.kind ? colors.brand : colors.border}`, borderRadius: 4, padding: '6px 10px',
-                cursor: busy ? 'default' : 'pointer', background: kind === f.kind ? '#E9F2FF' : '#fff',
-              }}
-            >
-              <input
-                type="radio"
-                name="kind"
-                value={f.kind}
-                checked={kind === f.kind}
-                disabled={busy}
-                onChange={() => setKind(f.kind)}
-                style={{ marginRight: 6 }}
-              />
-              {f.label}
-            </label>
-          ))}
-        </div>
-        {format && (
-          <p style={{ margin: '0 0 10px', color: colors.subtle, fontSize: 13 }}>
-            Columns: <code>{format.columns.join(', ')}</code>. {format.help}
-          </p>
-        )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".csv,text/csv"
-            disabled={busy}
-            aria-label="CSV file"
-            onChange={(e) => { setFile(e.target.files?.[0] ?? null); setImportRow(null); setRunError(null); }}
-          />
-          {file && <ClearFile name={file.name} inputRef={fileInput} disabled={busy} onClear={() => { setFile(null); setImportRow(null); setRunError(null); }} />}
-          <Button disabled={!file || busy || !overview} onClick={runImport}>
-            {busy ? 'Importing…' : kind === 'line' && defectsFile ? 'Import both files' : `Import ${format ? format.label.toLowerCase() : ''}`}
-          </Button>
-        </div>
-        {kind === 'line' && (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontSize: 13 }}>
-            <label htmlFor="defects-file" style={{ color: colors.subtle }}>Defects by code for the same weeks (optional):</label>
-            <input
-              id="defects-file"
-              ref={defectsInput}
-              type="file"
-              accept=".csv,text/csv"
-              disabled={busy}
-              onChange={(e) => { setDefectsFile(e.target.files?.[0] ?? null); setImportRow(null); setRunError(null); }}
+      <Box as="section">
+        <Stack space="space.200">
+          <Stack space="space.050">
+            <Heading size="medium" as="h2">Bring in your line data</Heading>
+            <Text color="color.text.subtle">How many parts each station made per week, and how many were bad. ClosedLoop checks every station after each import.</Text>
+          </Stack>
+          {lineImport.checks ? (
+            <CheckResult
+              checks={lineImport.checks}
+              writing={lineImport.writing}
+              onImport={async () => { await lineImport.confirm(); setLineFile(null); setDefectsFile(null); }}
+              onCancel={lineImport.cancel}
             />
-            {defectsFile && <ClearFile name={defectsFile.name} inputRef={defectsInput} disabled={busy} onClear={() => setDefectsFile(null)} />}
-          </div>
-        )}
-        {kind === 'line' && (
-          <p style={{ margin: '6px 0 0', color: colors.subtle, fontSize: 13 }}>
-            Detection runs after the import. Send the defects file here too, so CAPAs are opened for the right defect
-            code; without it every defect counts as QC_FAIL.
-          </p>
-        )}
-        {step && <div style={{ fontSize: 13, marginTop: 8 }}>Importing file {step}</div>}
-
-        {phase === 'setup' && <Notice tone="warn">Updating the database first. This takes up to a minute…</Notice>}
-        {phase === 'sending' && sent.total > 0 && (
-          <ProgressBar value={sent.done} max={sent.total} label={`Sending part ${fmt(sent.done)} of ${fmt(sent.total)}`} />
-        )}
-        {importRow && !TERMINAL.has(st) && (
-          <>
-            {st === 'RECEIVING' && (
-              <ProgressBar value={importRow.chunks_received} max={importRow.total_chunks}
-                label={`${STATUS_TEXT[st]}: ${fmt(importRow.chunks_received)} of ${fmt(importRow.total_chunks)} parts received`} />
-            )}
-            {st === 'VALIDATING' && <ProgressBar value={0} max={1} label={`${STATUS_TEXT[st]} (${fmt(importRow.rows_total)} rows)…`} />}
-            {st === 'WRITING' && (
-              <ProgressBar value={importRow.rows_written} max={importRow.rows_to_write}
-                label={`${STATUS_TEXT[st]}: ${fmt(importRow.rows_written)} of ${fmt(importRow.rows_to_write)} rows`} />
-            )}
-            {importRow.message && <div style={{ fontSize: 13, color: colors.subtle }}>{importRow.message}</div>}
-          </>
-        )}
-        {runError && <Notice tone="danger">{runError}</Notice>}
-
-        {st === 'DONE' && (
-          <Notice tone="success">
-            <strong>{importRow.file_name} imported.</strong> {importRow.message}
-          </Notice>
-        )}
-        {st === 'FAILED' && <Notice tone="danger"><strong>Import failed.</strong> {importRow.message}</Notice>}
-        {st === 'REJECTED' && (
-          <>
-            <Notice tone="danger"><strong>{importRow.file_name} was not imported.</strong> {importRow.message}</Notice>
-            <table style={table}>
-              <thead>
-                <tr><th style={{ ...th, width: 60 }}>Line</th><th style={{ ...th, width: 120 }}>Column</th><th style={th}>Problem</th></tr>
-              </thead>
-              <tbody>
-                {shown.map((e, i) => (
-                  <tr key={i}>
-                    <td style={num}>{e.line || '–'}</td>
-                    <td style={td}><code>{e.column || '–'}</code></td>
-                    <td style={td}>{e.message}</td>
-                  </tr>
+          ) : (
+            <>
+              <Columns min={300} gap="space.200">
+                {[['line', lineFile, setLineFile], ['defects', defectsFile, setDefectsFile]].map(([kind, file, set]) => (
+                  <Card key={kind} look="dashed">
+                    <Stack space="space.150">
+                      <Box><Lozenge appearance={KIND_TEXT[kind].look}>{KIND_TEXT[kind].badge}</Lozenge></Box>
+                      <Stack space="space.050">
+                        <Heading size="xsmall" as="h3">{KIND_TEXT[kind].title}</Heading>
+                        <Subtle size="medium">{KIND_TEXT[kind].sub}</Subtle>
+                      </Stack>
+                      <FilePick file={file} onPick={set} disabled={anyBusy} />
+                      <Box><LinkButton onClick={() => template(kind)} disabled={!overview}>Download template</LinkButton></Box>
+                    </Stack>
+                  </Card>
                 ))}
-              </tbody>
-            </table>
-            <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
-              {errors.length > shown.length && (
-                <Button kind="subtle" onClick={() => setShowAll(true)}>Show all {fmt(errors.length)}</Button>
+              </Columns>
+              {lineImport.progress ? <Progress p={lineImport.progress} /> : (
+                <Inline space="space.150" alignBlock="center">
+                  <Button appearance="primary" disabled={!lineFile || anyBusy || !overview} onClick={checkLine}>Check files</Button>
+                  <Subtle size="medium">{lineFile || !defectsFile ? 'Nothing is saved until you confirm.' : 'Choose the production file too: bad parts by type go with it.'}</Subtle>
+                </Inline>
               )}
-              <Button kind="subtle" onClick={() => downloadText(`errors_${importRow.file_name || 'import.csv'}`, errorsCsv(errors))}>
-                Download the error list
-              </Button>
-              {importRow.error_count > errors.length && (
-                <span style={{ fontSize: 13, color: colors.subtle }}>
-                  The first {fmt(errors.length)} of {fmt(importRow.error_count)} problems are kept.
-                </span>
-              )}
-            </div>
-          </>
-        )}
-      </Section>
-
-      <DetectionSection
-        detection={overview?.detection ?? null}
-        disabled={busy || !overview || overview?.pending?.length > 0}
-        waitForImport={detectionWait?.importId ?? null}
-        onRefresh={refresh}
-        onWaitDone={() => setDetectionWait(null)}
-      />
-
-      <Section title="Templates">
-        <p style={{ margin: '0 0 8px', fontSize: 13, color: colors.subtle }}>
-          Import in this order: line data, then defects by code (optional), then roster, then training.
-        </p>
-        <table style={table}>
-          <thead><tr><th style={th}>File</th><th style={th}>Columns</th><th style={th} /></tr></thead>
-          <tbody>
-            {(overview?.formats ?? []).map((f) => (
-              <tr key={f.kind}>
-                <td style={td}>{f.label}</td>
-                <td style={td}><code>{f.columns.join(', ')}</code></td>
-                <td style={{ ...td, textAlign: 'right' }}>
-                  <Button kind="subtle" onClick={() => downloadText(f.fileName, f.template)}>Download {f.fileName}</Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Section>
-
-      <Section title="Stored in ClosedLoop" aside={<Button kind="subtle" disabled={busy} onClick={refresh}>Refresh</Button>}>
-        {overview?.summary ? (
-          <table style={{ ...table, width: 'auto', minWidth: 360 }}>
-            <tbody>
-              {[
-                ['Lines', overview.summary.lines],
-                ['Stations', overview.summary.stations],
-                ['Line data rows (station × week × shift), from CSV', overview.summary.productionCsv],
-                ['Defect code rows, from CSV', overview.summary.defectsCsv],
-                ['Roster rows', overview.summary.roster],
-                ['SOP training records', overview.summary.sopTraining],
-              ].map(([label, n]) => (
-                <tr key={label}><td style={td}>{label}</td><td style={num}>{fmt(n)}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        ) : <p style={{ color: colors.subtle }}>{overview ? 'Available after the database update.' : 'Loading…'}</p>}
-      </Section>
-
-      {overview?.imports?.length > 0 && (
-        <Section title="Recent imports">
-          <p style={{ margin: '0 0 10px', fontSize: 13, color: colors.subtle }}>
-            Undo import removes the rows of that import (line data with its defects file count as one), checks the
-            stations again, dismisses signals that no longer hold and closes a CAPA that came only from that data,
-            with a comment in Jira. Jira issues are never deleted.
-          </p>
-          {undoError && <Notice tone="danger">{undoError}</Notice>}
-          {overview.undo && (
-            <Notice tone={overview.undo.status === 'DONE' ? 'info' : 'danger'}>
-              <strong>Last undo</strong> ({String(overview.undo.at).slice(0, 16).replace('T', ' ')} UTC): {overview.undo.message}
+            </>
+          )}
+          {lineImport.error && <Notice tone="danger">{lineImport.error}</Notice>}
+          {lineImport.saved && (
+            <Notice tone="success" title="Imported">
+              {`${savedText(lineImport.saved)} ClosedLoop is checking every station now; Past imports shows what it finds.`}
             </Notice>
           )}
-          <table style={table}>
-            <thead>
-              <tr>
-                <th style={th}>When (UTC)</th><th style={th}>File</th><th style={th}>Type</th><th style={th}>Result</th>
-                <th style={{ ...th, textAlign: 'right' }}>Rows</th><th style={{ ...th, textAlign: 'right' }}>New</th>
-                <th style={{ ...th, textAlign: 'right' }}>Changed</th><th style={{ ...th, textAlign: 'right' }}>Unchanged</th>
-                <th style={th} aria-label="Undo" />
-              </tr>
-            </thead>
-            <tbody>
-              {overview.imports.map((r) => (
-                <tr key={r.id}>
-                  <td style={td}>{String(r.created_at).slice(0, 16).replace('T', ' ')}</td>
-                  <td style={td}>{r.file_name}</td>
-                  <td style={td}>{overview.formats.find((f) => f.kind === r.kind)?.label ?? r.kind}</td>
-                  <td style={{ ...td, color: r.status === 'DONE' ? colors.success : r.status === 'REJECTED' || r.status === 'FAILED' ? colors.danger : colors.text }}>
-                    {STATUS_TEXT[r.status] ?? r.status}{r.status === 'REJECTED' ? ` (${fmt(r.error_count)} problems)` : ''}
-                  </td>
-                  <td style={num}>{fmt(r.rows_total)}</td>
-                  <td style={num}>{r.status === 'DONE' ? fmt(r.rows_new) : '–'}</td>
-                  <td style={num}>{r.status === 'DONE' ? fmt(r.rows_changed) : '–'}</td>
-                  <td style={num}>{r.status === 'DONE' ? fmt(r.rows_unchanged) : '–'}</td>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
-                    {!r.batch_id ? (
-                      <span style={{ fontSize: 12, color: colors.subtle }} title="Import the same file again, then undo the new import.">
-                        Before batches: import again to undo
-                      </span>
-                    ) : r.batch_id !== r.id ? (
-                      <span style={{ fontSize: 12, color: colors.subtle }}>with its line data</span>
-                    ) : r.status === 'DONE' && confirmUndo === r.id ? (
-                      <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                        <span style={{ fontSize: 12 }}>Remove this data?</span>
-                        <Button kind="danger" onClick={() => undo(r.id)}>Undo</Button>
-                        <Button kind="subtle" onClick={() => setConfirmUndo(null)}>Cancel</Button>
-                      </span>
-                    ) : r.status === 'DONE' ? (
-                      <Button kind="subtle" disabled={busy || undoing} onClick={() => setConfirmUndo(r.id)}>Undo import</Button>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Section>
-      )}
-    </div>
+          <details style={{ border: `${token('border.width')} solid ${token('color.border')}`, borderRadius: token('radius.large'), padding: `${token('space.150')} ${token('space.200')}` }}>
+            <summary style={{ cursor: 'pointer', font: token('font.heading.xsmall') }}>What should the files look like?</summary>
+            <Box xcss={xcss({ paddingBlockStart: 'space.150' })}>
+              <Stack space="space.150">
+                <Text>One row per station, week and shift. A new station code such as L2_S32 adds Line 2, Station 32. Importing the same file again never adds duplicates.</Text>
+                {(overview?.formats ?? []).map((f) => (
+                  <Stack key={f.kind} space="space.050">
+                    <Text weight="bold">{KIND_TEXT[f.kind]?.title ?? f.label} ({f.fileName})</Text>
+                    <Box>
+                      <code style={{ font: token('font.code'), background: token('color.background.neutral'), padding: `${token('space.025')} ${token('space.100')}`, borderRadius: token('radius.small') }}>{f.columns.join(', ')}</code>
+                    </Box>
+                    <Subtle>{f.help}</Subtle>
+                  </Stack>
+                ))}
+              </Stack>
+            </Box>
+          </details>
+        </Stack>
+      </Box>
+
+      <Section title="People and training">
+        <Columns min={300} gap="space.200">
+          {[['roster', rosterImport], ['training', trainingImport]].map(([kind, flow]) => (
+            <Card key={kind}>
+              <Stack space="space.150">
+                <Inline spread="space-between" alignBlock="center" space="space.150">
+                  <Stack space="space.025">
+                    <Text weight="bold">{KIND_TEXT[kind].title}</Text>
+                    <Subtle>{KIND_TEXT[kind].sub}</Subtle>
+                  </Stack>
+                  {!flow.checks && !flow.progress && (
+                    <UploadButton disabled={anyBusy || !overview} onPick={(file) => file && flow.check([{ kind, file }])} />
+                  )}
+                </Inline>
+                {flow.progress && <Progress p={flow.progress} />}
+                {flow.checks && <CheckResult checks={flow.checks} writing={flow.writing} onImport={flow.confirm} onCancel={flow.cancel} />}
+                {flow.error && <Notice tone="danger">{flow.error}</Notice>}
+                {flow.saved && <Text color="color.text.success">{savedText(flow.saved)}</Text>}
+                {!flow.checks && <Box><LinkButton onClick={() => template(kind)} disabled={!overview}>Download template</LinkButton></Box>}
+              </Stack>
+            </Card>
+          ))}
+        </Columns>
+      </Section>
+
+      <Section title="Past imports">
+        {undoError && <Notice tone="danger">{undoError}</Notice>}
+        {overview?.undo && (
+          <Notice tone={overview.undo.status === 'DONE' ? 'info' : 'danger'} title={`Last undo, ${when(overview.undo.at)}`}>{overview.undo.message}</Notice>
+        )}
+        {!overview ? <Spinner label="Loading" /> : imports.length ? (
+          <Card look="flush">
+            <table style={tableStyle}>
+              <thead>
+                <tr><th style={th}>File</th><th style={th}>Rows</th><th style={th}>When</th><th style={th}>What it found</th><th style={th}><span hidden>Undo</span></th></tr>
+              </thead>
+              <tbody>
+                {imports.map((r) => {
+                  const f = foundLook(r);
+                  return (
+                    <tr key={r.id}>
+                      <td style={td}><Text weight="medium">{r.file_name}</Text></td>
+                      <td style={td}>{fmt(r.rows_total)}</td>
+                      <td style={td}>{when(r.created_at)}</td>
+                      <td style={td}>{f.lozenge ? <Lozenge appearance={f.lozenge}>{f.text}</Lozenge> : <Text>{f.text}</Text>}</td>
+                      <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                        {r.status !== 'DONE' ? null : !r.batch_id ? (
+                          <Subtle>Import it again to undo</Subtle>
+                        ) : r.batch_id !== r.id ? (
+                          <Subtle>Undone with its production file</Subtle>
+                        ) : confirmUndo === r.id ? (
+                          <Inline space="space.075" alignBlock="center">
+                            <Text size="small">Remove this data?</Text>
+                            <Button appearance="danger" spacing="compact" onClick={() => undo(r.id)}>Undo</Button>
+                            <Button appearance="subtle" spacing="compact" onClick={() => setConfirmUndo(null)}>Keep</Button>
+                          </Inline>
+                        ) : (
+                          <LinkButton disabled={anyBusy || undoing} onClick={() => setConfirmUndo(r.id)}>Undo</LinkButton>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </Card>
+        ) : <Subtle size="medium">No imports yet.</Subtle>}
+        <Box xcss={xcss({ paddingBlockStart: 'space.100' })}>
+          <Subtle>
+            Undo removes the rows of that import (a production file and its bad parts file count as one), checks the stations
+            again and closes a CAPA that came only from that data, with a comment in Jira. Jira issues are never deleted.
+          </Subtle>
+        </Box>
+      </Section>
+    </Stack>
   );
 }

@@ -4,15 +4,15 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { invoke, router } from '@forge/bridge';
-import { Button, Notice, Section, colors, errorText } from './ui.jsx';
+import { Button, Notice, Section, colors, errorText, token } from './ui.jsx';
 
 const ICON = {
   done: { mark: '✓', color: colors.success, bg: colors.successBg, text: 'Done' },
-  todo: { mark: '○', color: colors.subtle, bg: '#E9EBEE', text: 'To do' },
-  waiting: { mark: '…', color: colors.subtle, bg: '#E9EBEE', text: 'Waiting' },
+  todo: { mark: '○', color: colors.subtle, bg: colors.surface, text: 'To do' },
+  waiting: { mark: '…', color: colors.subtle, bg: colors.surface, text: 'Waiting' },
   blocked: { mark: '!', color: colors.danger, bg: colors.dangerBg, text: 'Needs permission' },
   error: { mark: '✕', color: colors.danger, bg: colors.dangerBg, text: 'Failed' },
-  running: { mark: '…', color: colors.brand, bg: '#E9F2FF', text: 'Working' },
+  running: { mark: '…', color: colors.brand, bg: token('color.background.selected'), text: 'Working' },
 };
 
 function StatusIcon({ status }) {
