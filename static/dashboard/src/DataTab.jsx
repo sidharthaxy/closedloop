@@ -31,6 +31,25 @@ function errorsCsv(errors) {
   return ['line,column,value,problem', ...errors.map((e) => [e.line || '', q(e.column), q(e.value), q(e.message)].join(','))].join('\n') + '\n';
 }
 
+/** The browser's file picker has no clear button; this one empties the picker and the state. */
+function ClearFile({ name, inputRef, onClear, disabled }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Remove ${name}`}
+      title={`Remove ${name}`}
+      disabled={disabled}
+      onClick={() => { if (inputRef.current) inputRef.current.value = ''; onClear(); }}
+      style={{
+        border: 0, background: '#E9EBEE', color: colors.text, borderRadius: 12, width: 24, height: 24,
+        cursor: disabled ? 'default' : 'pointer', fontSize: 15, lineHeight: '24px', padding: 0, opacity: disabled ? 0.55 : 1,
+      }}
+    >
+      ×
+    </button>
+  );
+}
+
 export default function DataTab() {
   const [overview, setOverview] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -186,6 +205,7 @@ export default function DataTab() {
             aria-label="CSV file"
             onChange={(e) => { setFile(e.target.files?.[0] ?? null); setImportRow(null); setRunError(null); }}
           />
+          {file && <ClearFile name={file.name} inputRef={fileInput} disabled={busy} onClear={() => { setFile(null); setImportRow(null); setRunError(null); }} />}
           <Button disabled={!file || busy || !overview} onClick={runImport}>
             {busy ? 'Importing…' : kind === 'line' && defectsFile ? 'Import both files' : `Import ${format ? format.label.toLowerCase() : ''}`}
           </Button>
@@ -201,6 +221,7 @@ export default function DataTab() {
               disabled={busy}
               onChange={(e) => { setDefectsFile(e.target.files?.[0] ?? null); setImportRow(null); setRunError(null); }}
             />
+            {defectsFile && <ClearFile name={defectsFile.name} inputRef={defectsInput} disabled={busy} onClear={() => setDefectsFile(null)} />}
           </div>
         )}
         {kind === 'line' && (
