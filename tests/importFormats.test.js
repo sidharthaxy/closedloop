@@ -170,7 +170,7 @@ describe('planWrite', () => {
       [shiftKey('L2_S32', '2026-03-02', 'B'), { parts: 100, defects: 4 }],
     ]);
     const plan = planWrite('line', rows, existing);
-    expect(plan.counts).toEqual({ new: 1, changed: 1, unchanged: 1, removed: 0 });
+    expect(plan.counts).toEqual({ new: 1, changed: 1, unchanged: 1, removed: 0, claimed: 0 });
     expect(plan.write.map((r) => r.line)).toEqual([3, 4]);
   });
 
@@ -180,7 +180,7 @@ describe('planWrite', () => {
     const stored = new Map(first.write.map((r) => [shiftKey(r.station, r.week, r.shift), { parts: r.parts, defects: r.defects }]));
     const second = planWrite('line', rows, stored);
     expect(second.write).toEqual([]);
-    expect(second.counts).toEqual({ new: 0, changed: 0, unchanged: 2, removed: 0 });
+    expect(second.counts).toEqual({ new: 0, changed: 0, unchanged: 2, removed: 0, claimed: 0 });
   });
 
   it('replaces a defect breakdown only where it changed, counting codes that go away', () => {
@@ -190,7 +190,7 @@ describe('planWrite', () => {
       [shiftKey('L2_S32', '2026-03-02', 'A'), new Map([['X', 3]])],
     ]);
     const plan = planWrite('defects', rows, existing);
-    expect(plan.counts).toEqual({ new: 0, changed: 0, unchanged: 2, removed: 1 });
+    expect(plan.counts).toEqual({ new: 0, changed: 0, unchanged: 2, removed: 1, claimed: 0 });
     expect(plan.replaceKeys).toEqual([shiftKey('L2_S32', '2026-03-02', 'B')]);
     expect(plan.write.map((r) => r.defectCode)).toEqual(['TORQUE_LOW']);
   });
@@ -198,7 +198,7 @@ describe('planWrite', () => {
   it('compares roster flags and training dates', () => {
     const roster = parse('roster', 'OP-1,L2_S32,B,true\nOP-2,L2_S32,B,false').rows;
     const r = planWrite('roster', roster, new Map([['OP-1|L2_S32|B', true], ['OP-2|L2_S32|B', true]]));
-    expect(r.counts).toEqual({ new: 0, changed: 1, unchanged: 1, removed: 0 });
+    expect(r.counts).toEqual({ new: 0, changed: 1, unchanged: 1, removed: 0, claimed: 0 });
     const training = parse('training', 'OP-1,SOP-A,1,2026-01-05').rows;
     expect(planWrite('training', training, new Map([['OP-1|SOP-A|1', '2026-01-05']])).write).toEqual([]);
   });

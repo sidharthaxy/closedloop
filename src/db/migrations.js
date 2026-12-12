@@ -310,6 +310,38 @@ export const MIGRATIONS = [
   ['v028_stations_add_scanned_through', 'ALTER TABLE stations ADD COLUMN scanned_through DATE NULL'],
   // Line data imported together with its defects file runs detection after the defects file only.
   ['v029_imports_add_run_detection', 'ALTER TABLE imports ADD COLUMN run_detection BOOLEAN NOT NULL DEFAULT TRUE'],
+  // ---- Import batches and "Undo import" ----
+  // batch_id = the import that last wrote the row. Line data and its defects file share one batch
+  // (the line import's id). Rows from before batches existed are claimed by the next import that
+  // contains them unchanged.
+  ['v030_production_add_batch', 'ALTER TABLE production_weekly ADD COLUMN batch_id VARCHAR(64) NULL'],
+  ['v031_defects_add_batch', 'ALTER TABLE defects_weekly ADD COLUMN batch_id VARCHAR(64) NULL'],
+  ['v032_roster_add_batch', 'ALTER TABLE roster ADD COLUMN batch_id VARCHAR(64) NULL'],
+  ['v033_sop_training_add_batch', 'ALTER TABLE sop_training ADD COLUMN batch_id VARCHAR(64) NULL'],
+  ['v034_imports_add_batch', 'ALTER TABLE imports ADD COLUMN batch_id VARCHAR(64) NULL'],
+  ['v035_production_batch_index', 'CREATE INDEX idx_production_batch ON production_weekly (batch_id)'],
+  ['v036_defects_batch_index', 'CREATE INDEX idx_defects_batch ON defects_weekly (batch_id)'],
+  // ---- M7: effective date, verification, time slider ----
+  ['v037_capas_add_batch', 'ALTER TABLE capas ADD COLUMN batch_id VARCHAR(64) NULL'],
+  // Why E is still unknown (shown on the Demo tab now, the CAPA panel later).
+  ['v038_capas_add_e_reason', 'ALTER TABLE capas ADD COLUMN e_reason TEXT NULL'],
+  // FIXED | UNDONE | ESCALATED_CLOSED, for the scorecard; closed_on is the (as-of) date.
+  ['v039_capas_add_outcome', 'ALTER TABLE capas ADD COLUMN outcome VARCHAR(32) NULL'],
+  ['v040_capas_add_closed_on', 'ALTER TABLE capas ADD COLUMN closed_on DATE NULL'],
+  // After a NOT_FIXED, only an SOP version published later can start a new clock.
+  ['v041_capas_add_last_reopen_on', 'ALTER TABLE capas ADD COLUMN last_reopen_on DATE NULL'],
+  // The station code, so a CAPA stays readable after "Undo import" removes an empty station.
+  ['v042_capas_add_station_code', 'ALTER TABLE capas ADD COLUMN station_code VARCHAR(64) NULL'],
+  ['v043_capas_backfill_station_code', 'UPDATE capas c JOIN stations s ON s.id = c.station_id SET c.station_code = s.code WHERE c.station_code IS NULL'],
+  // The SOP version an approved change publishes, and when (E part a).
+  ['v044_sop_changes_add_sop_code', 'ALTER TABLE sop_changes ADD COLUMN sop_code VARCHAR(64) NULL'],
+  ['v045_sop_changes_add_new_version', 'ALTER TABLE sop_changes ADD COLUMN new_version INT NULL'],
+  ['v046_sop_changes_add_published_on', 'ALTER TABLE sop_changes ADD COLUMN published_on DATE NULL'],
+  ['v047_sop_changes_add_batch', 'ALTER TABLE sop_changes ADD COLUMN batch_id VARCHAR(64) NULL'],
+  // Each verdict: its E, window, basis (code or total), warnings, next check; simulated = as-of after today.
+  ['v048_verdicts_add_details', 'ALTER TABLE verdicts ADD COLUMN details_json TEXT NULL'],
+  ['v049_verdicts_add_simulated', 'ALTER TABLE verdicts ADD COLUMN simulated BOOLEAN NOT NULL DEFAULT FALSE'],
+  ['v050_verdicts_add_effective_date', 'ALTER TABLE verdicts ADD COLUMN effective_date DATE NULL'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */

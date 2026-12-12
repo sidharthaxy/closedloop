@@ -428,8 +428,10 @@ export function sortErrors(errors) {
  *   training: Map(`${operator}|${sop}|${version}` -> completedOn)
  * Returns { write: rows to upsert, replaceKeys (defects only), counts: { new, changed, unchanged, removed } }.
  */
-export function planWrite(kind, rows, existing = new Map()) {
-  const counts = { new: 0, changed: 0, unchanged: 0, removed: 0 };
+export function planWrite(kind, rows, existing = new Map(), unbatched = new Set()) {
+  // unbatched: keys of stored rows with no batch (imported before batches existed). An unchanged
+  // row with such a key is written again so it joins this import's batch ("claimed").
+  const counts = { new: 0, changed: 0, unchanged: 0, removed: 0, claimed: 0 };
   const write = [];
   if (kind === 'defects') {
     const groups = new Map();
@@ -457,6 +459,10 @@ export function planWrite(kind, rows, existing = new Map()) {
       if (touched || removed) {
         replaceKeys.push(key);
         write.push(...group);
+      } else if (unbatched.has(key)) {
+        counts.claimed += group.length;
+        replaceKeys.push(key);
+        write.push(...group);
       }
     }
     return { write, replaceKeys, counts };
@@ -481,7 +487,13 @@ export function planWrite(kind, rows, existing = new Map()) {
     } else if (!same(existing.get(key))) {
       counts.changed += 1;
       write.push(r);
-    } else counts.unchanged += 1;
+    } else {
+      counts.unchanged += 1;
+      if (unbatched.has(key)) {
+        counts.claimed += 1;
+        write.push(r);
+      }
+    }
   }
   return { write, replaceKeys: [], counts };
 }

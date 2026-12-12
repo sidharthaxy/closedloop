@@ -31,15 +31,23 @@ const fmt = (n) => Number(n).toLocaleString('en-US');
 // ---------- resolver side ----------
 
 /** Checks a new import and creates its row. Returns { importId } or { error }. */
-export async function startImport({ kind, fileName, header, totalChunks, runDetection }, accountId, db = sqlDb) {
+export async function startImport({ kind, fileName, header, totalChunks, runDetection, batchId }, accountId, db = sqlDb) {
   if (!FORMATS[kind]) return { error: `Unknown import type "${kind}".` };
   const chunks = Number(totalChunks);
   if (!Number.isInteger(chunks) || chunks < 1) return { error: 'The file has no data rows.' };
   if (chunks > MAX_CHUNKS) return { error: 'The file is too large; split it into smaller files.' };
   const h = readHeaderLine(kind, typeof header === 'string' ? header : '');
   if (h.errors.length) return { error: `Header: ${h.errors.join('; ')}.` };
+  // A defects file sent with line data joins the line import's batch, so one "Undo import" removes both.
+  let batch = null;
+  if (batchId !== undefined && batchId !== null) {
+    const lineImp = await db.getImport(String(batchId));
+    if (!lineImp || lineImp.kind !== 'line' || kind !== 'defects') return { error: 'A defects file can only join the batch of a line data import.' };
+    batch = lineImp.batch_id ?? lineImp.id;
+  }
   const importId = randomUUID();
   await db.createImport({
+    batchId: batch,
     id: importId,
     kind,
     fileName: String(fileName ?? '').slice(0, 255),
@@ -159,15 +167,17 @@ export async function finishImport(imp, db, today) {
     return false;
   }
 
-  const plan = planWrite(kind, rows, state.existing);
+  const plan = planWrite(kind, rows, state.existing, state.unbatched);
+  const batchId = imp.batch_id ?? id;
   await db.updateImport(id, { status: 'WRITING', rows_to_write: plan.write.length });
-  const stationsCreated = await writePlan(kind, plan, state, db, async (written) => {
+  const stationsCreated = await writePlan(kind, plan, state, db, batchId, async (written) => {
     await db.updateImport(id, { rows_written: written });
   });
 
   const c = plan.counts;
   const parts = [`${fmt(c.new)} new`, `${fmt(c.changed)} changed`, `${fmt(c.unchanged)} unchanged`];
   if (kind === 'defects' && c.removed) parts.push(`${fmt(c.removed)} old defect code rows removed`);
+  if (c.claimed) parts.push(`${fmt(c.claimed)} older rows added to this batch`);
   let message = `${fmt(total)} rows checked: ${parts.join(', ')}.`;
   if (stationsCreated) message += ` ${fmt(stationsCreated)} new station${stationsCreated === 1 ? '' : 's'} created.`;
   await db.updateImport(id, {
@@ -213,31 +223,35 @@ async function loadState(kind, rows, db) {
     if (kind === 'line') {
       const codedSums = new Map();
       for (const d of defects) codedSums.set(key(d), (codedSums.get(key(d)) ?? 0) + d.defects);
-      return { ctx: { codedSums }, existing: prodMap, byCode };
+      const unbatched = new Set(production.filter((p) => !p.batchId).map(key));
+      return { ctx: { codedSums }, existing: prodMap, byCode, unbatched };
     }
     const existing = new Map();
     for (const d of defects) {
       if (!existing.has(key(d))) existing.set(key(d), new Map());
       existing.get(key(d)).set(d.defectCode, d.defects);
     }
-    return { ctx: { stations: stationSet, production: prodMap }, existing, byCode };
+    const unbatched = new Set(defects.filter((d) => !d.batchId).map(key));
+    return { ctx: { stations: stationSet, production: prodMap }, existing, byCode, unbatched };
   }
   if (kind === 'roster') {
     const roster = await db.loadRoster();
-    const existing = new Map(roster.map((r) => [`${r.operator}|${codeOf.get(r.stationId)}|${r.shift}`, r.active]));
-    return { ctx: { stations: stationSet }, existing, byCode };
+    const rk = (r) => `${r.operator}|${codeOf.get(r.stationId)}|${r.shift}`;
+    const existing = new Map(roster.map((r) => [rk(r), r.active]));
+    return { ctx: { stations: stationSet }, existing, byCode, unbatched: new Set(roster.filter((r) => !r.batchId).map(rk)) };
   }
   if (kind === 'training') {
     const operators = new Set((await db.loadRoster()).map((r) => r.operator));
     const training = await db.loadTraining();
-    const existing = new Map(training.map((t) => [`${t.operator}|${t.sop}|${t.version}`, t.completedOn]));
-    return { ctx: { operators }, existing, byCode };
+    const tk = (t) => `${t.operator}|${t.sop}|${t.version}`;
+    const existing = new Map(training.map((t) => [tk(t), t.completedOn]));
+    return { ctx: { operators }, existing, byCode, unbatched: new Set(training.filter((t) => !t.batchId).map(tk)) };
   }
   throw new Error(`Unknown import kind: ${kind}`);
 }
 
 /** Writes the plan in slices, reporting progress. Returns the number of stations created. */
-async function writePlan(kind, plan, state, db, progress) {
+async function writePlan(kind, plan, state, db, batchId, progress) {
   const { byCode } = state;
   let created = 0;
 
@@ -280,7 +294,7 @@ async function writePlan(kind, plan, state, db, progress) {
         return { stationId: idOf(station), week, shift };
       });
       const rows = keys.flatMap((k) => byKey.get(k) ?? []).map((r) => ({ ...r, stationId: idOf(r.station) }));
-      await db.replaceDefects(keyRows, rows);
+      await db.replaceDefects(keyRows, rows, batchId);
       written += rows.length;
       await progress(written);
     }
@@ -289,9 +303,9 @@ async function writePlan(kind, plan, state, db, progress) {
 
   for (let i = 0; i < plan.write.length; i += WRITE_SLICE) {
     const slice = plan.write.slice(i, i + WRITE_SLICE);
-    if (kind === 'line') await db.upsertProduction(slice.map((r) => ({ ...r, stationId: idOf(r.station) })));
-    else if (kind === 'roster') await db.upsertRoster(slice.map((r) => ({ ...r, stationId: idOf(r.station) })));
-    else if (kind === 'training') await db.upsertTraining(slice);
+    if (kind === 'line') await db.upsertProduction(slice.map((r) => ({ ...r, stationId: idOf(r.station) })), batchId);
+    else if (kind === 'roster') await db.upsertRoster(slice.map((r) => ({ ...r, stationId: idOf(r.station) })), batchId);
+    else if (kind === 'training') await db.upsertTraining(slice, batchId);
     written += slice.length;
     await progress(written);
   }

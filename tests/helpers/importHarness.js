@@ -17,9 +17,9 @@ export function fakeDb() {
   const db = {
     t,
     writes: 0,
-    async createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true }) {
+    async createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING' }) {
       t.imports.set(id, {
-        id, kind, file_name: fileName, header, status: 'RECEIVING', total_chunks: totalChunks, chunks_received: 0,
+        id, kind, file_name: fileName, header, status, batch_id: batchId ?? id, total_chunks: totalChunks, chunks_received: 0,
         rows_total: 0, rows_to_write: 0, rows_written: 0, error_count: 0, errors_json: null, message: null, created_by: createdBy, run_detection: runDetection ? 1 : 0,
       });
     },
@@ -41,26 +41,26 @@ export function fakeDb() {
     async loadDefects(ids, from, to) {
       return [...t.defects.values()].filter((d) => ids.includes(d.stationId) && d.week >= from && d.week <= to);
     },
-    async upsertProduction(rows) {
+    async upsertProduction(rows, batchId = null) {
       db.writes += 1;
-      for (const r of rows) t.production.set(pk(r.stationId, r.week, r.shift), { stationId: r.stationId, week: r.week, shift: r.shift, parts: r.parts, defects: r.defects });
+      for (const r of rows) t.production.set(pk(r.stationId, r.week, r.shift), { stationId: r.stationId, week: r.week, shift: r.shift, parts: r.parts, defects: r.defects, batchId });
     },
-    async replaceDefects(keys, rows) {
+    async replaceDefects(keys, rows, batchId = null) {
       db.writes += 1;
       for (const k of keys) {
         for (const [key, d] of t.defects) if (d.stationId === k.stationId && d.week === k.week && d.shift === k.shift) t.defects.delete(key);
       }
-      for (const r of rows) t.defects.set(pk(r.stationId, r.week, r.shift, r.defectCode), { stationId: r.stationId, week: r.week, shift: r.shift, defectCode: r.defectCode, defects: r.defects });
+      for (const r of rows) t.defects.set(pk(r.stationId, r.week, r.shift, r.defectCode), { stationId: r.stationId, week: r.week, shift: r.shift, defectCode: r.defectCode, defects: r.defects, batchId });
     },
     async loadRoster() { return [...t.roster.values()]; },
-    async upsertRoster(rows) {
+    async upsertRoster(rows, batchId = null) {
       db.writes += 1;
-      for (const r of rows) t.roster.set(pk(r.operator, r.stationId, r.shift), { operator: r.operator, stationId: r.stationId, shift: r.shift, active: r.active });
+      for (const r of rows) t.roster.set(pk(r.operator, r.stationId, r.shift), { operator: r.operator, stationId: r.stationId, shift: r.shift, active: r.active, batchId });
     },
     async loadTraining() { return [...t.training.values()]; },
-    async upsertTraining(rows) {
+    async upsertTraining(rows, batchId = null) {
       db.writes += 1;
-      for (const r of rows) t.training.set(pk(r.operator, r.sop, r.version), { operator: r.operator, sop: r.sop, version: r.version, completedOn: r.completedOn });
+      for (const r of rows) t.training.set(pk(r.operator, r.sop, r.version), { operator: r.operator, sop: r.sop, version: r.version, completedOn: r.completedOn, batchId });
     },
   };
   return db;
