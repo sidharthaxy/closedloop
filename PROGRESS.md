@@ -6,7 +6,8 @@
 - Local: Node 22.24 (Homebrew `node@22`, first on PATH via `~/.zshrc`), Forge CLI 16.1.0, usage analytics off
 - Installed in Jira (required) and connected to Confluence (optional), development environment, app version 3.x
   (3.0.0 deployed with M3; scope change = major version, so `forge install --upgrade` plus
-  `forge install -p confluence -s one-atlas-iuuy.atlassian.net -e development`)
+  `forge install -p confluence -s one-atlas-iuuy.atlassian.net -e development`; 4.0.0 with M4, one
+  installation for both products, so one `forge install --upgrade` covers both)
 
 ## M0 — skeleton and database
 **Built**
@@ -190,6 +191,63 @@ new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
    adopted. Acceptable: the space is ClosedLoop's.
 3. If an admin later renames ClosedLoop's project key, `capaProjectKey` updates on the next Setup check-and-run.
 
+## M4 — detection opens CAPA issues
+**Built**
+- `src/engine/detection.js` (pure, added to M1's rules):
+  - `buildSeries`: per station and shift, the total defect rate and one series per defect code (from
+    `defects_weekly`; defects not broken down are QC_FAIL, so a station without a breakdown has QC_FAIL = total).
+  - `scanSeries`: walks a series week by week against the 8 weeks with output before the week; while a spike goes
+    on the baseline stays before the spike start; weeks that signalled stay out of later baselines; off until
+    there are 4 baseline weeks. A code series needs at least 5 (minExpected) defects in its baseline (volume rule).
+  - `drivingCode`: a total-rate signal is credited to the code with the most defects above its own baseline.
+  - `capaNumbers`: baseline n0, x0, p0 and spike window n, x, ps for the CAPA's code (x = code defects, n = parts).
+  - `detectStation`: each week is evaluated once (`stations.scanned_through`); a station's first scan reports
+    only its latest week, so importing history never opens CAPAs for old noise.
+  - `planActions`: one CAPA per station + defect code; signals for a code with an open CAPA are attached;
+    WATCH (< 5 expected defects) is recorded only.
+- `src/jobs/detect.js` (queue job, as the app): creates the CAPA issue (type from Setup, project
+  `capaProjectKey`) with the `closedloop` property in the same request (guide 6.2 shape plus stationCode, shift,
+  defectCode and the detection that opened it), inserts the `capas` row (baseline and spike windows, n0, x0,
+  spike_n, spike_x, ps), records signals (CAPA / ATTACHED / WATCH), and comments on an open CAPA with the new
+  numbers instead of opening a duplicate (spike window extended for the CAPA's own shift). Signal ids are a hash
+  of station, shift, series and week. A claim (OPENING) left by a run that stopped is finished from the Jira
+  issue found by its property, or dropped and re-evaluated. A CAPA deleted in Jira no longer counts as open.
+  Without Setup it evaluates nothing and says "run Setup first".
+- Runs after each line data or defects import (job queued by the import, `db` concurrency key), and from
+  "Run detection" on the Data tab. The Data tab sends line data with an optional defects file; detection then
+  runs after the defects file (`imports.run_detection`), so the CAPA gets the right code, not QC_FAIL.
+- Data tab: Detection section with the last run (CAPAs opened and attached, with links), and the latest 30
+  signals: week, station, shift, series, rules, defects/parts, rate, baseline, expected defects, result, CAPA.
+- Migrations v020–v029 (one column each): signals shift, series_code, parts, defects, details_json; capas
+  shift, spike_n, spike_x; stations scanned_through; imports run_detection. Setting `baselineWeeks` = 8.
+- Scope added: `write:jira-work` (POST issue with properties, POST comment; checked with the Forge MCP).
+  `read:jira-work` covers GET issue and GET search/jql.
+- Fixture: `npm run fixture:m4` writes `samples/m4_production.csv`, `m4_defects.csv` (20 weeks to
+  2026-11-30) and `m4_week2_production.csv`, `m4_week2_defects.csv` (2026-12-07). Hand-checked numbers are in
+  the script header.
+
+**Checked**
+- `npm test`: 120 tests in 11 files pass. `tests/detectJob.test.js` sends the fixture through the real import
+  code (chunks, checks, writes) and runs the real job against an in-memory Jira: exactly one CAPA (L2_S32 shift
+  B, TORQUE_LOW, baseline 2026-10-05..11-23, n0 15,600, x0 80, 0.513%; spike 48/1,950 = 2.46%; WE1), the total
+  rate of the same week attached to it; L2_S40 only WATCH (1.0 expected defect); detection again → nothing;
+  re-import + detection → nothing; week 2 → attached with one comment, spike window 3,900 parts / 94 defects;
+  deleted issue → new CAPA; no Setup → waits; stopped runs → no duplicate issue. The M2 L5/L6 sample data
+  (steady noise) opens no CAPA.
+- Simulation before deploying: with a "latest 4 weeks" window the L5/L6 noise would have opened 2 false CAPAs
+  (L5_S8, L6_S10); evaluating each week once avoids that, so that design was chosen.
+- `forge lint`: no errors. Deployed 4.0.0, Jira install upgraded; v020–v029 applied on the dev site (logs).
+- **Live check: pending** (Sidhartha).
+
+**Known issues**
+1. A week is evaluated once: if a later import corrects an already evaluated week, it is not re-evaluated.
+2. Line data imported alone (without its defects file) opens CAPAs as QC_FAIL; the Data tab explains this.
+3. The CAPA's numbers are for the shift that signalled. Which shifts the verdict uses (M7) is still to decide;
+   CLAUDE.md says x = code defects, n = parts.
+4. Signals and CAPAs from detection are `demo = false`; M8 must tag them from demo data.
+5. The fixture uses L2_S32, the demo story's station, as CSV data. Before M8, decide whether to keep it (CSV
+   data is not removed by "Remove demo data").
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -238,4 +296,5 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M3 is done and checked live. M4 when Sidhartha says so.
+M4 is built, tested offline and deployed (4.0.0). Live check by Sidhartha (fixture import, Run detection again,
+week 2 import), then M5 when Sidhartha says so.
