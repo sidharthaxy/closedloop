@@ -293,6 +293,23 @@ export const MIGRATIONS = [
     'ALTER TABLE `lines` ADD COLUMN code VARCHAR(64) NULL',
   ],
   ['v019_lines_code_unique', 'CREATE UNIQUE INDEX uq_lines_code ON `lines` (code)'],
+  // ---- M4: detection opens CAPAs ----
+  // A signal is one week of one series: a station and shift, on its total rate or on one defect
+  // code. defect_code is the code that drove it (the CAPA key); series_code is '*' for the total.
+  ['v020_signals_add_shift', 'ALTER TABLE signals ADD COLUMN shift VARCHAR(16) NULL'],
+  ['v021_signals_add_series_code', 'ALTER TABLE signals ADD COLUMN series_code VARCHAR(64) NULL'],
+  ['v022_signals_add_parts', 'ALTER TABLE signals ADD COLUMN parts INT NULL'],
+  ['v023_signals_add_defects', 'ALTER TABLE signals ADD COLUMN defects INT NULL'],
+  // Expected defects, every rule that fired, the 3σ limit, the baseline window and the spike start.
+  ['v024_signals_add_details', 'ALTER TABLE signals ADD COLUMN details_json TEXT NULL'],
+  // The shift the CAPA's spike was found in, and the spike window's parts and defects (ps = x / n).
+  ['v025_capas_add_shift', 'ALTER TABLE capas ADD COLUMN shift VARCHAR(16) NULL'],
+  ['v026_capas_add_spike_n', 'ALTER TABLE capas ADD COLUMN spike_n INT NULL'],
+  ['v027_capas_add_spike_x', 'ALTER TABLE capas ADD COLUMN spike_x INT NULL'],
+  // The last week detection evaluated for a station: each week is evaluated once.
+  ['v028_stations_add_scanned_through', 'ALTER TABLE stations ADD COLUMN scanned_through DATE NULL'],
+  // Line data imported together with its defects file runs detection after the defects file only.
+  ['v029_imports_add_run_detection', 'ALTER TABLE imports ADD COLUMN run_detection BOOLEAN NOT NULL DEFAULT TRUE'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */
@@ -316,6 +333,7 @@ export const DEFAULT_SETTINGS = {
   alpha: '0.05',
   alphaEarly: '0.01',
   briefLanguages: 'en,hi',
+  baselineWeeks: '8',
 };
 
 /**

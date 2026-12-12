@@ -3,91 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { chunkLines, splitLines, stripBom } from '../src/engine/csv.js';
-import { acceptChunk, importChunkJob, startImport, MAX_EVENT_BYTES } from '../src/jobs/importCsv.js';
+import { acceptChunk, importChunkJob, startImport } from '../src/jobs/importCsv.js';
+import { BROWSER_CHUNK_BYTES, TODAY, fakeDb, importFile } from './helpers/importHarness.js';
 import {
   badLineDataCsv, defectsCsv, lineDataCsv, rosterCsv, trainingCsv,
 } from '../scripts/make-sample-csv.mjs';
-
-const TODAY = '2026-12-12';
-const BROWSER_CHUNK_BYTES = 64_000; // what the Data tab uses
-
-function fakeDb() {
-  const t = {
-    imports: new Map(), chunks: new Map(), lines: [], stations: [],
-    production: new Map(), defects: new Map(), roster: new Map(), training: new Map(),
-  };
-  const pk = (...a) => a.join('|');
-  const db = {
-    t,
-    writes: 0,
-    async createImport({ id, kind, fileName, header, totalChunks, createdBy }) {
-      t.imports.set(id, {
-        id, kind, file_name: fileName, header, status: 'RECEIVING', total_chunks: totalChunks, chunks_received: 0,
-        rows_total: 0, rows_to_write: 0, rows_written: 0, error_count: 0, errors_json: null, message: null, created_by: createdBy,
-      });
-    },
-    async updateImport(id, fields) { Object.assign(t.imports.get(id), fields); },
-    async getImport(id) { const r = t.imports.get(id); return r ? { ...r } : null; },
-    async putChunk(importId, seq, firstLine, body) { t.chunks.set(pk(importId, seq), { importId, seq, firstLine, body }); },
-    async countChunks(importId) { return [...t.chunks.values()].filter((c) => c.importId === importId).length; },
-    async loadChunks(importId) {
-      return [...t.chunks.values()].filter((c) => c.importId === importId).sort((a, b) => a.seq - b.seq);
-    },
-    async deleteChunks(importId) { for (const [k, c] of t.chunks) if (c.importId === importId) t.chunks.delete(k); },
-    async loadLines() { return t.lines.map((l) => ({ ...l })); },
-    async loadStations() { return t.stations.map((s) => ({ ...s })); },
-    async insertLines(rows) { t.lines.push(...rows); },
-    async insertStations(rows) { t.stations.push(...rows); },
-    async loadProduction(ids, from, to) {
-      return [...t.production.values()].filter((p) => ids.includes(p.stationId) && p.week >= from && p.week <= to);
-    },
-    async loadDefects(ids, from, to) {
-      return [...t.defects.values()].filter((d) => ids.includes(d.stationId) && d.week >= from && d.week <= to);
-    },
-    async upsertProduction(rows) {
-      db.writes += 1;
-      for (const r of rows) t.production.set(pk(r.stationId, r.week, r.shift), { stationId: r.stationId, week: r.week, shift: r.shift, parts: r.parts, defects: r.defects });
-    },
-    async replaceDefects(keys, rows) {
-      db.writes += 1;
-      for (const k of keys) {
-        for (const [key, d] of t.defects) if (d.stationId === k.stationId && d.week === k.week && d.shift === k.shift) t.defects.delete(key);
-      }
-      for (const r of rows) t.defects.set(pk(r.stationId, r.week, r.shift, r.defectCode), { stationId: r.stationId, week: r.week, shift: r.shift, defectCode: r.defectCode, defects: r.defects });
-    },
-    async loadRoster() { return [...t.roster.values()]; },
-    async upsertRoster(rows) {
-      db.writes += 1;
-      for (const r of rows) t.roster.set(pk(r.operator, r.stationId, r.shift), { operator: r.operator, stationId: r.stationId, shift: r.shift, active: r.active });
-    },
-    async loadTraining() { return [...t.training.values()]; },
-    async upsertTraining(rows) {
-      db.writes += 1;
-      for (const r of rows) t.training.set(pk(r.operator, r.sop, r.version), { operator: r.operator, sop: r.sop, version: r.version, completedOn: r.completedOn });
-    },
-  };
-  return db;
-}
-
-/** Does what the Data tab and resolver do, then runs the queued events (in a shuffled order). */
-async function importFile(db, kind, csvText, { order = 'shuffled' } = {}) {
-  const lines = splitLines(stripBom(csvText));
-  const [header, ...data] = lines;
-  const chunks = chunkLines(data, 2, BROWSER_CHUNK_BYTES);
-  const started = await startImport({ kind, fileName: `${kind}.csv`, header, totalChunks: chunks.length }, 'acc-1', db);
-  expect(started.error).toBeUndefined();
-  const events = [];
-  for (const [seq, c] of chunks.entries()) {
-    const r = await acceptChunk({ importId: started.importId, seq, firstLine: c.firstLine, text: c.text }, db);
-    expect(r.error).toBeUndefined();
-    expect(Buffer.byteLength(JSON.stringify(r.event))).toBeLessThanOrEqual(MAX_EVENT_BYTES);
-    events.push(r.event);
-  }
-  if (order === 'shuffled') events.reverse();
-  for (const e of events) await importChunkJob(e, db, TODAY);
-  const row = await db.getImport(started.importId);
-  return { ...row, chunks: chunks.length, errors: row.errors_json ? JSON.parse(row.errors_json) : [] };
-}
 
 describe('importing the 5,000-row line data file', () => {
   it('imports every row in several queue-sized chunks and creates the stations', async () => {

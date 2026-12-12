@@ -31,7 +31,7 @@ const fmt = (n) => Number(n).toLocaleString('en-US');
 // ---------- resolver side ----------
 
 /** Checks a new import and creates its row. Returns { importId } or { error }. */
-export async function startImport({ kind, fileName, header, totalChunks }, accountId, db = sqlDb) {
+export async function startImport({ kind, fileName, header, totalChunks, runDetection }, accountId, db = sqlDb) {
   if (!FORMATS[kind]) return { error: `Unknown import type "${kind}".` };
   const chunks = Number(totalChunks);
   if (!Number.isInteger(chunks) || chunks < 1) return { error: 'The file has no data rows.' };
@@ -46,6 +46,9 @@ export async function startImport({ kind, fileName, header, totalChunks }, accou
     header,
     totalChunks: chunks,
     createdBy: accountId ?? null,
+    // Line data sent together with its defects file sets this to false: detection then runs after
+    // the defects file, so the CAPA is keyed by the right defect code, not QC_FAIL.
+    runDetection: runDetection !== false,
   });
   return { importId, ignoredColumns: h.ignored };
 }
@@ -65,8 +68,14 @@ export async function acceptChunk({ importId, seq, firstLine, text }, db = sqlDb
 
 // ---------- queue consumer ----------
 
-/** Queue consumer for one chunk event. */
-export async function importChunkJob({ importId, seq, firstLine, text, retryCount = 0 }, db = sqlDb, today = todayUtc()) {
+/** Kinds whose data detection reads. */
+export const DETECTION_KINDS = new Set(['line', 'defects']);
+
+/**
+ * Queue consumer for one chunk event. hooks.onDone(imp) runs after a successful import (the job
+ * runner uses it to queue detection after line data or defects).
+ */
+export async function importChunkJob({ importId, seq, firstLine, text, retryCount = 0 }, db = sqlDb, today = todayUtc(), hooks = {}) {
   const imp = await db.getImport(importId);
   if (!imp) {
     console.warn(`[import] ${importId}: no such import, chunk ${seq} dropped`);
@@ -80,7 +89,15 @@ export async function importChunkJob({ importId, seq, firstLine, text, retryCoun
       await db.updateImport(importId, { chunks_received: received });
       if (received < Number(imp.total_chunks)) return;
     }
-    await finishImport(imp, db, today);
+    const done = await finishImport(imp, db, today);
+    if (done && hooks.onDone) {
+      // The import is written; a failure to queue the follow-up must not mark it as failed.
+      try {
+        await hooks.onDone(imp);
+      } catch (e) {
+        console.error(`[import] ${importId}: follow-up after the import failed: ${e?.message ?? e}`);
+      }
+    }
   } catch (e) {
     // Forge SQL errors carry the database's own message in context.debug.
     const detail = e?.context?.debug?.message;
@@ -96,7 +113,7 @@ export async function importChunkJob({ importId, seq, firstLine, text, retryCoun
   }
 }
 
-/** Validates the whole staged file, then writes it if there is no error. */
+/** Validates the whole staged file, then writes it if there is no error. Returns true if written. */
 export async function finishImport(imp, db, today) {
   const { id, kind } = imp;
   await db.updateImport(id, { status: 'VALIDATING', message: null });
@@ -139,7 +156,7 @@ export async function finishImport(imp, db, today) {
     });
     await db.deleteChunks(id);
     console.log(`[import] ${id} ${kind}: rejected, ${sorted.length} errors in ${total} rows`);
-    return;
+    return false;
   }
 
   const plan = planWrite(kind, rows, state.existing);
@@ -165,6 +182,7 @@ export async function finishImport(imp, db, today) {
   });
   await db.deleteChunks(id);
   console.log(`[import] ${id} ${kind}: done, ${message}`);
+  return true;
 }
 
 /** Loads what the checks and the write plan need: { ctx, existing, byCode }. */

@@ -59,12 +59,12 @@ const IMPORT_COLUMNS = new Set([
   'rows_unchanged', 'rows_removed', 'stations_created', 'error_count', 'errors_json', 'message',
 ]);
 
-export async function createImport({ id, kind, fileName, header, totalChunks, createdBy }) {
+export async function createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true }) {
   const now = nowUtc();
   await run(
-    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'RECEIVING', ?, ?, ?, ?)`,
-    [id, kind, fileName, header, totalChunks, createdBy, now, now],
+    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, run_detection, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'RECEIVING', ?, ?, ?, ?, ?)`,
+    [id, kind, fileName, header, totalChunks, createdBy, runDetection ? 1 : 0, now, now],
   );
 }
 
