@@ -1,10 +1,27 @@
 modules:
-  jira:projectPage:
-    - key: closedloop-page
+  # The ClosedLoop page lives in Jira's Apps menu (one global page), not as a tab in every project:
+  # Setup must be reachable before the CAPA project exists, and project-limited display conditions
+  # would need a new admin-level scope.
+  jira:globalPage:
+    - key: closedloop-global
       title: ClosedLoop
+      icon: resource:dashboard;icon.svg
+      layout: blank
       resource: dashboard
       resolver:
         function: ui-resolver
+  # The ClosedLoop panel on each CAPA ticket (issues that carry the closedloop property).
+  jira:issuePanel:
+    - key: capa-panel
+      title: ClosedLoop
+      icon: resource:capa-panel;icon.svg
+      resource: capa-panel
+      resolver:
+        function: ui-resolver
+      displayConditions:
+        entityPropertyExists:
+          entity: issue
+          propertyKey: closedloop
   consumer:
     - key: jobs-consumer
       queue: closedloop-jobs
@@ -38,6 +55,8 @@ modules:
 resources:
   - key: dashboard
     path: static/dashboard/build
+  - key: capa-panel
+    path: static/capa-panel/build
 permissions:
   scopes:
     # Jira setup (M3): read projects, issue types, permissions; create project, issue types, scheme.
