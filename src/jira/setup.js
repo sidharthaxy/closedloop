@@ -7,7 +7,7 @@
 //                             PUT issuetypescheme/{id}/issuetype
 
 import api, { route } from '@forge/api';
-import { ApiError } from '../setup/steps.js';
+import { ApiError } from '../lib/apiError.js';
 
 async function call(path, { method = 'GET', body, what, allow404 = false } = {}) {
   const res = await api.asUser().requestJira(path, {
