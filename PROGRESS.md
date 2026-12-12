@@ -74,15 +74,31 @@ is used from the next session on to re-check keys before they are written).
 - `forge skills install --agent claude --scope project`: 7 Forge skills in `.claude/skills/`, Forge and ADS MCP
   servers in `.mcp.json` (remote, mcp.atlassian.com). Loaded in new Claude Code sessions.
 
-## Known issues / decisions for Sidhartha
-1. Data model gap: `production_weekly` has no defect code, but detection must match CAPAs on
-   line/station/**defect code**. Proposal: keep weekly totals per station/shift for rates, and take the defect
-   code from the import (dominant code in the spike window) into `signals.defect_code` and `capas.defect_code`.
-   Decide before M2 (CSV import format).
-2. Migrations run only from "Run setup". The Forge docs recommend running DDL on `avi:forge:installed:app`
-   and `avi:forge:upgraded:app`. Proposal for M3: add that trigger so a judge's install has the schema at once.
+## Decisions by Sidhartha (12 Dec 2026)
+1. **Defect codes** (replaces the "dominant code in the spike window" proposal, which is dropped):
+   - `production_weekly` keeps parts made (plus total defects) per station, week and shift.
+   - New table `defects_weekly`: station_id, week_start, shift, defect_code, defects, source, demo.
+   - CSV import takes two files: `production.csv` (station_code, week_start, shift, parts) and `defects.csv`
+     (station_code, week_start, shift, defect_code, defects). Validation: defects for a station-week-shift never
+     exceed its parts.
+   - Detection runs on each station's total rate and on each defect code with enough volume. A CAPA is keyed by
+     station + the defect code that drove the signal; matching open CAPAs uses that key.
+   - A CAPA's verdict uses x = defects of that code, n = parts.
+   - Outside-derived data has no defect codes and imports with the single code `QC_FAIL`.
+2. **Migrations on install**: add a `trigger` on `avi:forge:installed:app` and `avi:forge:upgraded:app` that runs
+   the migrations, so a judge's install has the schema at once. "Run setup" stays as a manual re-run.
+   `storage:app` stays out of the manifest unless something fails without it (it is not declared today).
 3. Guide 8.1 still lists Dhrutinandan as builder; CLAUDE.md (Sidhartha alone) is followed.
 
+## Re-check of M0 manifest keys with the Forge MCP server (12 Dec 2026)
+All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` mysql, `function` with
+`timeoutSeconds` 1–900, Custom UI resource directory, `runtime` nodejs22.x + arm64). Notes:
+- Function keys are capped at 23 characters (ours: 11 and 10).
+- MCP sources disagree on runtimes: manifest reference lists 22/24/26 with `nodejs26.x` recommended (Node 20 EOL
+  30 Apr 2026); the MCP manifest guide (Oct 2025) still says 20/22/24. `nodejs22.x` is valid in both; kept.
+- `consumer.crossVersion` was removed after 21 Nov 2025; never used here.
+- `npm test` 42/42 pass, `forge lint` no issues.
+
 ## Next step
-M0 and M1 are done. Decide item 1 (defect code), then M2 (CSV import through the queue) when you say so.
-In the next session, re-check the M0 manifest keys with the Forge MCP server.
+M2 when Sidhartha says so: `defects_weekly` migration, two-file CSV import through the queue with the
+defects-vs-parts check, the install/upgrade migration trigger (check `trigger` keys with the Forge MCP first).
