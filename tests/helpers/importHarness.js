@@ -222,7 +222,7 @@ export function withUndo(db) {
   const tables = () => ({ production_weekly: t.production, defects_weekly: t.defects, roster: t.roster, sop_training: t.training });
   Object.assign(db, {
     async importsOfBatch(batchId) {
-      return [...t.imports.values()].filter((i) => i.batch_id === batchId).map((i) => ({ id: i.id, kind: i.kind, fileName: i.file_name, status: i.status }));
+      return [...t.imports.values()].filter((i) => i.batch_id === batchId).map((i) => ({ id: i.id, kind: i.kind, fileName: i.file_name, status: i.status, batchId: i.batch_id ?? null }));
     },
     async batchStationIds(batchId) {
       const ids = new Set();

@@ -399,7 +399,11 @@ export default function DataTab() {
                   <td style={num}>{r.status === 'DONE' ? fmt(r.rows_changed) : '–'}</td>
                   <td style={num}>{r.status === 'DONE' ? fmt(r.rows_unchanged) : '–'}</td>
                   <td style={{ ...td, whiteSpace: 'nowrap' }}>
-                    {(r.batch_id ?? r.id) !== r.id ? (
+                    {!r.batch_id ? (
+                      <span style={{ fontSize: 12, color: colors.subtle }} title="Import the same file again, then undo the new import.">
+                        Before batches: import again to undo
+                      </span>
+                    ) : r.batch_id !== r.id ? (
                       <span style={{ fontSize: 12, color: colors.subtle }}>with its line data</span>
                     ) : r.status === 'DONE' && confirmUndo === r.id ? (
                       <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>

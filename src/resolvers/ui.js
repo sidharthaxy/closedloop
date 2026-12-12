@@ -127,6 +127,8 @@ resolver.define('getImport', async ({ payload }) => {
 // ---------- simulated date, verification, undo (M7) ----------
 
 const MAX_SIM_DAYS = 400;
+const BEFORE_BATCHES = 'This file was imported before imports had batches, so ClosedLoop cannot tell its rows apart. '
+  + 'Import the same file again (unchanged rows are added to the new import), then undo the new import.';
 const isDev = () => {
   try {
     return getAppContext().environmentType === 'DEVELOPMENT';
@@ -221,6 +223,8 @@ resolver.define('undoImport', async ({ payload }) => {
   const batchId = String(payload?.batchId ?? '');
   const imports = await importsOfBatch(batchId);
   if (!imports.length) return { error: 'Unknown import.' };
+  // Imported before batch ids existed (M7): its rows carry no batch, so there is nothing to remove by batch.
+  if (imports.every((i) => !i.batchId)) return { error: BEFORE_BATCHES };
   if (imports.some((i) => !['DONE', 'REJECTED', 'FAILED', 'UNDONE'].includes(i.status))) {
     return { error: 'An import of this batch is still running: wait for it to finish.' };
   }
