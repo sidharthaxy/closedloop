@@ -95,8 +95,10 @@ export default function DemoTab({ appState, refreshAppState }) {
       const r = await invoke('setSimDate', { date });
       if (r.error) return setError(r.error);
       if (r.needsSetup) return setError('The database is being updated first; try again in a minute.');
-      setTouched(false);
+      // Follow the stored date again only once it has been read back; before that the slider
+      // would jump to the old date for a moment.
       await refreshAppState();
+      setTouched(false);
       await refresh();
       if (r.run.status === 'RUNNING') setWait({ runId: r.run.runId, polls: 0 });
     } catch (e) {
