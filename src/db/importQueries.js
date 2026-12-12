@@ -5,6 +5,9 @@
 // Limits respected here (Forge SQL docs): one statement per call; request 1 MiB; response 4 MiB;
 // SELECT 5 s; INSERT/UPDATE/DELETE 10 s. Writes go in batches of BATCH rows; reads that could grow
 // are split by station and paged.
+// LIMIT and OFFSET never take a bound parameter: Forge SQL rejects that ("ERROR 1210: Incorrect
+// arguments to LIMIT", seen live on 12 Dec 2026). Limits are integer literals written into the query.
+// tests/sqlQueries.test.js guards this.
 
 import { sql } from '@forge/sql';
 
@@ -80,11 +83,11 @@ export async function getImport(id) {
 }
 
 export async function listImports(limit = 10) {
+  const n = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 10));
   const r = await run(
     `SELECT id, kind, file_name, status, total_chunks, chunks_received, rows_total, rows_written, rows_new,
             rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, created_at, updated_at
-     FROM imports ORDER BY created_at DESC LIMIT ?`,
-    [limit],
+     FROM imports ORDER BY created_at DESC LIMIT ${n}`,
   );
   return r.rows;
 }
@@ -104,16 +107,18 @@ export async function countChunks(importId) {
   return Number(r.rows[0].n);
 }
 
-/** All chunks of an import in order: [{ seq, firstLine, body }]. */
+/** All chunks of an import in order: [{ seq, firstLine, body }]. Pages by seq (keyset). */
 export async function loadChunks(importId) {
   const out = [];
-  for (let offset = 0; ; offset += CHUNK_PAGE) {
+  let after = -1;
+  for (;;) {
     const r = await run(
-      'SELECT seq, first_line, body FROM import_chunks WHERE import_id = ? ORDER BY seq LIMIT ? OFFSET ?',
-      [importId, CHUNK_PAGE, offset],
+      `SELECT seq, first_line, body FROM import_chunks WHERE import_id = ? AND seq > ? ORDER BY seq LIMIT ${CHUNK_PAGE}`,
+      [importId, after],
     );
     out.push(...r.rows.map((x) => ({ seq: Number(x.seq), firstLine: Number(x.first_line), body: x.body })));
     if (r.rows.length < CHUNK_PAGE) return out;
+    after = out[out.length - 1].seq;
   }
 }
 

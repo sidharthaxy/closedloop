@@ -82,7 +82,9 @@ export async function importChunkJob({ importId, seq, firstLine, text, retryCoun
     }
     await finishImport(imp, db, today);
   } catch (e) {
-    const message = `Import stopped by an error: ${e?.message ?? e}`;
+    // Forge SQL errors carry the database's own message in context.debug.
+    const detail = e?.context?.debug?.message;
+    const message = `Import stopped by an error: ${e?.message ?? e}${detail ? ` (${detail})` : ''}`;
     console.error(`[import] ${importId}: ${message} (attempt ${retryCount + 1})`);
     if (retryCount >= MAX_RETRIES) {
       await db.updateImport(importId, { status: 'FAILED', message: `${message}. Nothing more will be written; import the file again.` });
