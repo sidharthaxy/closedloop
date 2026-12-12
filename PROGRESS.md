@@ -344,6 +344,40 @@ new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
 5. The fixture's "operator error" CAPA has an approved SOP re-issue, because E needs a published SOP version
    (guide 4); M8's demo data must do the same.
 
+## UI redesign (design/ boards) — both pages on the Atlassian Design System (4.5.0, 12 Dec 2026)
+What was built
+- ClosedLoop page rebuilt with ADS components and tokens (`@atlaskit/button/new`, tabs, lozenge, section-message,
+  progress-tracker, range, progress-bar, spinner, heading, primitives with xcss, tokens). `view.theme.enable()` +
+  css-reset: Jira's own font (`font.body` / `font.heading.*`), light and dark themes from the same tokens.
+  Tabs: Overview, Problems, Data, Demo, Setup. Wording, plain-sentence-first layout and "Show the statistics" kept.
+- Overview: six stage cards, "Needs your attention" (new spike / reopened / waiting for approval / manager),
+  rate chart (p-chart band from the CAPA's baseline, red weeks outside, hover tooltip), "Fixes that held".
+- Problems: every CAPA with its stage and last check, and the stations being watched (WATCH signals).
+- Data: "Check files" first (new CHECKED import status: validated, nothing written), then "Import N rows" or
+  "Fix the file first"; production file + optional bad parts by type in one batch; roster and training with the
+  same check step; Past imports with "What it found" (set by detection after each import) and Undo.
+- Demo: 6-step checklist from real data, slider counted in days after the fix went live (latest effective date),
+  Today / Day 30 / 60 / 90, CAPA cards with verdict badges, statistics table behind "Show the statistics".
+- CAPA panel (new, `jira:issuePanel` `capa-panel`, shown only on issues with the `closedloop` property): headline,
+  progress, normal / spike / after-fix numbers, cause and training by shift, SOP change, day 30/60/90 proof.
+- The page moved from `jira:projectPage` (a tab in every project) to one `jira:globalPage` (Apps menu). Limiting the
+  project page to the CAPA project would need `manage:jira-project` (new scope, admin consent) and could not show
+  Setup before the project exists. No scope change.
+- Backend: `src/lib/present.js` (pure: all page wording), `src/resolvers/pages.js` (getOverview, getProblems,
+  getDemo, getCapaPanel), migrations v051/v052 (imports.check_only, imports.found).
+
+How it was checked
+- `npm test` 187 pass (new: present.test.js, importCheck.test.js). `forge lint` clean. Both Vite builds. Deployed 4.5.0.
+- Local screenshots: both pages rendered with `@forge/bridge` mocked by data from the real M7 fixture job, real
+  verification at day 0 / 30 / 60 and the real presenter (not committed). Light and dark checked.
+
+Known issues / not built yet
+- ADS MCP server calls timed out (~300 s each); component props were checked against the installed @atlaskit types.
+- Scorecard tab not built (later milestone). Approve / Reject, the agent's cause, and the demo factory buttons are
+  shown disabled with the milestone that brings them (M5, M6, M8).
+- Imports stay all-or-nothing: with any row to fix, only "Fix the file first" is offered.
+- Not yet looked at live in Jira: the Apps-menu page and the issue panel button on CAPA-1.
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -392,5 +426,6 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M7 is done and checked live (4.4.0). Still to do on the site: clear L2_S32 by re-importing both m4 pairs and
-undoing the two new imports. No M5 or M8 work until Sidhartha says so.
+UI redesign deployed (4.5.0): Sidhartha reviews the screenshots and the live page (Apps → ClosedLoop) and the
+panel on a CAPA ticket. Still to do on the site: clear L2_S32 by re-importing both m4 pairs and undoing the two
+new imports. No M5 or M8 work until Sidhartha says so.
