@@ -1,0 +1,28 @@
+modules:
+  jira:projectPage:
+    - key: closedloop-page
+      title: ClosedLoop
+      resource: dashboard
+      resolver:
+        function: ui-resolver
+  consumer:
+    - key: jobs-consumer
+      queue: closedloop-jobs
+      function: job-runner
+  sql:
+    - key: main
+      engine: mysql
+  function:
+    - key: ui-resolver
+      handler: index.uiResolver
+    - key: job-runner
+      handler: index.jobRunner
+      timeoutSeconds: 900
+resources:
+  - key: dashboard
+    path: static/dashboard/build
+app:
+  runtime:
+    name: nodejs22.x
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/139919b1-6e3d-42b1-b684-43e2f97f02fc

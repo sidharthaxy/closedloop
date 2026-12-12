@@ -1,0 +1,22 @@
+{
+  "name": "closedloop",
+  "version": "0.1.0",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true,
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/events": "^3.0.12",
+    "@forge/resolver": "^2.0.2",
+    "@forge/sql": "^4.0.12"
+  },
+  "description": "ClosedLoop: Rovo agent and Jira/Confluence app that verifies CAPAs at day 30, 60 and 90",
+  "scripts": {
+    "test": "vitest run",
+    "build:ui": "npm --prefix static/dashboard run build",
+    "lint": "forge lint"
+  }
+}
