@@ -9,6 +9,7 @@ import { chunkLines, splitLines, stripBom } from '../../../src/engine/csv.js';
 import {
   Button, Notice, ProgressBar, Section, colors, downloadText, errorText, fmt, num, table, td, th,
 } from './ui.jsx';
+import DetectionSection from './DetectionSection.jsx';
 
 const CHUNK_BYTES = 64_000; // JSON-encoded; a queue event may be at most 100 KB
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -35,12 +36,16 @@ export default function DataTab() {
   const [loadError, setLoadError] = useState(null);
   const [kind, setKind] = useState('line');
   const [file, setFile] = useState(null);
+  const [defectsFile, setDefectsFile] = useState(null); // optional, with line data
+  const [step, setStep] = useState(null); // which file of a pair is being imported
+  const [detectionWait, setDetectionWait] = useState(null); // { importId } of the import that queued detection
   const [phase, setPhase] = useState('idle'); // idle | sending | setup | processing
   const [sent, setSent] = useState({ done: 0, total: 0 });
   const [importRow, setImportRow] = useState(null);
   const [runError, setRunError] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const fileInput = useRef(null);
+  const defectsInput = useRef(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -65,50 +70,68 @@ export default function DataTab() {
     throw new Error('The database update is taking too long. Open the Setup tab and check it.');
   }
 
+  /** Imports one file and waits for its result. Returns the final imports row. */
+  async function importOne(kindToSend, theFile, runDetection) {
+    if (theFile.size > MAX_FILE_BYTES) throw new Error(`${theFile.name} is larger than 20 MB. Split it into smaller files.`);
+    setPhase('sending');
+    setImportRow(null);
+    const lines = splitLines(stripBom(await theFile.text()));
+    if (!lines.length || !lines[0].trim()) throw new Error(`${theFile.name} is empty, or its first line (the header) is blank.`);
+    const [header, ...data] = lines;
+    while (data.length && !data[data.length - 1].trim()) data.pop();
+    const chunks = chunkLines(data, 2, CHUNK_BYTES);
+    setSent({ done: 0, total: chunks.length });
+
+    const input = { kind: kindToSend, fileName: theFile.name, header, totalChunks: chunks.length, runDetection };
+    let started = await invoke('startImport', input);
+    if (started.needsSetup) {
+      setPhase('setup');
+      await waitForSetup();
+      setPhase('sending');
+      started = await invoke('startImport', input);
+    }
+    if (started.error) throw new Error(`${theFile.name}: ${started.error}`);
+
+    for (const [seq, c] of chunks.entries()) {
+      const r = await invoke('importChunk', { importId: started.importId, seq, firstLine: c.firstLine, text: c.text });
+      if (r.error) throw new Error(`Sending part ${seq + 1} of ${chunks.length}: ${r.error}`);
+      setSent({ done: seq + 1, total: chunks.length });
+    }
+
+    setPhase('processing');
+    for (;;) {
+      const row = await invoke('getImport', { importId: started.importId });
+      if (row.error) throw new Error(row.error);
+      setImportRow(row);
+      if (TERMINAL.has(row.status)) return row;
+      await sleep(POLL_MS);
+    }
+  }
+
   async function runImport() {
     if (!file || busy) return;
     setRunError(null);
     setImportRow(null);
     setShowAll(false);
     try {
-      if (file.size > MAX_FILE_BYTES) throw new Error('The file is larger than 20 MB. Split it into smaller files.');
-      setPhase('sending');
-      const lines = splitLines(stripBom(await file.text()));
-      if (!lines.length || !lines[0].trim()) throw new Error('The file is empty, or its first line (the header) is blank.');
-      const [header, ...data] = lines;
-      while (data.length && !data[data.length - 1].trim()) data.pop();
-      const chunks = chunkLines(data, 2, CHUNK_BYTES);
-      setSent({ done: 0, total: chunks.length });
-
-      const input = { kind, fileName: file.name, header, totalChunks: chunks.length };
-      let started = await invoke('startImport', input);
-      if (started.needsSetup) {
-        setPhase('setup');
-        await waitForSetup();
-        setPhase('sending');
-        started = await invoke('startImport', input);
+      const pair = kind === 'line' && defectsFile;
+      setStep(pair ? `1 of 2: ${file.name}` : null);
+      // Line data sent with its defects file: detection waits for the defects file.
+      let last = await importOne(kind, file, !pair);
+      if (pair && last.status === 'DONE') {
+        setStep(`2 of 2: ${defectsFile.name}`);
+        last = await importOne('defects', defectsFile, true);
+      } else if (pair) {
+        setRunError(`${file.name} was not imported, so ${defectsFile.name} was not sent either.`);
       }
-      if (started.error) throw new Error(started.error);
-
-      for (const [seq, c] of chunks.entries()) {
-        const r = await invoke('importChunk', { importId: started.importId, seq, firstLine: c.firstLine, text: c.text });
-        if (r.error) throw new Error(`Sending part ${seq + 1} of ${chunks.length}: ${r.error}`);
-        setSent({ done: seq + 1, total: chunks.length });
-      }
-
-      setPhase('processing');
-      for (;;) {
-        const row = await invoke('getImport', { importId: started.importId });
-        if (row.error) throw new Error(row.error);
-        setImportRow(row);
-        if (TERMINAL.has(row.status)) break;
-        await sleep(POLL_MS);
-      }
+      // A finished line data or defects import queues detection; the section below waits for it.
+      if (last.status === 'DONE' && (last.kind === 'line' || last.kind === 'defects')) setDetectionWait({ importId: last.id });
       await refresh();
     } catch (e) {
       setRunError(errorText(e));
     } finally {
       setPhase('idle');
+      setStep(null);
     }
   }
 
@@ -164,9 +187,29 @@ export default function DataTab() {
             onChange={(e) => { setFile(e.target.files?.[0] ?? null); setImportRow(null); setRunError(null); }}
           />
           <Button disabled={!file || busy || !overview} onClick={runImport}>
-            {busy ? 'Importing…' : `Import ${format ? format.label.toLowerCase() : ''}`}
+            {busy ? 'Importing…' : kind === 'line' && defectsFile ? 'Import both files' : `Import ${format ? format.label.toLowerCase() : ''}`}
           </Button>
         </div>
+        {kind === 'line' && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontSize: 13 }}>
+            <label htmlFor="defects-file" style={{ color: colors.subtle }}>Defects by code for the same weeks (optional):</label>
+            <input
+              id="defects-file"
+              ref={defectsInput}
+              type="file"
+              accept=".csv,text/csv"
+              disabled={busy}
+              onChange={(e) => { setDefectsFile(e.target.files?.[0] ?? null); setImportRow(null); setRunError(null); }}
+            />
+          </div>
+        )}
+        {kind === 'line' && (
+          <p style={{ margin: '6px 0 0', color: colors.subtle, fontSize: 13 }}>
+            Detection runs after the import. Send the defects file here too, so CAPAs are opened for the right defect
+            code; without it every defect counts as QC_FAIL.
+          </p>
+        )}
+        {step && <div style={{ fontSize: 13, marginTop: 8 }}>Importing file {step}</div>}
 
         {phase === 'setup' && <Notice tone="warn">Updating the database first. This takes up to a minute…</Notice>}
         {phase === 'sending' && sent.total > 0 && (
@@ -227,6 +270,14 @@ export default function DataTab() {
           </>
         )}
       </Section>
+
+      <DetectionSection
+        detection={overview?.detection ?? null}
+        disabled={busy || !overview || overview?.pending?.length > 0}
+        waitForImport={detectionWait?.importId ?? null}
+        onRefresh={refresh}
+        onWaitDone={() => setDetectionWait(null)}
+      />
 
       <Section title="Templates">
         <p style={{ margin: '0 0 8px', fontSize: 13, color: colors.subtle }}>
