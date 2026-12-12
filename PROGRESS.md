@@ -4,7 +4,9 @@
 - Dev site: https://one-atlas-iuuy.atlassian.net (Forge demo site, expires 2027-03-12)
 - Forge app id: `ari:cloud:ecosystem::app/139919b1-6e3d-42b1-b684-43e2f97f02fc`, Developer Space "ClosedLoop"
 - Local: Node 22.24 (Homebrew `node@22`, first on PATH via `~/.zshrc`), Forge CLI 16.1.0, usage analytics off
-- Installed in Jira, development environment, app version 2.x (2.3.0 deployed with M2)
+- Installed in Jira (required) and connected to Confluence (optional), development environment, app version 3.x
+  (3.0.0 deployed with M3; scope change = major version, so `forge install --upgrade` plus
+  `forge install -p confluence -s one-atlas-iuuy.atlassian.net -e development`)
 
 ## M0 — skeleton and database
 **Built**
@@ -128,6 +130,60 @@ new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
    `QC_FAIL` = total defects − coded defects when that is above zero.
 5. `training.csv` rejects operators not on the roster, so the roster must be imported first (said in the UI).
 
+## M3 — Setup tab: Jira project, issue types, QMS space, SOP template
+**Built**
+- `src/setup/content.js` (pure): base keys and names, the 9-item checklist, next-key/name candidates
+  (CAPA → CAPA2 …, "CAPA" → "CAPA (ClosedLoop)" …), page bodies. Every object Setup makes carries
+  "Created by ClosedLoop" in its description (the ownership mark).
+- `src/setup/steps.js` (no Forge imports): one function per item, check-only or apply. Ownership: an object is
+  ClosedLoop's if its id is in settings `setup.state` or its description has the mark; anything else is never
+  touched, and if it holds the key or name ClosedLoop wanted, the next free one is used. Deleted objects are
+  recreated; marked objects are adopted if the saved state is lost. A check never writes; a run saves settings
+  only if something changed (so a second run makes zero writes, Jira, Confluence or SQL).
+- Checklist: company-managed project (business, task-tracking template; lead = the clicking user from the
+  invocation context), issue types CAPA and Training task, ClosedLoop's own issue type scheme
+  "ClosedLoop issue types (KEY)" assigned to that project, space QMS (or next free key) with pages SOPs,
+  Shift briefs, Audit packs under the homepage and "SOP template" under SOPs (details table plus the step table
+  Step | Instruction | Key point | Reason).
+- Settings written: `setup.state` (ids, keys, names and a `created` log of everything Setup made, for re-runs and
+  for "Remove demo data"), `capaProjectKey`, `qmsSpaceKey` (the keys the rest of the app must use).
+- `src/jira/setup.js`, `src/confluence/setup.js`: REST calls via `api.asUser()`. Resolvers `getSetupSteps` and
+  `runSetupStep` (one item per call, well under the resolver limit; queues DB setup first if migrations pend).
+- Setup tab: checklist above the database section, with a tick per item, "Waiting" for items behind an earlier
+  one, a red message saying what to do for missing permissions (Administer Jira; Create spaces; ClosedLoop not
+  installed in Confluence), "Open" links, and a summary ("N items created" / "nothing was changed").
+- Manifest: scopes `read:jira-work`, `manage:jira-configuration`, `write:confluence-space`,
+  `read:space:confluence`, `read:page:confluence`, `write:page:confluence`, each checked with the Forge MCP
+  `get-api-required-scopes`; `app.compatibility` jira required, confluence optional.
+
+**Checked**
+- `npm test`: 94 tests in 9 files pass. `tests/setup.test.js` runs on a fake site seeded like a Codegeist site
+  (a CAPA project, a QMS space, a "CAPA" issue type, none ClosedLoop's): first run creates all 9 with CAPA2,
+  "CAPA (ClosedLoop)", QMS2; seeded objects are byte-identical afterwards; second run = zero writes and zero
+  settings saves; lost state → adopts, no duplicates; deleted project → recreated; hidden space key skipped;
+  non-admin → Jira items blocked with the message and nothing written in Jira; no create-space permission and
+  "not installed in Confluence" give their messages.
+- `forge lint`: no errors (major-version approval only). Deployed 3.0.0; Jira install upgraded; installed in
+  Confluence on the dev site.
+- **Live click test: pending** (Sidhartha: click "Set up ClosedLoop" twice on the Setup tab).
+
+**Facts from the docs that the guide did not foresee**
+- A Jira app may call Confluence only if it declares `app.compatibility` (Confluence optional) and is also
+  installed in Confluence: a judge must run a second install step (Atlassian's admin UI offers "connect to
+  Confluence" after the Jira install). Multi-app compatible apps can be listed on Marketplace only as paid apps;
+  Codegeist uses a distribution link, so this does not block us. Install-path note for the README (M9).
+- Creating a project needs the Administer Jira global permission and creating a space needs "Create spaces";
+  no org admin is needed. Confluence v2 create-space is RBAC-only, so the v1 endpoint is used.
+- Project properties would need `manage:jira-project` and space properties more scopes; the ownership mark in
+  descriptions plus settings replaces both.
+
+**Known issues**
+1. The CAPA workflow validator (block Done unless FIXED) is not part of Setup yet; guide 6.2 has it as a manual
+   step, M9.
+2. Pages are matched by title inside ClosedLoop's own space; a user page with the same title there would be
+   adopted. Acceptable: the space is ClosedLoop's.
+3. If an admin later renames ClosedLoop's project key, `capaProjectKey` updates on the next Setup check-and-run.
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -176,4 +232,6 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M2 is done and checked live. M3 (Setup tab: project, issue types, QMS space, SOP template) when Sidhartha says so.
+M3 is built, tested offline and deployed (3.0.0, Jira + Confluence). Live check by Sidhartha: Setup tab → "Set up
+ClosedLoop" (all 9 ticks green), click again ("nothing was changed"), and confirm the seeded CAPA project and QMS
+space are untouched. Then M4 when Sidhartha says so.
