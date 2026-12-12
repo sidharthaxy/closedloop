@@ -67,11 +67,11 @@ export function fakeDb() {
 }
 
 /** Does what the Data tab and resolver do, then runs the queued events (in a shuffled order). */
-export async function importFile(db, kind, csvText, { order = 'shuffled', runDetection, hooks } = {}) {
+export async function importFile(db, kind, csvText, { order = 'shuffled', runDetection, hooks, batchId } = {}) {
   const lines = splitLines(stripBom(csvText));
   const [header, ...data] = lines;
   const chunks = chunkLines(data, 2, BROWSER_CHUNK_BYTES);
-  const started = await startImport({ kind, fileName: `${kind}.csv`, header, totalChunks: chunks.length, runDetection }, 'acc-1', db);
+  const started = await startImport({ kind, fileName: `${kind}.csv`, header, totalChunks: chunks.length, runDetection, batchId }, 'acc-1', db);
   expect(started.error).toBeUndefined();
   const events = [];
   for (const [seq, c] of chunks.entries()) {
@@ -110,11 +110,17 @@ export function withDetection(db) {
       const s = t.stations.find((x) => x.id === id);
       if (!s.scannedThrough || s.scannedThrough > week) s.scannedThrough = week;
     },
-    async latestWeek() {
+    async latestWeek(asOf) {
       let w = null;
-      for (const p of t.production.values()) if (!w || p.week > w) w = p.week;
+      for (const p of t.production.values()) if ((!asOf || p.week <= asOf) && (!w || p.week > w)) w = p.week;
       return w;
     },
+    async getCapa(key) { const c = t.capas.find((x) => x.issueKey === key); return c ? { ...c } : null; },
+    async updateCapa(key, fields) {
+      const c = t.capas.find((x) => x.issueKey === key);
+      for (const [k, v] of Object.entries(fields)) if (v !== undefined) c[k] = v;
+    },
+    async loadSignalsForStations(ids) { return [...t.signals.values()].filter((s) => ids.includes(s.stationId)).map((s) => JSON.parse(JSON.stringify(s))); },
     async loadProduction(ids, from, to) {
       return [...t.production.values()].filter((p) => ids.includes(p.stationId) && p.week >= from && (!to || p.week <= to)).map((p) => ({ ...p }));
     },
@@ -125,11 +131,14 @@ export function withDetection(db) {
     async insertCapa(c) {
       maybeFail('insertCapa');
       if (t.capas.some((x) => x.issueKey === c.issueKey)) throw new Error(`duplicate CAPA ${c.issueKey}`);
-      t.capas.push({ effectiveDate: null, ...c });
+      t.capas.push({ effectiveDate: null, reopenCount: 0, lastReopenOn: null, eReason: null, outcome: null, closedOn: null, escalated: false, batchId: null, ...c });
     },
     async updateCapaSpike(key, fields) { Object.assign(t.capas.find((c) => c.issueKey === key), fields); },
     async setCapaStage(key, stage) { t.capas.find((c) => c.issueKey === key).stage = stage; },
-    async existingSignalIds(ids) { return new Set(ids.filter((id) => t.signals.has(id))); },
+    async existingSignalIds(ids) {
+      for (const id of ids) if (t.signals.get(id)?.status === 'DISMISSED') t.signals.delete(id);
+      return new Set(ids.filter((id) => t.signals.has(id)));
+    },
     async insertSignal(s) { if (!t.signals.has(s.id)) t.signals.set(s.id, JSON.parse(JSON.stringify(s))); },
     async updateSignal(id, { status, capaKey }) { Object.assign(t.signals.get(id), { status, capaKey }); },
     async deleteSignal(id) { t.signals.delete(id); },
@@ -160,10 +169,108 @@ export function fakeCapaJira() {
       return true;
     },
     async issueExists(key) { return jira.issues.has(key); },
+    // Status categories: new (To Do), indeterminate (In Progress), done.
+    async transitionToCategory(key, category, fallback = null) {
+      const i = jira.issues.get(key);
+      if (!i) return 'missing';
+      if ((i.category ?? 'new') === category) return 'already';
+      i.category = category ?? fallback;
+      (jira.transitions ??= []).push({ key, category });
+      return 'moved';
+    },
+    async mergeProperty(key, fields) {
+      const i = jira.issues.get(key);
+      if (i) i.property = { ...(i.property ?? {}), ...fields };
+    },
     async findIssueForSignal(projectKey, id) {
       const hit = [...jira.issues.values()].find((i) => i.key.startsWith(`${projectKey}-`) && i.property?.detection?.signalId === id);
       return hit ? { id: '1', key: hit.key } : null;
     },
   };
   return jira;
+}
+
+/** Adds the verification queries (src/db/verificationQueries.js) to a withDetection fakeDb. */
+export function withVerification(db) {
+  const t = db.t;
+  t.sopChanges = [];
+  t.verdicts = new Map();
+  Object.assign(db, {
+    async approvedSopChanges() { return t.sopChanges.filter((c) => c.status === 'APPROVED' && c.publishedOn).map((c) => ({ ...c })); },
+    async insertApprovedSopChange(c) { t.sopChanges.push({ ...c, status: 'APPROVED' }); },
+    async activeOperators(stationId, shift) {
+      return [...t.roster.values()].filter((r) => r.stationId === stationId && r.shift === shift && r.active).map((r) => r.operator);
+    },
+    async trainingFor(sop, asOf) {
+      return [...t.training.values()].filter((r) => r.sop === sop && r.completedOn <= asOf)
+        .map((r) => ({ operatorId: r.operator, sopCode: r.sop, version: r.version, completedOn: r.completedOn }));
+    },
+    async doneCheckpoints(key, effective) {
+      return [...t.verdicts.values()].filter((v) => v.capaKey === key && v.effectiveDate === effective).map((v) => v.checkpoint);
+    },
+    async insertVerdict(v) {
+      const id = `${v.capaKey}|${v.effectiveDate}|${v.checkpoint}`;
+      if (!t.verdicts.has(id)) t.verdicts.set(id, JSON.parse(JSON.stringify(v)));
+    },
+  });
+  return db;
+}
+
+/** Adds the undo queries (src/db/undoQueries.js). */
+export function withUndo(db) {
+  const t = db.t;
+  const tables = () => ({ production_weekly: t.production, defects_weekly: t.defects, roster: t.roster, sop_training: t.training });
+  Object.assign(db, {
+    async importsOfBatch(batchId) {
+      return [...t.imports.values()].filter((i) => i.batch_id === batchId).map((i) => ({ id: i.id, kind: i.kind, fileName: i.file_name, status: i.status }));
+    },
+    async batchStationIds(batchId) {
+      const ids = new Set();
+      for (const m of [t.production, t.defects, t.roster]) for (const r of m.values()) if (r.batchId === batchId) ids.add(r.stationId);
+      return [...ids];
+    },
+    async deleteBatchRows(batchId) {
+      const out = {};
+      for (const [name, m] of Object.entries(tables())) {
+        out[name] = 0;
+        for (const [k, r] of m) if (r.batchId === batchId) { m.delete(k); out[name] += 1; }
+      }
+      const before = (t.sopChanges ?? []).length;
+      t.sopChanges = (t.sopChanges ?? []).filter((c) => c.batchId !== batchId);
+      out.sop_changes = before - t.sopChanges.length;
+      return out;
+    },
+    async deleteOrphanDefects(ids) {
+      let n = 0;
+      for (const [k, d] of t.defects) {
+        if (!ids.includes(d.stationId)) continue;
+        const has = [...t.production.values()].some((p) => p.stationId === d.stationId && p.week === d.week && p.shift === d.shift);
+        if (!has) { t.defects.delete(k); n += 1; }
+      }
+      return n;
+    },
+    async latestWeeks(ids) {
+      const out = new Map(ids.map((id) => [id, null]));
+      for (const p of t.production.values()) if (ids.includes(p.stationId) && (!out.get(p.stationId) || p.week > out.get(p.stationId))) out.set(p.stationId, p.week);
+      return out;
+    },
+    async emptyStations(ids) {
+      return ids.filter((id) => ![t.production, t.defects, t.roster].some((m) => [...m.values()].some((r) => r.stationId === id)));
+    },
+    async deleteStations(ids) {
+      for (const [k, s] of t.signals) if (ids.includes(s.stationId)) t.signals.delete(k);
+      const before = t.stations.length;
+      t.stations = t.stations.filter((s) => !ids.includes(s.id));
+      const lb = t.lines.length;
+      t.lines = t.lines.filter((l) => t.stations.some((s) => s.lineId === l.id));
+      return { stations: before - t.stations.length, lines: lb - t.lines.length };
+    },
+    async markBatchUndone(batchId, message) {
+      for (const i of t.imports.values()) if (i.batch_id === batchId) Object.assign(i, { status: 'UNDONE', message });
+    },
+    async setBatchStatus(batchId, status) {
+      for (const i of t.imports.values()) if (i.batch_id === batchId) i.status = status;
+    },
+  });
+  return db;
 }

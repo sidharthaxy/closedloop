@@ -160,11 +160,17 @@ export async function setCapaStage(issueKey, stage) {
 // ---------- signals ----------
 
 /** Which of these signal ids are already recorded. */
+/**
+ * Signals already recorded. A signal dismissed by "Undo import" is dropped here instead, so the
+ * same week found again (the data was imported again) is handled as new.
+ */
 export async function existingSignalIds(ids) {
   const found = new Set();
   for (const batch of chunked(ids, ID_BATCH)) {
-    const r = await run(`SELECT id FROM signals WHERE id IN (${marks(batch.length)})`, batch);
-    for (const x of r.rows) found.add(x.id);
+    const r = await run(`SELECT id, status FROM signals WHERE id IN (${marks(batch.length)})`, batch);
+    const dismissed = r.rows.filter((x) => x.status === 'DISMISSED').map((x) => x.id);
+    if (dismissed.length) await run(`DELETE FROM signals WHERE status = 'DISMISSED' AND id IN (${marks(dismissed.length)})`, dismissed);
+    for (const x of r.rows) if (x.status !== 'DISMISSED') found.add(x.id);
   }
   return found;
 }

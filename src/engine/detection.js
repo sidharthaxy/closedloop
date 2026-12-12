@@ -288,7 +288,10 @@ export function detectStation(series, opts = {}) {
   let latest = null;
   for (const s of series) for (const r of s.rows) if (r.parts > 0 && (!latest || r.weekStart > latest)) latest = r.weekStart;
   if (!latest) return { latestWeek: null, reportFrom: null, signals: [] };
-  const reportFrom = o.scannedThrough ? addDays(o.scannedThrough, 1) : addDays(latest, -7 * (o.firstScanWeeks - 1));
+  // reportFrom: an explicit start (re-checking recorded signals after an undo), else the week after
+  // the last one evaluated, else the latest firstScanWeeks weeks.
+  const reportFrom = o.reportFrom
+    ?? (o.scannedThrough ? addDays(o.scannedThrough, 1) : addDays(latest, -7 * (o.firstScanWeeks - 1)));
   if (reportFrom > latest) return { latestWeek: latest, reportFrom, signals: [] };
   const out = [];
   for (const s of series) {

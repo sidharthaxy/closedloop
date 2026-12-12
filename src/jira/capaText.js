@@ -139,3 +139,90 @@ export function attachComment(capa, signals, spike) {
   }
   return doc(...content);
 }
+
+// ---------- verification (M7) ----------
+
+export const VERDICT_TEXT = Object.freeze({
+  NOT_ENOUGH_DATA: 'Not enough data',
+  NOT_FIXED: 'Not fixed',
+  INCONCLUSIVE: 'Inconclusive',
+  HOLDING: 'Holding',
+  FIXED: 'Fixed',
+});
+
+const num4 = (v) => (v === null || v === undefined ? '–' : v < 0.0001 ? v.toExponential(2) : v.toFixed(4));
+const simNote = (sim) => (sim ? para(text(`Simulated date ${sim}: made with the time slider on the Demo tab, not on a real day.`, [{ type: 'em' }])) : null);
+
+/** The clock started: E and how it was reached. */
+export function clockStartedComment({ effective, summary, simulated }) {
+  return doc(...[
+    para(strong('Verification clock started'), `: effective date ${effective}.`),
+    para(summary),
+    para(`Checks at day 30 (${addDaysIso(effective, 30)}), day 60 (${addDaysIso(effective, 60)}) and day 90 (${addDaysIso(effective, 90)}), against the baseline rate before the spike.`),
+    simNote(simulated),
+  ].filter(Boolean));
+}
+
+/** Why the clock has not started (unknown training is not zero). */
+export function clockWaitingComment({ reason, simulated }) {
+  return doc(...[para(strong('Verification clock not started'), `: ${reason}`), simNote(simulated)].filter(Boolean));
+}
+
+const ACTION_TEXT = {
+  CLOSE_FIXED: () => 'Holding at day 90: the fix is verified. ClosedLoop moves this CAPA to Done and records it as Fixed on the scorecard.',
+  REOPEN: (d) => `Back to Investigate (reopen ${d.reopenCount}). The verification clock stops; it starts again from the next approved SOP change. A cause proposed before, or "training alone" a second time, is not accepted.`,
+  ESCALATE: (d, cp) => (d.reopened
+    ? `Second reopen: escalated to the quality manager (reopen ${d.reopenCount}).`
+    : `Still ${cp >= 120 ? 'without a verdict at day 120' : 'unresolved'}: escalated to the quality manager. They may close on judgement with a written reason, marked "closed without statistical proof".`),
+};
+
+/**
+ * One checkpoint verdict. ev = evaluateCheckpoint() result, d = decide() result.
+ * capa = { defectCode }, cfg = { margin, minExpected }.
+ */
+export function verdictComment({ capa, ev, d, simulated }) {
+  const r = ev.result;
+  const b = ev.basis;
+  const label = b.basis === 'code' ? `${capa.defectCode} defects` : 'defects (all codes)';
+  const rows = [
+    ['Post-fix window', `${ev.from} to ${ev.to} (${b.window.weeks} weeks with output)`],
+    ['Parts made (n1)', fmtInt(b.n1)],
+    [`${label} (x1)`, fmtInt(b.x1)],
+    ['Rate p1 = x1 / n1', pct(r.p1)],
+    ['Baseline rate p0', `${pct(r.p0)} (${fmtInt(b.x0)} of ${fmtInt(b.n0)} parts)`],
+    ['Spike rate ps', pct(b.ps)],
+    ['Wilson 95% upper bound of p1', pct(r.upper95)],
+    [`${r.margin} × p0`, pct(r.p0 === null ? null : r.margin * r.p0)],
+    ['p-value, one-sided exact binomial (p1 > p0)', num4(r.pValue)],
+    ['Alpha used', String(r.alphaUsed)],
+    ['Defects expected at p0', r.expectedDefects.toFixed(1)],
+  ];
+  const content = [
+    heading(3, `Day ${ev.checkpoint} check: ${VERDICT_TEXT[r.verdict]}`),
+    para(r.reason, r.moreParts ? ` About ${fmtInt(r.moreParts)} more parts are needed.` : ''),
+    table(['Measure', 'Value'], rows),
+  ];
+  if (b.basis === 'total') {
+    content.push(para(strong('Breakdown by defect code missing'), ` for the week(s) of ${b.missingWeeks.join(', ')}: this verdict uses all defects in every window (baseline, spike and post-fix), not ${capa.defectCode} alone.`));
+  }
+  for (const m of ev.moved) {
+    content.push(para(strong('Moved, not fixed?'), ` At ${m.label} the same defect rose to ${pct(m.p1)} (${fmtInt(m.x1)} of ${fmtInt(m.n1)} parts) against ${pct(m.p0)} before, p = ${num4(m.pValue)}. Open a linked investigation there.`));
+  }
+  if (ev.joint.length) {
+    content.push(para(strong('Shared credit'), `: ${ev.joint.join(', ')} also changed this station inside the post-fix window, so this is a joint verdict with ${ev.joint.length === 1 ? 'it' : 'them'}.`));
+  }
+  const action = ACTION_TEXT[d.action];
+  if (action) content.push(para(action(d, ev.checkpoint)));
+  else if (ev.next) content.push(para(`Next check: day ${ev.next.day} on ${ev.next.date}.`));
+  content.push(simNote(simulated));
+  return doc(...content.filter(Boolean));
+}
+
+/** The import a CAPA came from was undone. */
+export function undoneComment({ fileNames, reason }) {
+  return doc(para(strong('Import undone'), `: ${fileNames.length ? fileNames.join(', ') : 'an import'} was removed from ClosedLoop. ${reason}`));
+}
+
+function addDaysIso(iso, days) {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}

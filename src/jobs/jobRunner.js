@@ -5,6 +5,9 @@ import { Queue } from '@forge/events';
 import { runSetupJob } from './runSetup.js';
 import { DETECTION_KINDS, importChunkJob } from './importCsv.js';
 import { detectJob } from './detect.js';
+import { verifyBatchJob } from './verify.js';
+import { undoImportJob } from './undoImport.js';
+import { loadM7FixtureJob } from './loadM7Fixture.js';
 
 export const JOB_QUEUE_KEY = 'closedloop-jobs';
 
@@ -21,6 +24,9 @@ const JOBS = {
   setup: runSetupJob,
   importChunk: (body) => importChunkJob(body, undefined, undefined, importHooks),
   detect: (body) => detectJob(body),
+  verifyBatch: (body) => verifyBatchJob(body),
+  undoImport: (body) => undoImportJob(body),
+  loadM7Fixture: (body) => loadM7FixtureJob(body),
 };
 
 // Every job that changes the database runs one at a time per installation, under one concurrency

@@ -1,6 +1,7 @@
 // Resolver bridge for both Custom UI pages (dashboard and CAPA panel).
 
 import Resolver from '@forge/resolver';
+import { getAppContext } from '@forge/api';
 import { enqueueJob } from '../jobs/jobRunner.js';
 import { acceptChunk, startImport } from '../jobs/importCsv.js';
 import { listMigrations, pendingMigrations, EXPECTED_TABLES } from '../db/migrations.js';
@@ -12,6 +13,12 @@ import { runStep } from '../setup/steps.js';
 import { STEPS, STEP_IDS } from '../setup/content.js';
 import { jiraSetupClient } from '../jira/setup.js';
 import { confluenceSetupClient } from '../confluence/setup.js';
+import { getSimDate, isIsoDate, setSimDate, todayUtc } from '../lib/asOf.js';
+import { RUN_KEY, runVerification } from '../jobs/verify.js';
+import { loadCapas } from '../db/detectionQueries.js';
+import { recentVerdicts } from '../db/verificationQueries.js';
+import { importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
+import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js';
 
 const resolver = new Resolver();
 
@@ -72,6 +79,7 @@ resolver.define('getDataOverview', async () => {
     summary: await dataSummary(),
     imports: await listImports(10),
     detection: { lastRun: raw ? JSON.parse(raw) : null, signals: await recentSignals(30) },
+    undo: await readJson('undo.lastRun'),
   };
 });
 
@@ -114,6 +122,124 @@ resolver.define('getImport', async ({ payload }) => {
   if (!row) return { error: 'Unknown import.' };
   const { header, errors_json: errorsJson, ...rest } = row;
   return { ...rest, errors: errorsJson ? JSON.parse(errorsJson) : [] };
+});
+
+// ---------- simulated date, verification, undo (M7) ----------
+
+const MAX_SIM_DAYS = 400;
+const isDev = () => {
+  try {
+    return getAppContext().environmentType === 'DEVELOPMENT';
+  } catch (e) {
+    return false;
+  }
+};
+const readJson = async (key) => {
+  try {
+    const raw = await getSetting(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null; // before the first setup run there is no settings table
+  }
+};
+
+/** Shown on every page: the simulated date (if any), today, and whether dev-only tools show. */
+resolver.define('getAppState', async () => {
+  let simDate = null;
+  try {
+    simDate = await getSimDate();
+  } catch (e) {
+    simDate = null;
+  }
+  const today = todayUtc();
+  return { simDate, today, asOf: simDate ?? today, isDev: isDev() };
+});
+
+/** Time slider: sets settings.simDate and runs verification as of that date. */
+resolver.define('setSimDate', async ({ payload }) => {
+  const date = String(payload?.date ?? '');
+  const today = todayUtc();
+  if (!isIsoDate(date)) return { error: 'Pick a date.' };
+  if (date < today) return { error: 'The simulated date cannot be before today.' };
+  if (date > addDays(today, MAX_SIM_DAYS)) return { error: `The simulated date can be at most ${MAX_SIM_DAYS} days ahead.` };
+  const pending = pendingMigrations(await appliedMigrationNames());
+  if (pending.length) {
+    await enqueueJob('setup', { reason: 'verification' });
+    return { needsSetup: true, pending };
+  }
+  await setSimDate(date === today ? null : date);
+  const run = await runVerification(date, { reason: 'slider' });
+  return { simDate: date === today ? null : date, run };
+});
+
+/** "Back to today": clears the date only; verdicts made on simulated dates stay, marked simulated. */
+resolver.define('clearSimDate', async () => {
+  await setSimDate(null);
+  return { simDate: null, today: todayUtc() };
+});
+
+/** "Run verification now", as of the working date. */
+resolver.define('runVerification', async () => {
+  const pending = pendingMigrations(await appliedMigrationNames());
+  if (pending.length) {
+    await enqueueJob('setup', { reason: 'verification' });
+    return { needsSetup: true, pending };
+  }
+  const asOf = (await getSimDate()) ?? todayUtc();
+  return { run: await runVerification(asOf, { reason: 'button' }) };
+});
+
+/** The Demo tab: the latest run, every CAPA with its clock, and recent verdicts. */
+resolver.define('getVerificationState', async () => {
+  const pending = pendingMigrations(await appliedMigrationNames());
+  if (pending.length) return { pending, run: null, capas: [], verdicts: [] };
+  const simDate = await getSimDate();
+  const asOf = simDate ?? todayUtc();
+  const [capas, verdicts] = await Promise.all([loadCapas(), recentVerdicts(60)]);
+  const last = new Map();
+  for (const v of verdicts) if (!last.has(v.capaKey)) last.set(v.capaKey, v);
+  const rows = capas.map((c) => {
+    const lv = last.get(c.issueKey) ?? null;
+    const day = c.effectiveDate && asOf >= c.effectiveDate ? daysBetween(c.effectiveDate, asOf) : null;
+    const lastCp = lv && lv.effectiveDate === c.effectiveDate ? lv.checkpoint : 0;
+    return {
+      key: c.issueKey, stationCode: c.stationCode, shift: c.shift, defectCode: c.defectCode, stage: c.stage,
+      effectiveDate: c.effectiveDate, eReason: c.eReason, day, reopenCount: c.reopenCount, escalated: c.escalated,
+      outcome: c.outcome, rootCauseCategory: c.rootCauseCategory,
+      lastVerdict: lv ? { checkpoint: lv.checkpoint, verdict: lv.verdict, asOf: lv.asOf, simulated: lv.simulated } : null,
+      next: c.effectiveDate && !['CLOSED', 'UNDONE', 'DELETED', 'ESCALATED'].includes(c.stage) ? nextCheckpoint(c.effectiveDate, lastCp) : null,
+    };
+  }).sort((a, b) => (a.key < b.key ? 1 : -1));
+  return {
+    pending, simDate, asOf, run: await readJson(RUN_KEY), capas: rows, verdicts: verdicts.slice(0, 30),
+    fixture: await readJson('fixture.lastRun'), undo: await readJson('undo.lastRun'),
+  };
+});
+
+/** "Undo import": removes one batch (queued: it may close CAPAs in Jira). */
+resolver.define('undoImport', async ({ payload }) => {
+  const batchId = String(payload?.batchId ?? '');
+  const imports = await importsOfBatch(batchId);
+  if (!imports.length) return { error: 'Unknown import.' };
+  if (imports.some((i) => !['DONE', 'REJECTED', 'FAILED', 'UNDONE'].includes(i.status))) {
+    return { error: 'An import of this batch is still running: wait for it to finish.' };
+  }
+  if (imports.every((i) => i.status === 'UNDONE')) return { error: 'This import was already undone.' };
+  await setBatchStatus(batchId, 'UNDOING');
+  const jobId = await enqueueJob('undoImport', { batchId });
+  return { queued: true, jobId };
+});
+
+/** Dev only: the M7 verification fixture (line L9). Refused outside the development environment. */
+resolver.define('loadM7Fixture', async () => {
+  if (!isDev()) return { error: 'The test fixture exists only in the development environment.' };
+  const pending = pendingMigrations(await appliedMigrationNames());
+  if (pending.length) {
+    await enqueueJob('setup', { reason: 'fixture' });
+    return { needsSetup: true, pending };
+  }
+  const jobId = await enqueueJob('loadM7Fixture', {});
+  return { queued: true, jobId };
 });
 
 // ---------- Setup tab: Jira project, issue types, Confluence space and pages ----------

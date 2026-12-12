@@ -64,7 +64,7 @@ const CLOSED_STAGES = new Set([STAGE.CLOSED, STAGE.DELETED, STAGE.CLOSED_MANUAL,
 const isOpen = (c) => !CLOSED_STAGES.has(c.stage);
 
 /** Baseline exclusions at a station: other CAPAs' spike windows and 90-day verification windows. */
-function exclusionsFor(stationCapas) {
+export function exclusionsFor(stationCapas) {
   return (code) => stationCapas
     .filter((c) => code === TOTAL || c.defectCode === code || c.effectiveDate)
     .flatMap((c) => {

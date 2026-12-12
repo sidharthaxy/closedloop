@@ -1,0 +1,71 @@
+// Forge SQL access for verification (M7). Every read of weekly data stops at the working date
+// (asOf), so future-dated rows stay hidden until the time slider reaches them. The verification
+// job takes this module as its `db`; tests pass an in-memory stand-in.
+
+import { sql } from '@forge/sql';
+import { createHash } from 'node:crypto';
+import { isoDate, nowUtc } from './importQueries.js';
+
+export {
+  loadStations, loadProduction, loadDefects, loadCapas, getCapa, updateCapa,
+} from './detectionQueries.js';
+
+const run = (query, params = []) => sql.prepare(query).bindParams(...params).execute();
+const date = (v) => (v === null || v === undefined ? null : isoDate(v));
+
+/** Approved SOP changes with a publish date: [{ capaKey, sopCode, newVersion, publishedOn, pageId }]. */
+export async function approvedSopChanges() {
+  const r = await run(
+    "SELECT capa_key, sop_code, new_version, published_on, page_id FROM sop_changes WHERE status = 'APPROVED' AND published_on IS NOT NULL",
+  );
+  return r.rows.map((x) => ({
+    capaKey: x.capa_key, sopCode: x.sop_code, newVersion: Number(x.new_version), publishedOn: date(x.published_on), pageId: x.page_id,
+  }));
+}
+
+export async function activeOperators(stationId, shift) {
+  const r = await run('SELECT operator_id FROM roster WHERE station_id = ? AND shift = ? AND active = TRUE', [stationId, shift]);
+  return r.rows.map((x) => x.operator_id);
+}
+
+/** Training on an SOP at any version, completed on or before asOf. */
+export async function trainingFor(sopCode, asOf) {
+  const r = await run(
+    'SELECT operator_id, sop_code, sop_version, completed_on FROM sop_training WHERE sop_code = ? AND completed_on <= ?',
+    [sopCode, asOf],
+  );
+  return r.rows.map((x) => ({ operatorId: x.operator_id, sopCode: x.sop_code, version: Number(x.sop_version), completedOn: date(x.completed_on) }));
+}
+
+export const verdictId = (capaKey, effective, checkpoint) => createHash('sha1').update(`${capaKey}|${effective}|${checkpoint}`).digest('hex').slice(0, 40);
+
+/** Checkpoint days already evaluated for this clock (CAPA and effective date). */
+export async function doneCheckpoints(capaKey, effective) {
+  const r = await run('SELECT checkpoint_day FROM verdicts WHERE capa_key = ? AND effective_date = ?', [capaKey, effective]);
+  return r.rows.map((x) => Number(x.checkpoint_day));
+}
+
+export async function insertVerdict(v) {
+  await run(
+    `INSERT INTO verdicts (id, capa_key, checkpoint_day, as_of, effective_date, n1, x1, p1, upper95, p_value, verdict, note,
+                           details_json, simulated, demo, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id`,
+    [verdictId(v.capaKey, v.effectiveDate, v.checkpoint), v.capaKey, v.checkpoint, v.asOf, v.effectiveDate, v.n1, v.x1, v.p1,
+      v.upper95, v.pValue, v.verdict, v.note, JSON.stringify(v.details ?? {}), v.simulated ? 1 : 0, v.demo ? 1 : 0, nowUtc()],
+  );
+}
+
+/** Latest verdicts, newest first (the Demo tab). */
+export async function recentVerdicts(limit = 30) {
+  const n = Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 30));
+  const r = await run(
+    `SELECT capa_key, checkpoint_day, as_of, effective_date, n1, x1, p1, upper95, p_value, verdict, note, simulated, created_at
+     FROM verdicts ORDER BY created_at DESC, checkpoint_day DESC LIMIT ${n}`,
+  );
+  return r.rows.map((x) => ({
+    capaKey: x.capa_key, checkpoint: Number(x.checkpoint_day), asOf: date(x.as_of), effectiveDate: date(x.effective_date),
+    n1: Number(x.n1), x1: Number(x.x1), p1: x.p1 === null ? null : Number(x.p1), upper95: x.upper95 === null ? null : Number(x.upper95),
+    pValue: x.p_value === null ? null : Number(x.p_value), verdict: x.verdict, note: x.note,
+    simulated: x.simulated === true || Number(x.simulated) === 1, createdAt: String(x.created_at),
+  }));
+}
