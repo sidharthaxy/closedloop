@@ -1,12 +1,22 @@
 // Setup tab: the database check from M0 (SHOW TABLES, applied and pending migrations) and a manual
 // "Run setup". Setup also runs by itself on install and before an import when the code has a newer
-// schema than the database. Project, issue types and the QMS space come in M3.
+// schema than the database. Above it, the Jira and Confluence checklist (M3, SetupChecklist.jsx).
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
 import { Button, Notice, Section, colors, errorText } from './ui.jsx';
+import SetupChecklist from './SetupChecklist.jsx';
 
 export default function SetupTab() {
+  return (
+    <>
+      <SetupChecklist />
+      <DatabaseSection />
+    </>
+  );
+}
+
+function DatabaseSection() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [queued, setQueued] = useState(null);
