@@ -3,7 +3,7 @@
 import Resolver from '@forge/resolver';
 import { getAppContext } from '@forge/api';
 import { enqueueJob } from '../jobs/jobRunner.js';
-import { acceptChunk, startImport } from '../jobs/importCsv.js';
+import { acceptChunk, cancelImport, confirmImport, startImport } from '../jobs/importCsv.js';
 import { listMigrations, pendingMigrations, EXPECTED_TABLES } from '../db/migrations.js';
 import { getSetting, listTables, setSetting } from '../db/queries.js';
 import { dataSummary, getImport, listImports } from '../db/importQueries.js';
@@ -19,6 +19,7 @@ import { loadCapas } from '../db/detectionQueries.js';
 import { recentVerdicts } from '../db/verificationQueries.js';
 import { importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
 import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js';
+import { definePageResolvers } from './pages.js';
 
 const resolver = new Resolver();
 
@@ -115,6 +116,17 @@ resolver.define('importChunk', async ({ payload }) => {
   await enqueueJob('importChunk', r.event);
   return { queued: true };
 });
+
+/** "Import N rows" after "Check files". */
+resolver.define('confirmImport', async ({ payload }) => {
+  const r = await confirmImport(payload ?? {});
+  if (r.error) return r;
+  await enqueueJob('importFinish', r.event);
+  return { queued: true };
+});
+
+/** "Fix the file first": drops a checked import. */
+resolver.define('cancelImport', async ({ payload }) => cancelImport(payload ?? {}));
 
 /** Status and progress of one import, with its error list. */
 resolver.define('getImport', async ({ payload }) => {
@@ -291,5 +303,7 @@ resolver.define('runSetupStep', async ({ payload, context }) => {
   }
   return runStep(step, { apply: Boolean(payload?.apply) }, setupDeps(context));
 });
+
+definePageResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 
 export const uiResolver = resolver.getDefinitions();

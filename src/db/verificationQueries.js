@@ -69,3 +69,45 @@ export async function recentVerdicts(limit = 30) {
     simulated: x.simulated === true || Number(x.simulated) === 1, createdAt: String(x.created_at),
   }));
 }
+
+// ---------- pages (UI redesign) ----------
+
+/** Every SOP change, any status: [{ capaKey, status, stepNo, sopCode, newVersion, publishedOn, ... }]. */
+export async function allSopChanges() {
+  const r = await run(
+    `SELECT capa_key, status, step_no, sop_code, new_version, published_on, page_id, before_text, after_text, reason
+     FROM sop_changes ORDER BY published_on`,
+  );
+  return r.rows.map((x) => ({
+    capaKey: x.capa_key, status: x.status, stepNo: x.step_no === null ? null : Number(x.step_no), sopCode: x.sop_code,
+    newVersion: x.new_version === null ? null : Number(x.new_version), publishedOn: date(x.published_on), pageId: x.page_id,
+    beforeText: x.before_text, afterText: x.after_text, reason: x.reason,
+  }));
+}
+
+/** Active operators per shift at a station: Map(shift -> [operatorId]). */
+export async function activeRosterByShift(stationId) {
+  const r = await run('SELECT operator_id, shift FROM roster WHERE station_id = ? AND active = TRUE', [stationId]);
+  const out = new Map();
+  for (const x of r.rows) {
+    if (!out.has(x.shift)) out.set(x.shift, []);
+    out.get(x.shift).push(x.operator_id);
+  }
+  return out;
+}
+
+/** The detection rules that opened a CAPA (from its opening signal). */
+export async function openingRules(capaKey) {
+  const r = await run("SELECT details_json FROM signals WHERE capa_key = ? AND status = 'CAPA'", [capaKey]);
+  const rules = new Set();
+  for (const x of r.rows) {
+    try { for (const rule of JSON.parse(x.details_json ?? '{}').rules ?? []) rules.add(rule); } catch (e) { /* ignore a bad row */ }
+  }
+  return [...rules];
+}
+
+/** True once "Load demo factory" (M8) has written demo rows. */
+export async function demoLoaded() {
+  const r = await run('SELECT COUNT(*) AS n FROM production_weekly WHERE demo = TRUE');
+  return Number(r.rows[0]?.n ?? 0) > 0;
+}

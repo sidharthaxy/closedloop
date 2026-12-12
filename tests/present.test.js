@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import {
+  blameNote, capaPanel, defectLabel, demoCards, demoSteps, headline, isoWeek, overview, per100, problemStage,
+  rateChart, sliderOrigin, stationLabel, timesNormal, verdictBadge, verdictSentence,
+} from '../src/lib/present.js';
+
+const capa = (over = {}) => ({
+  issueKey: 'CAPA-1', stationId: 's32', stationCode: 'L2_S32', defectCode: 'TORQUE_LOW', shift: 'B', stage: 'OPEN',
+  baselineStart: '2026-10-05', baselineEnd: '2026-11-23', n0: 10000, x0: 280, spikeStart: '2026-11-30', spikeEnd: '2026-12-14',
+  spikeN: 3600, spikeX: 302, ps: 302 / 3600, effectiveDate: null, reopenCount: 0, lastReopenOn: null, eReason: null,
+  outcome: null, rootCauseCategory: null, escalated: false, ...over,
+});
+const verdict = (over = {}) => ({
+  capaKey: 'CAPA-1', checkpoint: 30, effectiveDate: '2027-01-04', n1: 5000, x1: 120, p1: 0.024, upper95: 0.028, pValue: 0.9,
+  verdict: 'HOLDING', simulated: true, ...over,
+});
+const CFG = { minExpected: 5, margin: 1.25, alpha: 0.05, alphaEarly: 0.01 };
+
+describe('labels', () => {
+  it('turns codes into words', () => {
+    expect(stationLabel('L2_S32')).toBe('Line 2 · Station 32');
+    expect(stationLabel('PRESS-7')).toBe('PRESS-7');
+    expect(defectLabel('TORQUE_LOW')).toBe('Torque low');
+    expect(defectLabel('QC_FAIL')).toBe('Failed QC');
+    expect(defectLabel('*')).toBe('All defects');
+  });
+  it('numbers', () => {
+    expect(isoWeek('2026-11-30')).toBe(49);
+    expect(isoWeek('2027-01-04')).toBe(1);
+    expect(isoWeek('2026-01-01')).toBe(1);
+    expect(per100(0.028)).toBe('2.8');
+    expect(per100(0.0042)).toBe('0.42');
+    expect(per100(null)).toBeNull();
+    expect(timesNormal(0.084, 0.028)).toBe('3×');
+    expect(timesNormal(0.1344, 0.028)).toBe('4.8×');
+  });
+});
+
+describe('problemStage', () => {
+  it('walks the stages', () => {
+    expect(problemStage(capa())).toBe('DETECTED');
+    expect(problemStage(capa({ rootCauseCategory: 'TRAINING_GAP' }))).toBe('INVESTIGATING');
+    expect(problemStage(capa(), [{ status: 'PENDING' }])).toBe('FIXING');
+    expect(problemStage(capa({ effectiveDate: '2027-01-04' }))).toBe('PROVING');
+    expect(problemStage(capa({ stage: 'CLOSED', outcome: 'FIXED' }))).toBe('CLOSED');
+    expect(problemStage(capa({ stage: 'ESCALATED' }))).toBe('MANAGER');
+    expect(problemStage(capa({ stage: 'UNDONE' }))).toBeNull();
+  });
+  it('a reopened CAPA with only its old SOP change is investigating again', () => {
+    const reopened = capa({ reopenCount: 1, lastReopenOn: '2027-02-10', rootCauseCategory: 'OPERATOR_ERROR' });
+    expect(problemStage(reopened, [{ status: 'APPROVED', publishedOn: '2026-12-20' }])).toBe('INVESTIGATING');
+    expect(problemStage(reopened, [{ status: 'PENDING', publishedOn: null }])).toBe('FIXING');
+  });
+});
+
+describe('sentences', () => {
+  it('headline', () => {
+    expect(headline(capa())).toEqual({
+      title: 'Line 2 · Station 32 is making 3× more bad parts than normal',
+      sub: 'Torque low · Shift B · since week 49',
+    });
+  });
+  it('verdict sentences follow the checkpoint', () => {
+    const c = capa({ effectiveDate: '2027-01-04' });
+    expect(verdictSentence(capa(), null)).toMatch(/clock starts/);
+    expect(verdictSentence(capa({ eReason: 'Shift B is 57% trained' }), null)).toBe('The clock has not started: Shift B is 57% trained');
+    expect(verdictSentence(c, null)).toBe('No check yet. The first one is at day 30.');
+    expect(verdictSentence(c, verdict())).toBe('Close to normal so far. Next check at day 60.');
+    expect(verdictSentence(c, verdict({ verdict: 'INCONCLUSIVE', checkpoint: 60 }))).toBe('Not clearly back to normal. Checking again at day 90.');
+    expect(verdictSentence(c, verdict({ verdict: 'NOT_FIXED', checkpoint: 60 }))).toBe('Still above normal at day 60. Reopened automatically for a new cause.');
+    expect(verdictSentence(c, verdict({ verdict: 'FIXED', checkpoint: 90 }))).toBe('Bad parts back to normal at day 90. Closed.');
+  });
+  it('badges and blame', () => {
+    expect(verdictBadge(undefined)).toEqual({ text: 'Waiting', appearance: 'default' });
+    expect(verdictBadge('NOT_FIXED').appearance).toBe('removed');
+    expect(blameNote(capa({ rootCauseCategory: 'OPERATOR_ERROR' }))).toBe('closed as “operator error”');
+    expect(blameNote(capa({ rootCauseCategory: 'TRAINING_GAP' }))).toBeNull();
+  });
+});
+
+describe('overview', () => {
+  const capas = [
+    capa(),
+    capa({ issueKey: 'CAPA-2', stationCode: 'L1_S07', stage: 'CLOSED', outcome: 'FIXED', effectiveDate: '2026-06-01' }),
+    capa({ issueKey: 'CAPA-3', stationCode: 'L1_S12', reopenCount: 1, lastReopenOn: '2026-09-01', rootCauseCategory: 'OPERATOR_ERROR', stage: 'OPEN' }),
+    capa({ issueKey: 'CAPA-4', stage: 'UNDONE' }),
+  ];
+  const verdicts = [verdict({ capaKey: 'CAPA-3', verdict: 'NOT_FIXED', checkpoint: 60 }), verdict({ capaKey: 'CAPA-2', verdict: 'FIXED', checkpoint: 90 })];
+  const view = overview({ capas, verdicts, sopChanges: [{ capaKey: 'CAPA-1', status: 'PENDING', stepNo: 4 }], asOf: '2026-12-12' });
+
+  it('counts stages without undone CAPAs', () => {
+    const counts = Object.fromEntries(view.stages.map((s) => [s.id, s.count]));
+    expect(counts).toEqual({ DETECTED: 0, INVESTIGATING: 1, FIXING: 1, PROVING: 0, CLOSED: 1, MANAGER: 0 });
+  });
+  it('orders attention: reopened, then approvals', () => {
+    expect(view.attention.map((a) => a.kind)).toEqual(['REOPENED', 'APPROVAL']);
+    expect(view.attention[0].sub).toBe('It was closed as “operator error”. ClosedLoop reopened CAPA-3 at the day 60 check.');
+    expect(view.attention[1].title).toBe('A change to SOP step 4 is ready for your review');
+  });
+  it('fixes that held, and who the failures blamed', () => {
+    expect(view.fixes).toEqual({ held: 1, total: 2, failed: 1, note: 'The fix that failed blamed “operator error”.' });
+  });
+});
+
+describe('rateChart', () => {
+  it('marks weeks above the 3-sigma band and skips zero-output weeks', () => {
+    const rows = [
+      { weekStart: '2026-11-16', parts: 1200, defects: 34 },
+      { weekStart: '2026-11-23', parts: 0, defects: 0 },
+      { weekStart: '2026-11-30', parts: 1200, defects: 100 },
+    ];
+    const chart = rateChart(capa(), rows);
+    expect(chart.points.map((p) => p.label)).toEqual(['Wk 47', 'Wk 49']);
+    expect(chart.points.map((p) => p.outside)).toEqual([false, true]);
+    expect(chart.points[0].upper).toBeCloseTo(0.028 + 3 * Math.sqrt((0.028 * 0.972) / 1200), 10);
+  });
+});
+
+describe('demo', () => {
+  it('steps are done from the data, the first open one is current', () => {
+    const steps = demoSteps({ demoLoaded: false, capas: [capa()], verdicts: [], sopChanges: [] });
+    expect(steps.map((s) => s.done)).toEqual([false, true, false, false, false, false]);
+    expect(steps.findIndex((s) => s.current)).toBe(0);
+  });
+  it('cards show only CAPAs on a clock', () => {
+    const capas = [capa(), capa({ issueKey: 'CAPA-2', effectiveDate: '2027-01-04', stage: 'VERIFY' })];
+    const cards = demoCards(capas, new Map([['CAPA-2', verdict({ capaKey: 'CAPA-2' })]]));
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ key: 'CAPA-2', badge: { text: 'Holding' }, text: 'Close to normal so far. Next check at day 60.' });
+  });
+  it('slider origin keeps the effective date of a clock a reopen stopped', () => {
+    const capas = [capa({ effectiveDate: null, reopenCount: 1 })];
+    expect(sliderOrigin(capas, [verdict({ effectiveDate: '2027-01-04' })], '2026-12-12')).toBe('2027-01-04');
+    expect(sliderOrigin(capas, [], '2026-12-12')).toBe('2026-12-12');
+  });
+});
+
+describe('capaPanel', () => {
+  it('shows the three numbers, the checks of the current clock and the statistics', () => {
+    const c = capa({ effectiveDate: '2027-01-04', stage: 'VERIFY' });
+    const view = capaPanel({
+      capa: c, cfg: CFG, rules: ['1 point above 3σ'],
+      verdicts: [verdict({ effectiveDate: '2026-01-01', checkpoint: 30, verdict: 'NOT_FIXED' }), verdict()],
+      sopChanges: [{ capaKey: 'CAPA-1', status: 'APPROVED', stepNo: 4, sopCode: 'SOP-TQ', newVersion: 5, publishedOn: '2026-12-20', pageId: 'fixture', afterText: 'x', reason: 'y' }],
+      coverage: [{ shift: 'A', active: 10, trained: 10 }, { shift: 'B', active: 7, trained: 4 }],
+    });
+    expect(view.stage).toBe('PROVING');
+    expect(view.numbers.normal.value).toBe('2.8');
+    expect(view.numbers.spike.sub).toBe('Weeks 49 to 51');
+    expect(view.numbers.after).toEqual({ value: '2.4', sub: 'Day 30 check' });
+    expect(view.proof.days.map((d) => d.badge.text)).toEqual(['Holding', 'Waiting', 'Waiting']);
+    expect(view.proof.days[1].text).toBe('On 2027-03-05');
+    expect(view.cause.ownShift).toMatchObject({ shift: 'B', pct: 57 });
+    expect(view.change.pageId).toBeNull();
+    expect(view.stats[0]).toBe('Normal: 280 bad of 10,000 parts (weeks 41 to 48, zero-output weeks skipped)');
+    expect(view.stats.some((s) => s.startsWith('Day 30 (simulated): 120 bad of 5,000 parts = 2.4 per 100'))).toBe(true);
+  });
+});

@@ -1,0 +1,126 @@
+// Resolvers for the redesigned pages: Overview, Problems and Demo tabs of the ClosedLoop page, and
+// the CAPA panel on each ticket. Read-only: they shape database rows with src/lib/present.js.
+// Every read of weekly data stops at the working date (simDate or today).
+
+import { buildSeries, TOTAL } from '../engine/detection.js';
+import * as vdb from '../db/verificationQueries.js';
+import { recentSignals } from '../db/detectionQueries.js';
+import { RULE_TEXT } from '../jira/capaText.js';
+import { getSimDate, todayUtc } from '../lib/asOf.js';
+import { loadVerdictCfg } from '../jobs/verify.js';
+import {
+  addDays, blameNote, capaPanel, daysBetween, demoCards, demoSteps, headline, overview, problemStage, rateChart,
+  sliderOrigin, verdictBadge, verdictSentence,
+} from '../lib/present.js';
+
+const asOfNow = async () => (await getSimDate()) ?? todayUtc();
+
+/** Latest verdict of each CAPA's current clock (or its latest at all when the clock stopped). */
+export function lastVerdicts(capas, verdicts) {
+  const out = new Map();
+  for (const c of capas) {
+    const mine = verdicts.filter((v) => v.capaKey === c.issueKey);
+    const clock = c.effectiveDate ? mine.filter((v) => v.effectiveDate === c.effectiveDate) : mine;
+    if (clock.length) out.set(c.issueKey, clock[0]); // newest first
+  }
+  return out;
+}
+
+async function chartFor(capa, asOf) {
+  if (!capa) return null;
+  const from = addDays(capa.baselineStart ?? capa.spikeStart ?? asOf, -7);
+  const [production, defects] = await Promise.all([
+    vdb.loadProduction([capa.stationId], from, asOf), vdb.loadDefects([capa.stationId], from, asOf),
+  ]);
+  const series = buildSeries(production, defects);
+  const rows = (series.find((s) => s.shift === capa.shift && s.code === capa.defectCode)
+    ?? series.find((s) => s.shift === capa.shift && s.code === TOTAL))?.rows ?? [];
+  return rateChart(capa, rows);
+}
+
+export function definePageResolvers(resolver, { pendingMigrations }) {
+  /** Overview tab. */
+  resolver.define('getOverview', async () => {
+    const pending = await pendingMigrations();
+    if (pending.length) return { pending };
+    const asOf = await asOfNow();
+    const [capas, verdicts, sopChanges, stations] = await Promise.all([
+      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), vdb.loadStations(),
+    ]);
+    const view = overview({ capas, verdicts, sopChanges, asOf });
+    const chart = await chartFor(capas.find((c) => c.issueKey === view.chartKey), asOf);
+    return { pending: [], ...view, chart, stationCount: stations.length };
+  });
+
+  /** Problems tab: every CAPA with its stage, the latest check, and the stations being watched. */
+  resolver.define('getProblems', async () => {
+    const pending = await pendingMigrations();
+    if (pending.length) return { pending, rows: [], watch: [] };
+    const asOf = await asOfNow();
+    const [capas, verdicts, sopChanges, signals] = await Promise.all([
+      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), recentSignals(60),
+    ]);
+    const view = overview({ capas, verdicts, sopChanges, asOf });
+    const last = lastVerdicts(capas, verdicts);
+    const rows = capas.map((c) => {
+      const stage = problemStage(c, sopChanges.filter((s) => s.capaKey === c.issueKey));
+      return {
+        key: c.issueKey, stage, headline: headline(c), sentence: verdictSentence(c, last.get(c.issueKey) ?? null),
+        badge: verdictBadge(last.get(c.issueKey)?.verdict), note: blameNote(c), reopenCount: c.reopenCount,
+        effectiveDate: c.effectiveDate, day: c.effectiveDate && asOf >= c.effectiveDate ? daysBetween(c.effectiveDate, asOf) : null,
+      };
+    }).filter((r) => r.stage).sort((a, b) => (a.key < b.key ? 1 : -1));
+    const watch = signals.filter((s) => s.status === 'WATCH').slice(0, 20).map((s) => ({
+      id: s.id, stationCode: s.stationCode, shift: s.shift, week: s.weekStart, defectCode: s.defectCode,
+      expected: s.details?.expectedDefects ?? null, defects: s.defects, parts: s.parts,
+    }));
+    return { pending: [], asOf, stages: view.stages, rows, watch };
+  });
+
+  /** Demo tab: the 6 steps, the slider's origin and the CAPA cards. */
+  resolver.define('getDemo', async () => {
+    const pending = await pendingMigrations();
+    if (pending.length) return { pending, steps: [], cards: [] };
+    const today = todayUtc();
+    const simDate = await getSimDate();
+    const [capas, verdicts, sopChanges, loaded] = await Promise.all([
+      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), vdb.demoLoaded(),
+    ]);
+    const origin = sliderOrigin(capas, verdicts, today);
+    return {
+      pending: [], today, simDate, asOf: simDate ?? today, origin,
+      day: daysBetween(origin, simDate ?? today),
+      steps: demoSteps({ demoLoaded: loaded, capas, verdicts, sopChanges }),
+      cards: demoCards(capas, lastVerdicts(capas, verdicts)),
+      verdicts: verdicts.slice(0, 20),
+    };
+  });
+
+  /**
+   * The CAPA panel. The issue comes from the invocation context (Jira says which ticket is open),
+   * never from the payload.
+   */
+  resolver.define('getCapaPanel', async ({ context }) => {
+    const key = context?.extension?.issue?.key;
+    if (!key) return { error: 'Open this panel from a CAPA ticket.' };
+    const pending = await pendingMigrations();
+    if (pending.length) return { pending };
+    const capa = await vdb.getCapa(key);
+    if (!capa) return { missing: true, key };
+    const asOf = await asOfNow();
+    const [all, changes, roster, cfg, rules] = await Promise.all([
+      vdb.recentVerdicts(200), vdb.allSopChanges(), vdb.activeRosterByShift(capa.stationId), loadVerdictCfg(), vdb.openingRules(key),
+    ]);
+    const verdicts = all.filter((v) => v.capaKey === key).reverse();
+    const sopChanges = changes.filter((c) => c.capaKey === key);
+    const change = sopChanges[sopChanges.length - 1] ?? null;
+    let coverage = [];
+    if (change?.sopCode) {
+      const trained = new Set((await vdb.trainingFor(change.sopCode, asOf)).filter((t) => t.version >= change.newVersion).map((t) => t.operatorId));
+      coverage = [...roster.entries()].sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([shift, ops]) => ({ shift, active: ops.length, trained: ops.filter((o) => trained.has(o)).length }));
+    }
+    const view = capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules: rules.map((r) => RULE_TEXT[r] ?? r) });
+    return { ...view, asOf, simulated: Boolean(await getSimDate()) };
+  });
+}

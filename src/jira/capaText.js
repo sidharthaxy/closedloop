@@ -10,7 +10,7 @@ export const STAGE = Object.freeze({
   CLOSED: 'CLOSED', CLOSED_MANUAL: 'CLOSED_MANUAL', UNDONE: 'UNDONE', DELETED: 'DELETED',
 });
 
-const RULE_TEXT = {
+export const RULE_TEXT = {
   [RULES.WE1]: 'one week above the 3σ limit',
   [RULES.WE2]: '2 of the last 3 weeks above the 2σ limit',
   [RULES.WE3]: '8 weeks in a row above the baseline rate',
