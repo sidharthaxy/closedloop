@@ -165,7 +165,13 @@ new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
   "not installed in Confluence" give their messages.
 - `forge lint`: no errors (major-version approval only). Deployed 3.0.0; Jira install upgraded; installed in
   Confluence on the dev site.
-- **Live click test: pending** (Sidhartha: click "Set up ClosedLoop" twice on the Setup tab).
+- **Live (12 Dec 2026, Sidhartha):** one click took the Setup tab to all 9 ticks green; the second click reported
+  "All set. Everything was already in place; nothing was changed." Keys CAPA and QMS were free on this site (the
+  seeded spaces such as DESIGN use other keys), so Setup kept them: project "ClosedLoop CAPA" (CAPA), scheme
+  "ClosedLoop issue types (CAPA)", space "Quality Management (ClosedLoop)" (QMS). Setup only creates objects, plus
+  one scheme assignment on its own project, so seeded projects and spaces were not written to. `forge logs`: no
+  setup errors. The free-key path (CAPA2/QMS2) is covered by the offline tests only.
+- Note: installing into Confluence fired `avi:forge:installed:app` again; the queued DB setup ran as a no-op.
 
 **Facts from the docs that the guide did not foresee**
 - A Jira app may call Confluence only if it declares `app.compatibility` (Confluence optional) and is also
@@ -232,6 +238,4 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M3 is built, tested offline and deployed (3.0.0, Jira + Confluence). Live check by Sidhartha: Setup tab → "Set up
-ClosedLoop" (all 9 ticks green), click again ("nothing was changed"), and confirm the seeded CAPA project and QMS
-space are untouched. Then M4 when Sidhartha says so.
+M3 is done and checked live. M4 when Sidhartha says so.
