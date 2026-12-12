@@ -2,3 +2,4 @@
 
 export { uiResolver } from './resolvers/ui.js';
 export { jobRunner } from './jobs/jobRunner.js';
+export { onLifecycle } from './jobs/lifecycle.js';

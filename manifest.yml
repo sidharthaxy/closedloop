@@ -9,6 +9,13 @@ modules:
     - key: jobs-consumer
       queue: closedloop-jobs
       function: job-runner
+  trigger:
+    # Queue the setup job (migrations) when the app is installed or upgraded to a new major version.
+    - key: lifecycle-trigger
+      function: lifecycle
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
   sql:
     - key: main
       engine: mysql
@@ -18,6 +25,8 @@ modules:
     - key: job-runner
       handler: index.jobRunner
       timeoutSeconds: 900
+    - key: lifecycle
+      handler: index.onLifecycle
 resources:
   - key: dashboard
     path: static/dashboard/build

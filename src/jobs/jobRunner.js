@@ -3,25 +3,27 @@
 
 import { Queue } from '@forge/events';
 import { runSetupJob } from './runSetup.js';
+import { importChunkJob } from './importCsv.js';
 
 export const JOB_QUEUE_KEY = 'closedloop-jobs';
 
 const JOBS = {
   setup: runSetupJob,
+  importChunk: importChunkJob,
 };
 
-// Jobs that must never run two at a time on one installation. Two setup jobs started together
-// both ran migrationRunner and double-recorded migrations, so setup is limited to one at a time
-// with the queue's concurrency control (async events API: push({ body, concurrency: { key, limit } })).
-const SINGLE_FLIGHT = new Set(['setup']);
+// Every job that changes the database runs one at a time per installation, under one concurrency
+// key (async events API: push({ body, concurrency: { key, limit } }); counters are per installation
+// and keep the same limit for every event with the key). This stops two setup runs from both
+// applying migrations (seen in M0), keeps an import from running while migrations change the
+// schema, and lets the consumer that stores an import's last chunk finish the import alone.
+const DB_CONCURRENCY = { key: 'db', limit: 1 };
 
 /** Pushes one job onto the queue and returns its Forge job id. */
 export async function enqueueJob(type, data = {}) {
   if (!JOBS[type]) throw new Error(`Unknown job type: ${type}`);
   const queue = new Queue({ key: JOB_QUEUE_KEY });
-  const event = { body: { type, ...data } };
-  if (SINGLE_FLIGHT.has(type)) event.concurrency = { key: type, limit: 1 };
-  const { jobId } = await queue.push(event);
+  const { jobId } = await queue.push({ body: { ...data, type }, concurrency: DB_CONCURRENCY });
   return jobId;
 }
 
@@ -32,6 +34,8 @@ export async function jobRunner(event) {
     console.error(`[jobs] unknown job type ${JSON.stringify(body.type)}`);
     return;
   }
-  // Errors propagate so Forge retries the event.
-  await job({ ...body, jobId: event?.jobId ?? null });
+  // retryContext is only present when the queue retries an event.
+  const retryCount = event?.retryContext?.retryCount ?? 0;
+  // Errors propagate so Forge retries the event (jobs decide when to stop retrying).
+  await job({ ...body, jobId: event?.jobId ?? null, retryCount });
 }
