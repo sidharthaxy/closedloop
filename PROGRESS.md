@@ -314,7 +314,17 @@ new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
 - `forge lint`: no issues. Deployed 4.2.0 (minor, no new scopes, no reinstall). The new migrations run through
   the setup job, which the Demo tab and imports queue when they see pending migrations (or "Run setup").
 
-**Live check (pending, Sidhartha)**
+**Live (12 Dec 2026, Sidhartha; confirmed in `forge logs`)**
+- 16:38 fixture loaded (CAPA-2 = L9_S1, CAPA-3 = L9_S2), clock started as of 2026-12-12.
+- 16:39 slider: day 30 (2027-01-11) CAPA-2 **Holding**, CAPA-3 **Inconclusive**; day 60 (2027-02-10) CAPA-2
+  Holding, CAPA-3 **Not fixed → reopened**; day 90 (2027-03-12) CAPA-2 **Fixed → Done**. Back to today checked.
+- 16:42 Undo import of the fixture: 256 rows removed, both L9 stations removed, CAPA-3 closed (CAPA-2 was Done).
+- Found: undoing `m4_week2_defects.csv` (imported before batch ids existed) removed 0 rows but marked the import
+  Undone. Fixed in 4.4.0: such imports show "Before batches: import again to undo" and the resolver explains it.
+  L2_S32 / CAPA-1 are still on the site.
+- UI fix 4.3.0: the slider no longer jumps back to the old date before moving.
+
+**Live check steps (as run)**
 1. Setup tab → Run setup (applies v030–v050), or let the Demo tab trigger it.
 2. Demo tab → Load M7 test fixture → two CAPAs; both get "Verification clock started" (E = today).
 3. Day 30 → L9_S1 Holding, L9_S2 Inconclusive. Day 60 → L9_S1 Holding, L9_S2 Not fixed: reopened (In Progress)
@@ -382,5 +392,5 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M7 is built, tested offline and deployed (4.2.0); live check pending (steps above). Then Undo import to clear
-the L2_S32 fixture. No M5 or M8 work until Sidhartha says so.
+M7 is done and checked live (4.4.0). Still to do on the site: clear L2_S32 by re-importing both m4 pairs and
+undoing the two new imports. No M5 or M8 work until Sidhartha says so.
