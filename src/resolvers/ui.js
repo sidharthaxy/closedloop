@@ -33,7 +33,8 @@ resolver.define('getSetupStatus', async () => {
     tables,
     expected: EXPECTED_TABLES,
     missing: EXPECTED_TABLES.filter((t) => !tables.includes(t)),
-    migrations,
+    // Distinct names: the tracking table can hold a name twice if two runs raced (fixed now).
+    migrations: [...new Set(migrations.map((m) => m.name))].sort(),
     lastRun,
   };
 });

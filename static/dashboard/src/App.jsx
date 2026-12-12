@@ -14,6 +14,7 @@ export default function App() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [queued, setQueued] = useState(null);
+  const [starting, setStarting] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -30,30 +31,45 @@ export default function App() {
 
   // While a setup job is queued, poll until the tables are there.
   useEffect(() => {
-    if (!queued || (status && status.missing.length === 0)) return undefined;
+    if (!queued || status?.lastRun?.jobId === queued) return undefined;
     const t = setTimeout(refresh, 3000);
     return () => clearTimeout(t);
   }, [queued, status, refresh]);
 
+  const lastRunId = status?.lastRun?.jobId ?? null;
+  // Disable the button from the click until the queued job has finished.
+  const busy = starting || (Boolean(queued) && lastRunId !== queued);
+
   const runSetup = async () => {
+    if (busy) return;
+    setStarting(true);
     setError(null);
     try {
       const res = await invoke('runSetup');
       setQueued(res.jobId);
     } catch (e) {
       setError(String(e?.message ?? e));
+    } finally {
+      setStarting(false);
     }
   };
 
   const ready = status && status.missing.length === 0;
+  // Disable the button from the click until the queued job has finished.
 
   return (
     <div style={box}>
       <h2 style={{ marginTop: 0 }}>ClosedLoop</h2>
       <p>Database setup. Creates the ClosedLoop tables in this site's Forge SQL database.</p>
-      <button style={button} onClick={runSetup}>Run setup</button>{' '}
+      <button
+        style={{ ...button, opacity: busy ? 0.6 : 1, cursor: busy ? 'default' : 'pointer' }}
+        onClick={runSetup}
+        disabled={busy}
+      >
+        {busy ? 'Setting up…' : 'Run setup'}
+      </button>{' '}
       <button style={{ ...button, background: '#44546F' }} onClick={refresh}>Refresh</button>
-      {queued && !ready && <p>Setup job queued ({queued}). Checking every 3 seconds…</p>}
+      {busy && queued && <p>Setup job queued ({queued}). Checking every 3 seconds…</p>}
       {error && <p style={{ color: '#AE2E24' }}>Error: {error}</p>}
       {status && (
         <>

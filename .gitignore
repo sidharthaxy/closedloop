@@ -53,3 +53,6 @@ Thumbs.db
 
 # Custom UI build output (rebuilt before every deploy)
 static/*/build/
+
+# Forge developer skills (reinstall with: forge skills install --agent claude --scope project)
+.claude/skills/

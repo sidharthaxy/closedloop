@@ -28,8 +28,13 @@
 
 **Checked**
 - `forge lint`: no issues. `forge deploy -e development`: deployed. `forge install --demo-site --product jira`: done.
-- Table proof: PENDING. Needs one click on "Run setup" on the ClosedLoop page (the Forge CLI has no remote SQL
-  command). Afterwards the page shows the `SHOW TABLES` result and `forge logs` shows the `[setup]` line.
+- Table proof (12 Dec, 13:30 UTC): "Run setup" on the ClosedLoop page (DESIGN space) shows `SHOW TABLES` =
+  `__migrations` (Forge's tracker) + all 13 tables, "All tables exist". `forge logs` confirms:
+  `[setup] job deb24c7c… tables=[__migrations, capas, … verdicts] missing=[]`.
+- Bug found and fixed: Run setup was clicked twice, two setup jobs ran 0.6 s apart and both ran
+  `migrationRunner`, so `__migrations` holds duplicate names (page showed "18 applied"). Harmless here
+  (`IF NOT EXISTS`, nothing missing). Fix: setup jobs are pushed with `concurrency: { key: 'setup', limit: 1 }`,
+  the button is disabled from the click until the job finishes, and the page counts distinct names.
 
 ## M1 — engine with tests
 **Built** (`src/engine`, no Forge imports)
@@ -47,6 +52,28 @@
 - `npm test`: 4 files, 42 tests pass, ~0.2 s. Reference values from exact rational arithmetic (Python
   `fractions`) and hand working in the test comments.
 
+## Decisions and the doc each came from
+Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
+is used from the next session on to re-check keys before they are written).
+
+| Decision | Source |
+|---|---|
+| `sql: - key: main, engine: mysql`; one sql module per app | [sql module](https://developer.atlassian.com/platform/forge/manifest-reference/modules/sql/) |
+| No foreign keys, one statement per query, avoid AUTO_INCREMENT; SELECT 5 s, DML 10 s, DDL 20 s; 128 MiB dev | [Forge SQL](https://developer.atlassian.com/platform/forge/storage-reference/sql/), [SQL limits](https://developer.atlassian.com/platform/forge/limits-sql/) |
+| DDL via `migrationRunner.enqueue(name, ddl).run()`, tracked by name, from an async consumer; `list()` | [SQL schema management](https://developer.atlassian.com/platform/forge/storage-reference/sql-api-schema/); API checked in `@forge/sql` 4.0.12 typings |
+| `consumer: queue + function` (not the deprecated `resolver: {function, method}`); handler gets `event.body`, `event.jobId` | [consumer module](https://developer.atlassian.com/platform/forge/manifest-reference/modules/consumer/), [async events API](https://developer.atlassian.com/platform/forge/runtime-reference/async-events-api/); `@forge/events` 3.0.12 typings |
+| `push({ body, concurrency: { key, limit } })` for single-flight setup | [async events API](https://developer.atlassian.com/platform/forge/runtime-reference/async-events-api/); `PushEvent` type in `@forge/events` |
+| `timeoutSeconds: 900` on job-runner (range 1–900, consumers and scheduled triggers only) | [function module](https://developer.atlassian.com/platform/forge/manifest-reference/modules/function/), [invocation limits](https://developer.atlassian.com/platform/forge/limits-invocation/) |
+| `jira:projectPage` keys: key, title, resource, resolver.function | [jira:projectPage](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-project-page/) |
+| `runtime.name: nodejs22.x` (valid; nodejs26.x is the recommended value), arm64 | [manifest reference](https://developer.atlassian.com/platform/forge/manifest-reference/) — kept 22 per CLAUDE.md |
+| No scopes yet: Forge SQL and the queue need none (lint, deploy and the live run all pass without `storage:app`) | [Forge scopes](https://developer.atlassian.com/platform/forge/manifest-reference/scopes-forge/) + live test |
+| `forge install --demo-site` | [forge install](https://developer.atlassian.com/platform/forge/cli-reference/install/) |
+| Custom UI build served from a sub-path → Vite `base: './'` | Forge Custom UI resources (relative asset paths) |
+
+## Tooling
+- `forge skills install --agent claude --scope project`: 7 Forge skills in `.claude/skills/`, Forge and ADS MCP
+  servers in `.mcp.json` (remote, mcp.atlassian.com). Loaded in new Claude Code sessions.
+
 ## Known issues / decisions for Sidhartha
 1. Data model gap: `production_weekly` has no defect code, but detection must match CAPAs on
    line/station/**defect code**. Proposal: keep weekly totals per station/shift for rates, and take the defect
@@ -57,4 +84,5 @@
 3. Guide 8.1 still lists Dhrutinandan as builder; CLAUDE.md (Sidhartha alone) is followed.
 
 ## Next step
-Click "Run setup" to finish the M0 table check, then M2 (CSV import through the queue) when you say so.
+M0 and M1 are done. Decide item 1 (defect code), then M2 (CSV import through the queue) when you say so.
+In the next session, re-check the M0 manifest keys with the Forge MCP server.
