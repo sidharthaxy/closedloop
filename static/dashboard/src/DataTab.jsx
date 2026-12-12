@@ -24,6 +24,8 @@ const STATUS_TEXT = {
   DONE: 'Imported',
   REJECTED: 'Rejected',
   FAILED: 'Failed',
+  UNDOING: 'Undoing…',
+  UNDONE: 'Undone',
 };
 
 function errorsCsv(errors) {
@@ -77,6 +79,27 @@ export default function DataTab() {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  // Undo import: a confirmation on the row, then the queued job; the table polls until it is done.
+  const [confirmUndo, setConfirmUndo] = useState(null); // batch id
+  const [undoError, setUndoError] = useState(null);
+  const undoing = overview?.imports?.some((r) => r.status === 'UNDOING');
+  useEffect(() => {
+    if (!undoing) return undefined;
+    const t = setTimeout(refresh, 3000);
+    return () => clearTimeout(t);
+  }, [undoing, overview, refresh]);
+  async function undo(batchId) {
+    setUndoError(null);
+    setConfirmUndo(null);
+    try {
+      const r = await invoke('undoImport', { batchId });
+      if (r.error) setUndoError(r.error);
+      await refresh();
+    } catch (e) {
+      setUndoError(errorText(e));
+    }
+  }
+
   const format = overview?.formats.find((f) => f.kind === kind);
   const busy = phase !== 'idle';
 
@@ -90,7 +113,7 @@ export default function DataTab() {
   }
 
   /** Imports one file and waits for its result. Returns the final imports row. */
-  async function importOne(kindToSend, theFile, runDetection) {
+  async function importOne(kindToSend, theFile, runDetection, batchId = null) {
     if (theFile.size > MAX_FILE_BYTES) throw new Error(`${theFile.name} is larger than 20 MB. Split it into smaller files.`);
     setPhase('sending');
     setImportRow(null);
@@ -101,7 +124,7 @@ export default function DataTab() {
     const chunks = chunkLines(data, 2, CHUNK_BYTES);
     setSent({ done: 0, total: chunks.length });
 
-    const input = { kind: kindToSend, fileName: theFile.name, header, totalChunks: chunks.length, runDetection };
+    const input = { kind: kindToSend, fileName: theFile.name, header, totalChunks: chunks.length, runDetection, ...(batchId ? { batchId } : {}) };
     let started = await invoke('startImport', input);
     if (started.needsSetup) {
       setPhase('setup');
@@ -139,7 +162,8 @@ export default function DataTab() {
       let last = await importOne(kind, file, !pair);
       if (pair && last.status === 'DONE') {
         setStep(`2 of 2: ${defectsFile.name}`);
-        last = await importOne('defects', defectsFile, true);
+        // The defects file joins the line data's batch: one "Undo import" removes both.
+        last = await importOne('defects', defectsFile, true, last.id);
       } else if (pair) {
         setRunError(`${file.name} was not imported, so ${defectsFile.name} was not sent either.`);
       }
@@ -341,12 +365,24 @@ export default function DataTab() {
 
       {overview?.imports?.length > 0 && (
         <Section title="Recent imports">
+          <p style={{ margin: '0 0 10px', fontSize: 13, color: colors.subtle }}>
+            Undo import removes the rows of that import (line data with its defects file count as one), checks the
+            stations again, dismisses signals that no longer hold and closes a CAPA that came only from that data,
+            with a comment in Jira. Jira issues are never deleted.
+          </p>
+          {undoError && <Notice tone="danger">{undoError}</Notice>}
+          {overview.undo && (
+            <Notice tone={overview.undo.status === 'DONE' ? 'info' : 'danger'}>
+              <strong>Last undo</strong> ({String(overview.undo.at).slice(0, 16).replace('T', ' ')} UTC): {overview.undo.message}
+            </Notice>
+          )}
           <table style={table}>
             <thead>
               <tr>
                 <th style={th}>When (UTC)</th><th style={th}>File</th><th style={th}>Type</th><th style={th}>Result</th>
                 <th style={{ ...th, textAlign: 'right' }}>Rows</th><th style={{ ...th, textAlign: 'right' }}>New</th>
                 <th style={{ ...th, textAlign: 'right' }}>Changed</th><th style={{ ...th, textAlign: 'right' }}>Unchanged</th>
+                <th style={th} aria-label="Undo" />
               </tr>
             </thead>
             <tbody>
@@ -362,6 +398,19 @@ export default function DataTab() {
                   <td style={num}>{r.status === 'DONE' ? fmt(r.rows_new) : '–'}</td>
                   <td style={num}>{r.status === 'DONE' ? fmt(r.rows_changed) : '–'}</td>
                   <td style={num}>{r.status === 'DONE' ? fmt(r.rows_unchanged) : '–'}</td>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                    {(r.batch_id ?? r.id) !== r.id ? (
+                      <span style={{ fontSize: 12, color: colors.subtle }}>with its line data</span>
+                    ) : r.status === 'DONE' && confirmUndo === r.id ? (
+                      <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                        <span style={{ fontSize: 12 }}>Remove this data?</span>
+                        <Button kind="danger" onClick={() => undo(r.id)}>Undo</Button>
+                        <Button kind="subtle" onClick={() => setConfirmUndo(null)}>Cancel</Button>
+                      </span>
+                    ) : r.status === 'DONE' ? (
+                      <Button kind="subtle" disabled={busy || undoing} onClick={() => setConfirmUndo(r.id)}>Undo import</Button>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>

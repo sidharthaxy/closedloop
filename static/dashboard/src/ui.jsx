@@ -15,7 +15,9 @@ const buttonBase = {
 export function Button({ kind = 'primary', disabled, children, ...rest }) {
   const look = kind === 'primary'
     ? { background: colors.brand, color: '#fff' }
-    : { background: '#E9EBEE', color: colors.text };
+    : kind === 'danger'
+      ? { background: '#C9372C', color: '#fff' }
+      : { background: '#E9EBEE', color: colors.text };
   return (
     <button
       type="button"
