@@ -2,7 +2,9 @@
 // so these calls are made as the app (CLAUDE.md: asApp only in triggers and queue jobs).
 // Scopes (checked with the Forge MCP get-api-required-scopes):
 //   write:jira-work  POST /rest/api/3/issue (with `properties`), POST /rest/api/3/issue/{key}/comment
-//   read:jira-work   GET /rest/api/3/issue/{key}, GET /rest/api/3/search/jql
+//   read:jira-work   GET /rest/api/3/issue/{key}, GET /rest/api/3/search/jql,
+//                    GET /rest/api/3/issue/{key}/transitions, GET /rest/api/3/issue/{key}/properties/{p}
+//   write:jira-work  POST /rest/api/3/issue/{key}/transitions, PUT /rest/api/3/issue/{key}/properties/{p}
 
 import api, { route } from '@forge/api';
 import { ApiError } from '../lib/apiError.js';
@@ -44,6 +46,31 @@ export const capaJiraClient = {
   async addComment(issueKey, body) {
     const r = await call(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', what: 'comment on CAPA', body: { body }, allow404: true });
     return r !== null;
+  },
+
+  /**
+   * Moves the issue to a status in the given category ('done', 'indeterminate' = in progress, 'new'),
+   * unless it is already there. Returns 'moved' | 'already' | 'missing' | 'no-transition'.
+   */
+  async transitionToCategory(issueKey, category, fallback = null) {
+    const issue = await call(route`/rest/api/3/issue/${issueKey}?fields=${'status'}`, { what: 'read CAPA status', allow404: true });
+    if (!issue) return 'missing';
+    if (issue.fields?.status?.statusCategory?.key === category) return 'already';
+    const r = await call(route`/rest/api/3/issue/${issueKey}/transitions`, { what: 'read CAPA transitions' });
+    const list = r.transitions ?? [];
+    const pick = list.find((t) => t.to?.statusCategory?.key === category)
+      ?? (fallback ? list.find((t) => t.to?.statusCategory?.key === fallback) : null);
+    if (!pick) return 'no-transition';
+    await call(route`/rest/api/3/issue/${issueKey}/transitions`, { method: 'POST', what: 'move CAPA', body: { transition: { id: pick.id } } });
+    return 'moved';
+  },
+
+  /** Merges fields into the `closedloop` property, keeping fields others wrote (root cause etc.). */
+  async mergeProperty(issueKey, fields) {
+    const cur = await call(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, { what: 'read closedloop property', allow404: true });
+    const value = { ...(cur?.value ?? {}), ...fields };
+    await call(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY_KEY}`, { method: 'PUT', what: 'write closedloop property', body: value });
+    return value;
   },
 
   async issueExists(issueKey) {

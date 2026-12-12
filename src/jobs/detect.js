@@ -2,7 +2,7 @@
 // Jira or attaches signals to the open CAPA with the same station and defect code.
 //
 // Runs in the job queue after each line-data or defects import, and from "Run detection" on the
-// Data tab (the daily trigger comes in M7). One job at a time per installation ('db' concurrency key).
+// Data tab and from the daily trigger (M7), always as of the working date (src/lib/asOf.js). One job at a time per installation ('db' concurrency key).
 //
 // Each station's weeks are evaluated once: stations.scanned_through records the last week done, and
 // moves only after every signal of the station has been handled. Signal ids are derived from
@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto';
 import * as sqlDb from '../db/detectionQueries.js';
 import { getSetting, setSetting } from '../db/queries.js';
+import { getAsOf } from '../lib/asOf.js';
 import {
   DETECTION_DEFAULTS, TOTAL, buildSeries, detectStation, planActions,
 } from '../engine/detection.js';
@@ -56,9 +57,11 @@ const defaultDeps = () => ({
   loadConfig: () => loadConfig(),
   saveRun: (run) => setSetting('detection.lastRun', JSON.stringify(run)),
   now: () => new Date().toISOString(),
+  asOf: () => getAsOf(),
 });
 
-const isOpen = (c) => c.stage !== STAGE.CLOSED && c.stage !== STAGE.DELETED;
+const CLOSED_STAGES = new Set([STAGE.CLOSED, STAGE.DELETED, STAGE.CLOSED_MANUAL, STAGE.UNDONE]);
+const isOpen = (c) => !CLOSED_STAGES.has(c.stage);
 
 /** Baseline exclusions at a station: other CAPAs' spike windows and 90-day verification windows. */
 function exclusionsFor(stationCapas) {
@@ -102,6 +105,7 @@ function signalRow(stationId, stationCode, s, status, capaKey) {
 const capaRecord = (issueKey, stationId, s) => ({
   issueKey,
   stationId,
+  stationCode: s.stationCode ?? s.details?.stationCode ?? null,
   defectCode: s.defectCode,
   shift: s.shift,
   stage: STAGE.INVESTIGATE,
@@ -190,10 +194,10 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
       description: capaDescription(c),
       property: capaProperty(c),
     });
-    await db.insertCapa(capaRecord(issue.key, station.id, s));
+    await db.insertCapa(capaRecord(issue.key, station.id, { ...s, stationCode: station.code }));
     await db.updateSignal(s.id, { status: 'CAPA', capaKey: issue.key });
     for (const m of members.slice(1)) await db.insertSignal(signalRow(station.id, station.code, m, 'ATTACHED', issue.key));
-    stationCapas.push({ ...capaRecord(issue.key, station.id, s) });
+    stationCapas.push({ ...capaRecord(issue.key, station.id, { ...s, stationCode: station.code }) });
     summary.created.push({ key: issue.key, station: station.code, shift: s.shift, defectCode: s.defectCode, week: s.weekStart });
   }
 
@@ -264,7 +268,10 @@ export async function detectJob({ reason = 'button', importId = null, retryCount
 
   await recoverOpeners(cfg, deps, summary);
 
-  const latest = await db.latestWeek();
+  // Only weeks up to the working date (the simulated date while the time slider has set one).
+  const asOf = deps.asOf ? await deps.asOf() : new Date().toISOString().slice(0, 10);
+  summary.asOf = asOf;
+  const latest = await db.latestWeek(asOf);
   const stations = (await db.loadStations()).sort((a, b) => (a.code < b.code ? -1 : 1));
   if (!latest || !stations.length) {
     summary.message = 'No line data yet.';
@@ -273,8 +280,8 @@ export async function detectJob({ reason = 'button', importId = null, retryCount
   }
   const from = addDays(latest, -HISTORY_DAYS);
   const ids = stations.map((s) => s.id);
-  const production = await db.loadProduction(ids, from);
-  const defects = await db.loadDefects(ids, from);
+  const production = await db.loadProduction(ids, from, asOf);
+  const defects = await db.loadDefects(ids, from, asOf);
   const capas = await db.loadCapas();
   const group = (list) => {
     const m = new Map();

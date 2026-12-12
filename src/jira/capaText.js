@@ -5,7 +5,10 @@
 import { RULES, TOTAL } from '../engine/detection.js';
 
 export const PROPERTY_KEY = 'closedloop';
-export const STAGE = Object.freeze({ INVESTIGATE: 'INVESTIGATE', CLOSED: 'CLOSED', DELETED: 'DELETED' });
+export const STAGE = Object.freeze({
+  INVESTIGATE: 'INVESTIGATE', VERIFY: 'VERIFY', WAIT: 'WAIT', ESCALATED: 'ESCALATED',
+  CLOSED: 'CLOSED', CLOSED_MANUAL: 'CLOSED_MANUAL', UNDONE: 'UNDONE', DELETED: 'DELETED',
+});
 
 const RULE_TEXT = {
   [RULES.WE1]: 'one week above the 3σ limit',

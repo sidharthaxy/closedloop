@@ -25,8 +25,8 @@ const date = (v) => (v === null || v === undefined ? null : isoDate(v));
 
 /** Stations with the last week detection evaluated: [{ id, code, scannedThrough }]. */
 export async function loadStations() {
-  const r = await run('SELECT id, code, scanned_through FROM stations');
-  return r.rows.map((x) => ({ id: x.id, code: x.code, scannedThrough: date(x.scanned_through) }));
+  const r = await run('SELECT id, code, line_id, scanned_through FROM stations');
+  return r.rows.map((x) => ({ id: x.id, code: x.code, lineId: x.line_id, scannedThrough: date(x.scanned_through) }));
 }
 
 export async function setScannedThrough(stationId, week) {
@@ -38,21 +38,21 @@ export async function rewindScannedThrough(stationId, week) {
   await run('UPDATE stations SET scanned_through = ? WHERE id = ? AND (scanned_through IS NULL OR scanned_through > ?)', [week, stationId, week]);
 }
 
-/** Latest week with line data, or null. */
-export async function latestWeek() {
-  const r = await run('SELECT MAX(week_start) AS w FROM production_weekly');
+/** Latest week with line data on or before asOf, or null. */
+export async function latestWeek(asOf) {
+  const r = await run('SELECT MAX(week_start) AS w FROM production_weekly WHERE week_start <= ?', [asOf]);
   return date(r.rows[0]?.w);
 }
 
-/** Parts and defects per station, week and shift since `from`, all sources added up. */
-export async function loadProduction(stationIds, from) {
+/** Parts and defects per station, week and shift in [from, to], all sources added up. */
+export async function loadProduction(stationIds, from, to) {
   const out = [];
   for (const ids of chunked(stationIds, STATION_BATCH)) {
     const r = await run(
       `SELECT station_id, week_start, shift, SUM(parts) AS parts, SUM(defects) AS defects FROM production_weekly
-       WHERE station_id IN (${marks(ids.length)}) AND week_start >= ?
+       WHERE station_id IN (${marks(ids.length)}) AND week_start >= ? AND week_start <= ?
        GROUP BY station_id, week_start, shift`,
-      [...ids, from],
+      [...ids, from, to],
     );
     out.push(...r.rows.map((x) => ({
       stationId: x.station_id, week: date(x.week_start), shift: x.shift, parts: Number(x.parts), defects: Number(x.defects),
@@ -61,15 +61,15 @@ export async function loadProduction(stationIds, from) {
   return out;
 }
 
-/** Defects per station, week, shift and code since `from`, all sources added up. */
-export async function loadDefects(stationIds, from) {
+/** Defects per station, week, shift and code in [from, to], all sources added up. */
+export async function loadDefects(stationIds, from, to) {
   const out = [];
   for (const ids of chunked(stationIds, STATION_BATCH)) {
     const r = await run(
       `SELECT station_id, week_start, shift, defect_code, SUM(defects) AS defects FROM defects_weekly
-       WHERE station_id IN (${marks(ids.length)}) AND week_start >= ?
+       WHERE station_id IN (${marks(ids.length)}) AND week_start >= ? AND week_start <= ?
        GROUP BY station_id, week_start, shift, defect_code`,
-      [...ids, from],
+      [...ids, from, to],
     );
     out.push(...r.rows.map((x) => ({
       stationId: x.station_id, week: date(x.week_start), shift: x.shift, defectCode: x.defect_code, defects: Number(x.defects),
@@ -96,24 +96,55 @@ const capaRow = (x) => ({
   spikeX: num(x.spike_x),
   ps: num(x.ps),
   effectiveDate: date(x.effective_date),
+  stationCode: x.station_code ?? null,
+  reopenCount: num(x.reopen_count) ?? 0,
+  lastReopenOn: date(x.last_reopen_on),
+  eReason: x.e_reason ?? null,
+  outcome: x.outcome ?? null,
+  closedOn: date(x.closed_on),
+  batchId: x.batch_id ?? null,
+  sopVersionAtE: num(x.sop_version_at_e),
+  rootCauseCategory: x.root_cause_category ?? null,
+  escalated: x.escalated === true || Number(x.escalated) === 1,
 });
+
+const CAPA_COLUMNS = `issue_key, station_id, station_code, defect_code, shift, stage, baseline_start, baseline_end, n0, x0,
+  spike_start, spike_end, spike_n, spike_x, ps, effective_date, reopen_count, last_reopen_on, e_reason, outcome,
+  closed_on, batch_id, sop_version_at_e, root_cause_category, escalated`;
 
 /** Every CAPA (open and closed: closed ones still keep their windows out of baselines). */
 export async function loadCapas() {
-  const r = await run(
-    `SELECT issue_key, station_id, defect_code, shift, stage, baseline_start, baseline_end, n0, x0,
-            spike_start, spike_end, spike_n, spike_x, ps, effective_date FROM capas`,
-  );
+  const r = await run(`SELECT ${CAPA_COLUMNS} FROM capas`);
   return r.rows.map(capaRow);
+}
+
+export async function getCapa(issueKey) {
+  const r = await run(`SELECT ${CAPA_COLUMNS} FROM capas WHERE issue_key = ?`, [issueKey]);
+  return r.rows.length ? capaRow(r.rows[0]) : null;
+}
+
+const CAPA_UPDATABLE = {
+  stage: 'stage', effectiveDate: 'effective_date', eReason: 'e_reason', sopPageId: 'sop_page_id',
+  sopVersionAtE: 'sop_version_at_e', reopenCount: 'reopen_count', lastReopenOn: 'last_reopen_on',
+  escalated: 'escalated', outcome: 'outcome', closedOn: 'closed_on',
+};
+
+/** Updates the named CAPA fields (whitelisted). */
+export async function updateCapa(issueKey, fields) {
+  const keys = Object.keys(fields).filter((k) => CAPA_UPDATABLE[k]);
+  if (!keys.length) return;
+  const values = keys.map((k) => (typeof fields[k] === 'boolean' ? (fields[k] ? 1 : 0) : fields[k] ?? null));
+  await run(`UPDATE capas SET ${keys.map((k) => `${CAPA_UPDATABLE[k]} = ?`).join(', ')} WHERE issue_key = ?`, [...values, issueKey]);
 }
 
 export async function insertCapa(c) {
   await run(
-    `INSERT INTO capas (issue_key, station_id, defect_code, shift, stage, baseline_start, baseline_end, n0, x0,
-                        spike_start, spike_end, spike_n, spike_x, ps, reopen_count, escalated, demo, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
-    [c.issueKey, c.stationId, c.defectCode, c.shift, c.stage, c.baselineStart, c.baselineEnd, c.n0, c.x0,
-      c.spikeStart, c.spikeEnd, c.spikeN, c.spikeX, c.ps, c.demo ? 1 : 0, nowUtc()],
+    `INSERT INTO capas (issue_key, station_id, station_code, defect_code, shift, stage, baseline_start, baseline_end, n0, x0,
+                        spike_start, spike_end, spike_n, spike_x, ps, reopen_count, escalated, root_cause_category,
+                        batch_id, demo, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)`,
+    [c.issueKey, c.stationId, c.stationCode ?? null, c.defectCode, c.shift, c.stage, c.baselineStart, c.baselineEnd, c.n0, c.x0,
+      c.spikeStart, c.spikeEnd, c.spikeN, c.spikeX, c.ps, c.rootCauseCategory ?? null, c.batchId ?? null, c.demo ? 1 : 0, nowUtc()],
   );
 }
 
@@ -181,6 +212,16 @@ export async function loadOpeningSignals() {
   return r.rows.map(signalRow);
 }
 
+/** Recorded signals of these stations (any status). */
+export async function loadSignalsForStations(stationIds) {
+  const out = [];
+  for (const ids of chunked(stationIds, STATION_BATCH)) {
+    const r = await run(`SELECT * FROM signals WHERE station_id IN (${marks(ids.length)})`, ids);
+    out.push(...r.rows.map(signalRow));
+  }
+  return out;
+}
+
 /** The latest signals with their station code, for the Data tab. */
 export async function recentSignals(limit = 30) {
   const n = Math.max(1, Math.min(200, Math.floor(Number(limit) || 30)));
@@ -188,5 +229,5 @@ export async function recentSignals(limit = 30) {
     `SELECT s.*, st.code AS station_code FROM signals s LEFT JOIN stations st ON st.id = s.station_id
      ORDER BY s.week_start DESC, s.created_at DESC LIMIT ${n}`,
   );
-  return r.rows.map(signalRow);
+  return r.rows.map(signalRow).map((x) => ({ ...x, stationCode: x.stationCode ?? x.details?.stationCode ?? null }));
 }
