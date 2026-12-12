@@ -1,0 +1,63 @@
+// Jira calls for CAPA issues made by detection. Detection runs in a queue job with no user present,
+// so these calls are made as the app (CLAUDE.md: asApp only in triggers and queue jobs).
+// Scopes (checked with the Forge MCP get-api-required-scopes):
+//   write:jira-work  POST /rest/api/3/issue (with `properties`), POST /rest/api/3/issue/{key}/comment
+//   read:jira-work   GET /rest/api/3/issue/{key}, GET /rest/api/3/search/jql
+
+import api, { route } from '@forge/api';
+import { ApiError } from '../lib/apiError.js';
+import { PROPERTY_KEY } from './capaText.js';
+
+async function call(path, { method = 'GET', body, what, allow404 = false } = {}) {
+  const res = await api.asApp().requestJira(path, {
+    method,
+    headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  if (allow404 && res.status === 404) return null;
+  const textBody = await res.text();
+  let json = null;
+  try {
+    json = textBody ? JSON.parse(textBody) : null;
+  } catch (e) {
+    json = textBody;
+  }
+  if (!res.ok) throw new ApiError('Jira', res.status, json, what);
+  return json ?? {};
+}
+
+export const capaJiraClient = {
+  /** Creates a CAPA issue with its `closedloop` property in the same request. Returns { id, key }. */
+  async createIssue({ projectKey, issueTypeId, summary, description, property }) {
+    const r = await call(route`/rest/api/3/issue`, {
+      method: 'POST',
+      what: 'create CAPA issue',
+      body: {
+        fields: { project: { key: projectKey }, issuetype: { id: String(issueTypeId) }, summary, description },
+        properties: [{ key: PROPERTY_KEY, value: property }],
+      },
+    });
+    return { id: String(r.id), key: r.key };
+  },
+
+  /** Adds a comment. Returns false if the issue no longer exists. */
+  async addComment(issueKey, body) {
+    const r = await call(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', what: 'comment on CAPA', body: { body }, allow404: true });
+    return r !== null;
+  },
+
+  async issueExists(issueKey) {
+    return (await call(route`/rest/api/3/issue/${issueKey}?fields=${'summary'}`, { what: 'read CAPA issue', allow404: true })) !== null;
+  },
+
+  /**
+   * Finds the issue a detection run created for this signal, if it got that far before stopping:
+   * recent issues in the project whose `closedloop` property names the signal.
+   */
+  async findIssueForSignal(projectKey, signalId) {
+    const jql = `project = "${projectKey}" AND created >= -14d ORDER BY created DESC`;
+    const r = await call(route`/rest/api/3/search/jql?jql=${jql}&maxResults=${100}&fields=${'summary'}&properties=${PROPERTY_KEY}`, { what: 'search CAPA issues' });
+    const hit = (r.issues ?? []).find((i) => i.properties?.[PROPERTY_KEY]?.detection?.signalId === signalId);
+    return hit ? { id: String(hit.id), key: hit.key } : null;
+  },
+};

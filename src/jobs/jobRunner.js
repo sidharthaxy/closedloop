@@ -3,13 +3,24 @@
 
 import { Queue } from '@forge/events';
 import { runSetupJob } from './runSetup.js';
-import { importChunkJob } from './importCsv.js';
+import { DETECTION_KINDS, importChunkJob } from './importCsv.js';
+import { detectJob } from './detect.js';
 
 export const JOB_QUEUE_KEY = 'closedloop-jobs';
 
+// After line data or defects are imported, detection runs as its own job (unless the line data
+// came with a defects file: then after that file, so CAPAs get the right defect code).
+const importHooks = {
+  onDone: async (imp) => {
+    const wanted = imp.run_detection === undefined || imp.run_detection === null || Number(imp.run_detection) === 1 || imp.run_detection === true;
+    if (DETECTION_KINDS.has(imp.kind) && wanted) await enqueueJob('detect', { reason: 'import', importId: imp.id });
+  },
+};
+
 const JOBS = {
   setup: runSetupJob,
-  importChunk: importChunkJob,
+  importChunk: (body) => importChunkJob(body, undefined, undefined, importHooks),
+  detect: (body) => detectJob(body),
 };
 
 // Every job that changes the database runs one at a time per installation, under one concurrency

@@ -1,0 +1,192 @@
+// Forge SQL access for detection (M4). The detection job (src/jobs/detect.js) takes this module as
+// its `db`, so tests pass an in-memory stand-in with the same functions.
+// Same rules as importQueries.js: every value bound; LIMIT only as an integer literal; reads split
+// by station so each SELECT stays small and fast.
+
+import { sql } from '@forge/sql';
+import { isoDate, nowUtc } from './importQueries.js';
+
+const STATION_BATCH = 50;
+const ID_BATCH = 200;
+
+const run = (query, params = []) => sql.prepare(query).bindParams(...params).execute();
+
+function chunked(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+const marks = (n) => Array.from({ length: n }, () => '?').join(', ');
+const num = (v) => (v === null || v === undefined ? null : Number(v));
+const date = (v) => (v === null || v === undefined ? null : isoDate(v));
+
+// ---------- weekly data ----------
+
+/** Stations with the last week detection evaluated: [{ id, code, scannedThrough }]. */
+export async function loadStations() {
+  const r = await run('SELECT id, code, scanned_through FROM stations');
+  return r.rows.map((x) => ({ id: x.id, code: x.code, scannedThrough: date(x.scanned_through) }));
+}
+
+export async function setScannedThrough(stationId, week) {
+  await run('UPDATE stations SET scanned_through = ? WHERE id = ?', [week, stationId]);
+}
+
+/** Moves scanned_through back to `week` if it is later (or unset), so later weeks are evaluated again. */
+export async function rewindScannedThrough(stationId, week) {
+  await run('UPDATE stations SET scanned_through = ? WHERE id = ? AND (scanned_through IS NULL OR scanned_through > ?)', [week, stationId, week]);
+}
+
+/** Latest week with line data, or null. */
+export async function latestWeek() {
+  const r = await run('SELECT MAX(week_start) AS w FROM production_weekly');
+  return date(r.rows[0]?.w);
+}
+
+/** Parts and defects per station, week and shift since `from`, all sources added up. */
+export async function loadProduction(stationIds, from) {
+  const out = [];
+  for (const ids of chunked(stationIds, STATION_BATCH)) {
+    const r = await run(
+      `SELECT station_id, week_start, shift, SUM(parts) AS parts, SUM(defects) AS defects FROM production_weekly
+       WHERE station_id IN (${marks(ids.length)}) AND week_start >= ?
+       GROUP BY station_id, week_start, shift`,
+      [...ids, from],
+    );
+    out.push(...r.rows.map((x) => ({
+      stationId: x.station_id, week: date(x.week_start), shift: x.shift, parts: Number(x.parts), defects: Number(x.defects),
+    })));
+  }
+  return out;
+}
+
+/** Defects per station, week, shift and code since `from`, all sources added up. */
+export async function loadDefects(stationIds, from) {
+  const out = [];
+  for (const ids of chunked(stationIds, STATION_BATCH)) {
+    const r = await run(
+      `SELECT station_id, week_start, shift, defect_code, SUM(defects) AS defects FROM defects_weekly
+       WHERE station_id IN (${marks(ids.length)}) AND week_start >= ?
+       GROUP BY station_id, week_start, shift, defect_code`,
+      [...ids, from],
+    );
+    out.push(...r.rows.map((x) => ({
+      stationId: x.station_id, week: date(x.week_start), shift: x.shift, defectCode: x.defect_code, defects: Number(x.defects),
+    })));
+  }
+  return out;
+}
+
+// ---------- CAPAs ----------
+
+const capaRow = (x) => ({
+  issueKey: x.issue_key,
+  stationId: x.station_id,
+  defectCode: x.defect_code,
+  shift: x.shift,
+  stage: x.stage,
+  baselineStart: date(x.baseline_start),
+  baselineEnd: date(x.baseline_end),
+  n0: num(x.n0),
+  x0: num(x.x0),
+  spikeStart: date(x.spike_start),
+  spikeEnd: date(x.spike_end),
+  spikeN: num(x.spike_n),
+  spikeX: num(x.spike_x),
+  ps: num(x.ps),
+  effectiveDate: date(x.effective_date),
+});
+
+/** Every CAPA (open and closed: closed ones still keep their windows out of baselines). */
+export async function loadCapas() {
+  const r = await run(
+    `SELECT issue_key, station_id, defect_code, shift, stage, baseline_start, baseline_end, n0, x0,
+            spike_start, spike_end, spike_n, spike_x, ps, effective_date FROM capas`,
+  );
+  return r.rows.map(capaRow);
+}
+
+export async function insertCapa(c) {
+  await run(
+    `INSERT INTO capas (issue_key, station_id, defect_code, shift, stage, baseline_start, baseline_end, n0, x0,
+                        spike_start, spike_end, spike_n, spike_x, ps, reopen_count, escalated, demo, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+    [c.issueKey, c.stationId, c.defectCode, c.shift, c.stage, c.baselineStart, c.baselineEnd, c.n0, c.x0,
+      c.spikeStart, c.spikeEnd, c.spikeN, c.spikeX, c.ps, c.demo ? 1 : 0, nowUtc()],
+  );
+}
+
+export async function updateCapaSpike(issueKey, { spikeEnd, spikeN, spikeX, ps }) {
+  await run('UPDATE capas SET spike_end = ?, spike_n = ?, spike_x = ?, ps = ? WHERE issue_key = ?',
+    [spikeEnd, spikeN, spikeX, ps, issueKey]);
+}
+
+export async function setCapaStage(issueKey, stage) {
+  await run('UPDATE capas SET stage = ? WHERE issue_key = ?', [stage, issueKey]);
+}
+
+// ---------- signals ----------
+
+/** Which of these signal ids are already recorded. */
+export async function existingSignalIds(ids) {
+  const found = new Set();
+  for (const batch of chunked(ids, ID_BATCH)) {
+    const r = await run(`SELECT id FROM signals WHERE id IN (${marks(batch.length)})`, batch);
+    for (const x of r.rows) found.add(x.id);
+  }
+  return found;
+}
+
+export async function insertSignal(s) {
+  await run(
+    `INSERT INTO signals (id, station_id, defect_code, week_start, rule, rate, baseline_rate, status, capa_key,
+                          shift, series_code, parts, defects, details_json, demo, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE id = id`,
+    [s.id, s.stationId, s.defectCode, s.weekStart, s.rule, s.rate, s.baselineRate, s.status, s.capaKey ?? null,
+      s.shift, s.seriesCode, s.parts, s.defects, JSON.stringify(s.details ?? {}), s.demo ? 1 : 0, nowUtc()],
+  );
+}
+
+export async function deleteSignal(id) {
+  await run('DELETE FROM signals WHERE id = ?', [id]);
+}
+
+export async function updateSignal(id, { status, capaKey }) {
+  await run('UPDATE signals SET status = ?, capa_key = ? WHERE id = ?', [status, capaKey ?? null, id]);
+}
+
+const signalRow = (x) => ({
+  id: x.id,
+  stationId: x.station_id,
+  stationCode: x.station_code ?? null,
+  defectCode: x.defect_code,
+  weekStart: date(x.week_start),
+  rule: x.rule,
+  rate: Number(x.rate),
+  baselineRate: Number(x.baseline_rate),
+  status: x.status,
+  capaKey: x.capa_key,
+  shift: x.shift,
+  seriesCode: x.series_code,
+  parts: num(x.parts),
+  defects: num(x.defects),
+  details: x.details_json ? JSON.parse(x.details_json) : {},
+});
+
+/** Openers whose Jira issue may or may not exist (a run stopped between the claim and the issue). */
+export async function loadOpeningSignals() {
+  const r = await run("SELECT * FROM signals WHERE status = 'OPENING'");
+  return r.rows.map(signalRow);
+}
+
+/** The latest signals with their station code, for the Data tab. */
+export async function recentSignals(limit = 30) {
+  const n = Math.max(1, Math.min(200, Math.floor(Number(limit) || 30)));
+  const r = await run(
+    `SELECT s.*, st.code AS station_code FROM signals s LEFT JOIN stations st ON st.id = s.station_id
+     ORDER BY s.week_start DESC, s.created_at DESC LIMIT ${n}`,
+  );
+  return r.rows.map(signalRow);
+}

@@ -1,0 +1,324 @@
+// Detection job (M4): reads line data, finds signals (src/engine/detection.js), opens CAPA issues in
+// Jira or attaches signals to the open CAPA with the same station and defect code.
+//
+// Runs in the job queue after each line-data or defects import, and from "Run detection" on the
+// Data tab (the daily trigger comes in M7). One job at a time per installation ('db' concurrency key).
+//
+// Each station's weeks are evaluated once: stations.scanned_through records the last week done, and
+// moves only after every signal of the station has been handled. Signal ids are derived from
+// station, shift, series and week, so a retried or repeated run never records a signal twice.
+//
+// If a run stops between claiming a CAPA (signal status OPENING) and recording it, the next run
+// looks for the Jira issue by the signal id in its `closedloop` property: found, the CAPA row is
+// recorded; not found, the claim is dropped and the station's weeks are evaluated again.
+
+import { createHash } from 'node:crypto';
+import * as sqlDb from '../db/detectionQueries.js';
+import { getSetting, setSetting } from '../db/queries.js';
+import {
+  DETECTION_DEFAULTS, TOTAL, buildSeries, detectStation, planActions,
+} from '../engine/detection.js';
+import {
+  STAGE, attachComment, capaDescription, capaProperty, capaSummary,
+} from '../jira/capaText.js';
+import { capaJiraClient } from '../jira/capa.js';
+
+const HISTORY_DAYS = 728; // two years of weeks: enough for any baseline and long spike
+const MAX_RETRIES = 2;
+const addDays = (iso, days) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+export const signalId = (stationId, shift, seriesCode, weekStart) =>
+  createHash('sha1').update(`${stationId}|${shift}|${seriesCode}|${weekStart}`).digest('hex');
+
+/** Detection settings and the CAPA project chosen by Setup. */
+export async function loadConfig(get = getSetting) {
+  const n = async (k, d) => {
+    const v = Number(await get(k));
+    return Number.isFinite(v) && v > 0 ? v : d;
+  };
+  let state = null;
+  try {
+    state = JSON.parse((await get('setup.state')) ?? 'null');
+  } catch (e) {
+    state = null;
+  }
+  return {
+    projectKey: (await get('capaProjectKey')) ?? state?.project?.key ?? null,
+    issueTypeId: state?.issueTypes?.capa?.id ?? null,
+    minExpected: await n('minExpected', DETECTION_DEFAULTS.minExpected),
+    baselineWeeks: Math.round(await n('baselineWeeks', DETECTION_DEFAULTS.baselineWeeks)),
+  };
+}
+
+const defaultDeps = () => ({
+  db: sqlDb,
+  jira: capaJiraClient,
+  loadConfig: () => loadConfig(),
+  saveRun: (run) => setSetting('detection.lastRun', JSON.stringify(run)),
+  now: () => new Date().toISOString(),
+});
+
+const isOpen = (c) => c.stage !== STAGE.CLOSED && c.stage !== STAGE.DELETED;
+
+/** Baseline exclusions at a station: other CAPAs' spike windows and 90-day verification windows. */
+function exclusionsFor(stationCapas) {
+  return (code) => stationCapas
+    .filter((c) => code === TOTAL || c.defectCode === code || c.effectiveDate)
+    .flatMap((c) => {
+      const out = [];
+      if ((code === TOTAL || c.defectCode === code) && c.spikeStart) out.push({ start: c.spikeStart, end: c.spikeEnd ?? c.spikeStart });
+      if (c.effectiveDate) out.push({ start: c.effectiveDate, end: addDays(c.effectiveDate, 90) });
+      return out;
+    });
+}
+
+function signalRow(stationId, stationCode, s, status, capaKey) {
+  return {
+    id: s.id,
+    stationId,
+    defectCode: s.defectCode,
+    weekStart: s.weekStart,
+    rule: s.rule,
+    rate: s.rate,
+    baselineRate: s.baseline.p0,
+    status,
+    capaKey,
+    shift: s.shift,
+    seriesCode: s.seriesCode,
+    parts: s.parts,
+    defects: s.defects,
+    details: {
+      stationCode,
+      rules: s.rules,
+      expectedDefects: s.expectedDefects,
+      ucl3: s.ucl3,
+      spikeStart: s.spikeStart,
+      baseline: s.baseline,
+      capa: s.capa,
+    },
+  };
+}
+
+const capaRecord = (issueKey, stationId, s) => ({
+  issueKey,
+  stationId,
+  defectCode: s.defectCode,
+  shift: s.shift,
+  stage: STAGE.INVESTIGATE,
+  baselineStart: s.capa.baselineStart,
+  baselineEnd: s.capa.baselineEnd,
+  n0: s.capa.n0,
+  x0: s.capa.x0,
+  spikeStart: s.capa.spikeStart,
+  spikeEnd: s.capa.spikeEnd,
+  spikeN: s.capa.spikeN,
+  spikeX: s.capa.spikeX,
+  ps: s.capa.ps,
+  demo: false,
+});
+
+/** Finishes or drops CAPA claims left by a run that stopped half way. */
+async function recoverOpeners(cfg, { db, jira }, summary) {
+  for (const s of await db.loadOpeningSignals()) {
+    const found = await jira.findIssueForSignal(cfg.projectKey, s.id);
+    if (found) {
+      const sig = { ...s, capa: s.details.capa, baseline: s.details.baseline };
+      await db.insertCapa(capaRecord(found.key, s.stationId, sig));
+      await db.updateSignal(s.id, { status: 'CAPA', capaKey: found.key });
+      summary.recovered.push(found.key);
+    } else {
+      // The issue was never created: forget the claim so the station's week is evaluated again.
+      await db.deleteSignal(s.id);
+      await db.rewindScannedThrough(s.stationId, addDays(s.weekStart, -7));
+    }
+  }
+}
+
+/** Handles one station. Returns the number of weeks evaluated. */
+async function detectOne(station, rows, defects, stationCapas, cfg, deps, summary) {
+  const { db, jira } = deps;
+  const series = buildSeries(rows, defects);
+  const exclude = exclusionsFor(stationCapas);
+  const result = detectStation(series, {
+    minExpected: cfg.minExpected,
+    baselineWeeks: cfg.baselineWeeks,
+    scannedThrough: station.scannedThrough,
+    exclude,
+  });
+  if (!result.latestWeek || (station.scannedThrough && result.latestWeek <= station.scannedThrough)) return 0;
+
+  const found = result.signals.map((s) => ({ ...s, id: signalId(station.id, s.shift, s.seriesCode, s.weekStart) }));
+  const known = found.length ? await db.existingSignalIds(found.map((s) => s.id)) : new Set();
+  const fresh = found.filter((s) => !known.has(s.id));
+
+  // Open CAPAs at this station by defect code; one that was deleted in Jira no longer counts.
+  const open = new Map();
+  for (const c of stationCapas.filter(isOpen)) {
+    if (!fresh.some((s) => s.status === 'CAPA' && s.defectCode === c.defectCode)) continue;
+    if (await jira.issueExists(c.issueKey)) open.set(c.defectCode, c.issueKey);
+    else {
+      await db.setCapaStage(c.issueKey, STAGE.DELETED);
+      c.stage = STAGE.DELETED;
+    }
+  }
+
+  const actions = planActions(fresh, open);
+  const codeRows = (shift, code) => (series.find((x) => x.shift === shift && x.code === code)
+    ?? series.find((x) => x.shift === shift && x.code === TOTAL))?.rows ?? [];
+
+  // New CAPAs, each with the signals of the same run that belong to it.
+  for (const a of actions.filter((x) => x.type === 'create')) {
+    const s = a.signal;
+    const members = [s, ...actions.filter((x) => x.type === 'attach' && x.openerId === s.id).map((x) => x.signal)];
+    const c = {
+      stationId: station.id,
+      stationCode: station.code,
+      shift: s.shift,
+      defectCode: s.defectCode,
+      weekStart: s.weekStart,
+      numbers: s.capa,
+      signals: members,
+      signalId: s.id,
+      settings: { minExpected: cfg.minExpected, baselineWeeks: cfg.baselineWeeks },
+      demo: false,
+    };
+    await db.insertSignal(signalRow(station.id, station.code, s, 'OPENING', null));
+    const issue = await jira.createIssue({
+      projectKey: cfg.projectKey,
+      issueTypeId: cfg.issueTypeId,
+      summary: capaSummary(c),
+      description: capaDescription(c),
+      property: capaProperty(c),
+    });
+    await db.insertCapa(capaRecord(issue.key, station.id, s));
+    await db.updateSignal(s.id, { status: 'CAPA', capaKey: issue.key });
+    for (const m of members.slice(1)) await db.insertSignal(signalRow(station.id, station.code, m, 'ATTACHED', issue.key));
+    stationCapas.push({ ...capaRecord(issue.key, station.id, s) });
+    summary.created.push({ key: issue.key, station: station.code, shift: s.shift, defectCode: s.defectCode, week: s.weekStart });
+  }
+
+  // Signals for CAPAs that were already open: one comment per CAPA with the new numbers.
+  const byCapa = new Map();
+  for (const a of actions.filter((x) => x.type === 'attach' && x.capaKey)) {
+    if (!byCapa.has(a.capaKey)) byCapa.set(a.capaKey, []);
+    byCapa.get(a.capaKey).push(a.signal);
+  }
+  for (const [key, sigs] of byCapa) {
+    const capa = stationCapas.find((c) => c.issueKey === key);
+    // The spike window grows by the new weeks of the CAPA's own shift (its defect code's counts).
+    let spike = null;
+    const rowsOfCode = codeRows(capa.shift, capa.defectCode);
+    const newWeeks = [...new Set(sigs.filter((s) => s.shift === capa.shift).map((s) => s.weekStart))]
+      .filter((w) => !capa.spikeEnd || w > capa.spikeEnd).sort();
+    if (newWeeks.length) {
+      let spikeN = capa.spikeN ?? 0;
+      let spikeX = capa.spikeX ?? 0;
+      for (const w of newWeeks) {
+        const r = rowsOfCode.find((x) => x.weekStart === w);
+        if (r) {
+          spikeN += r.parts;
+          spikeX += r.defects;
+        }
+      }
+      spike = { spikeStart: capa.spikeStart, spikeEnd: newWeeks[newWeeks.length - 1], spikeN, spikeX, ps: spikeN ? spikeX / spikeN : null };
+    }
+    const ok = await jira.addComment(key, attachComment(capa, sigs, spike));
+    if (!ok) {
+      // Deleted in Jira since the check: drop it and evaluate these weeks again next run.
+      await db.setCapaStage(key, STAGE.DELETED);
+      throw new Error(`CAPA ${key} was deleted in Jira; its signals will be evaluated again`);
+    }
+    for (const s of sigs) await db.insertSignal(signalRow(station.id, station.code, s, 'ATTACHED', key));
+    if (spike) {
+      await db.updateCapaSpike(key, spike);
+      Object.assign(capa, spike);
+    }
+    summary.attached.push({ key, signals: sigs.length, weeks: [...new Set(sigs.map((s) => s.weekStart))] });
+  }
+
+  for (const a of actions.filter((x) => x.type === 'watch')) {
+    await db.insertSignal(signalRow(station.id, station.code, a.signal, 'WATCH', null));
+    summary.watch.push({ station: station.code, shift: a.signal.shift, series: a.signal.seriesCode, defectCode: a.signal.defectCode, week: a.signal.weekStart });
+  }
+
+  await db.setScannedThrough(station.id, result.latestWeek);
+  const from = result.reportFrom;
+  return new Set(rows.filter((r) => r.week >= from && r.week <= result.latestWeek && r.parts > 0).map((r) => r.week)).size;
+}
+
+/** Queue job. reason: 'import' | 'button'. */
+export async function detectJob({ reason = 'button', importId = null, retryCount = 0 } = {}, deps = defaultDeps()) {
+  const { db } = deps;
+  const summary = {
+    at: deps.now(), reason, importId, status: 'DONE', stations: 0, weeksEvaluated: 0,
+    created: [], attached: [], watch: [], recovered: [], errors: [], message: '',
+  };
+  const cfg = await deps.loadConfig();
+  if (!cfg.projectKey || !cfg.issueTypeId) {
+    summary.status = 'NEEDS_SETUP';
+    summary.message = 'Detection needs the CAPA project and issue type: run Setup (Setup tab) first. No weeks were evaluated, so nothing is missed.';
+    await deps.saveRun(summary);
+    console.log(`[detect] ${summary.message}`);
+    return summary;
+  }
+
+  await recoverOpeners(cfg, deps, summary);
+
+  const latest = await db.latestWeek();
+  const stations = (await db.loadStations()).sort((a, b) => (a.code < b.code ? -1 : 1));
+  if (!latest || !stations.length) {
+    summary.message = 'No line data yet.';
+    await deps.saveRun(summary);
+    return summary;
+  }
+  const from = addDays(latest, -HISTORY_DAYS);
+  const ids = stations.map((s) => s.id);
+  const production = await db.loadProduction(ids, from);
+  const defects = await db.loadDefects(ids, from);
+  const capas = await db.loadCapas();
+  const group = (list) => {
+    const m = new Map();
+    for (const x of list) {
+      if (!m.has(x.stationId)) m.set(x.stationId, []);
+      m.get(x.stationId).push(x);
+    }
+    return m;
+  };
+  const prodBy = group(production);
+  const defBy = group(defects);
+  const capaBy = group(capas);
+
+  for (const station of stations) {
+    const rows = prodBy.get(station.id);
+    if (!rows?.length) continue;
+    try {
+      const weeks = await detectOne(station, rows, defBy.get(station.id) ?? [], capaBy.get(station.id) ?? [], cfg, deps, summary);
+      if (weeks) {
+        summary.stations += 1;
+        summary.weeksEvaluated += weeks;
+      }
+    } catch (e) {
+      const detail = e?.context?.debug?.message;
+      const msg = `${station.code}: ${e?.message ?? e}${detail ? ` (${detail})` : ''}`;
+      console.error(`[detect] ${msg}`);
+      summary.errors.push(msg);
+    }
+  }
+
+  const parts = [
+    `${summary.stations} station${summary.stations === 1 ? '' : 's'} with new weeks`,
+    `${summary.created.length} CAPA${summary.created.length === 1 ? '' : 's'} opened`,
+    `${summary.attached.reduce((n, a) => n + a.signals, 0)} signal(s) attached to open CAPAs`,
+    `${summary.watch.length} WATCH`,
+  ];
+  summary.message = `${parts.join(', ')}.`;
+  if (summary.errors.length) {
+    summary.status = retryCount < MAX_RETRIES ? 'RETRYING' : 'ERRORS';
+    summary.message += ` ${summary.errors.length} station(s) failed and ${summary.status === 'RETRYING' ? 'will be retried' : 'will be evaluated again on the next run'}.`;
+  }
+  await deps.saveRun(summary);
+  console.log(`[detect] ${reason}${importId ? ` after import ${importId}` : ''}: ${summary.message}`
+    + (summary.created.length ? ` Opened ${summary.created.map((c) => c.key).join(', ')}.` : ''));
+  if (summary.status === 'RETRYING') throw new Error(`detection: ${summary.errors.join('; ')}`);
+  return summary;
+}

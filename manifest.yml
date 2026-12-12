@@ -35,6 +35,8 @@ permissions:
     # Jira setup (M3): read projects, issue types, permissions; create project, issue types, scheme.
     - read:jira-work
     - manage:jira-configuration
+    # Detection (M4), as the app: create CAPA issues with the closedloop property, add comments.
+    - write:jira-work
     # Confluence setup (M3): find and create the QMS space and its pages.
     - write:confluence-space
     - read:space:confluence

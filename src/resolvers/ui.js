@@ -6,6 +6,7 @@ import { acceptChunk, startImport } from '../jobs/importCsv.js';
 import { listMigrations, pendingMigrations, EXPECTED_TABLES } from '../db/migrations.js';
 import { getSetting, listTables, setSetting } from '../db/queries.js';
 import { dataSummary, getImport, listImports } from '../db/importQueries.js';
+import { recentSignals } from '../db/detectionQueries.js';
 import { FORMATS, KINDS, templateCsv } from '../engine/importFormats.js';
 import { runStep } from '../setup/steps.js';
 import { STEPS, STEP_IDS } from '../setup/content.js';
@@ -63,8 +64,26 @@ resolver.define('getDataOverview', async () => {
     help: FORMATS[kind].help,
     template: templateCsv(kind),
   }));
-  if (pending.length) return { formats, pending, summary: null, imports: [] };
-  return { formats, pending, summary: await dataSummary(), imports: await listImports(10) };
+  if (pending.length) return { formats, pending, summary: null, imports: [], detection: null };
+  const raw = await getSetting('detection.lastRun');
+  return {
+    formats,
+    pending,
+    summary: await dataSummary(),
+    imports: await listImports(10),
+    detection: { lastRun: raw ? JSON.parse(raw) : null, signals: await recentSignals(30) },
+  };
+});
+
+/** "Run detection": queues the detection job (it may call Jira many times, too long for a resolver). */
+resolver.define('runDetection', async () => {
+  const pending = pendingMigrations(await appliedMigrationNames());
+  if (pending.length) {
+    await enqueueJob('setup', { reason: 'detection' });
+    return { needsSetup: true, pending };
+  }
+  const jobId = await enqueueJob('detect', { reason: 'button' });
+  return { queued: true, jobId };
 });
 
 /**
