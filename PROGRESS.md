@@ -81,17 +81,27 @@ new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
   `line_data_bad.csv` (one of each row error).
 
 **Checked**
-- `npm test`: 7 files, 80 tests pass (~0.8 s). `tests/importJob.test.js` runs the generated 5,000-row file
+- `npm test`: 7 files, 80 tests pass at first (83 after the LIMIT fix, 8 files) (~0.8 s). `tests/importJob.test.js` runs the generated 5,000-row file
   through the browser chunker (3 chunks), the resolver checks and the consumer against an in-memory database:
   5,000 new + 25 stations; second import 0 new / 5,000 unchanged / 0 writes; chunks delivered twice or late
   change nothing; the bad file is rejected with its 8 errors and nothing is written; defects, roster and
   training import and re-import as unchanged; FAILED after the last retry.
 - `forge lint`: no issues (trigger keys checked with the Forge MCP: key, function, events).
 - `forge deploy -e development`: 2.3.0 deployed (minor version, no reinstall needed).
-- **Not yet checked live** (no browser in this session; Sidhartha chose "not now"): on the dev site, Data tab →
-  import `samples/line_data_5000.csv` twice, then `samples/line_data_bad.csv`. Expected: 5,000 new and
-  25 stations; then 0 new / 5,000 unchanged; then rejected with 8 problems. The first import also applies
-  migrations v014–v019 (watch `forge logs` for `[setup]` and `[import]` lines).
+- **Live check on the dev site (12 Dec, Data tab in the DESIGN project, confirmed in `forge logs`):**
+  - 14:10:36 the first import found 6 pending migrations, queued setup, and v014–v019 applied (18 tables).
+  - The import then failed on a real bug: Forge SQL rejects a bound `LIMIT ? OFFSET ?`
+    (`ERROR 1210: Incorrect arguments to LIMIT`). The in-memory test database could not show it. Fixed in
+    f58da19: keyset paging (`seq > ?`, literal `LIMIT`), literal limit in `listImports`, a guard test
+    (`tests/sqlQueries.test.js`, any `LIMIT ?`/`OFFSET ?` in `src/db` fails), and the SQL error detail in
+    the import message. 83 tests pass.
+  - 14:13:18 the same import, retried by the queue on the fixed code: **5,000 rows, 5,000 new, 25 stations
+    created**. A failed import recovers on its own once the cause is fixed.
+  - 14:14:27 the same file again: **0 new, 0 changed, 5,000 unchanged** (no duplicates, nothing written).
+  - 14:16:03 `line_data_bad.csv`: **rejected, 8 errors in 9 rows**; the page lists each error by line and
+    column with "Nothing was imported".
+  - M2 "done when" is met: a 5,000-row CSV imports, the Data tab shows progress and a final count, and a
+    re-import does not duplicate rows.
 
 **Facts from the docs that shaped M2**
 - Queue events for a consumer with a timeout over 55 s may be at most **100 KB each** (200 KB per push):
@@ -166,5 +176,4 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-1. Live check of M2 on the dev site (steps under M2 "Not yet checked live"), then record the result here.
-2. M3 (Setup tab: project, issue types, QMS space, SOP template) when Sidhartha says so.
+M2 is done and checked live. M3 (Setup tab: project, issue types, QMS space, SOP template) when Sidhartha says so.
