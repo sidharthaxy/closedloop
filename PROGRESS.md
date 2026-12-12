@@ -255,6 +255,85 @@ new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
 5. The fixture uses L2_S32, the demo story's station, as CSV data. Before M8, decide whether to keep it (CSV
    data is not removed by "Remove demo data").
 
+## M7 — import batches with Undo, effective date, verification, time slider
+**Built**
+- **Import batches.** Every import has a batch id stored on each row it writes (production, defects, roster,
+  sop_training, sop_changes; migrations v030–v050, one column each). A defects file sent with line data joins
+  the line import's batch. Re-importing an unchanged file "claims" rows stored before batches existed (counted
+  as "older rows added to this batch"), so the M4 fixture can be undone after re-importing it.
+- **Undo import** (`src/jobs/undoImport.js`, Data tab button with an inline "Remove this data?" confirmation):
+  deletes the batch's rows and defect rows left without line data; re-runs detection over the weeks already
+  evaluated (from the earliest recorded signal) and dismisses signals it no longer finds; closes in Jira
+  (comment, Done, property stage UNDONE; never deleted) every CAPA whose signals are all dismissed or that the
+  batch created; comments on a CAPA that lost only some weeks; removes stations and lines left empty; moves
+  `scanned_through` back so a re-import is evaluated again. A dismissed signal found again counts as new. A
+  CAPA is marked UNDO_PENDING before Jira is called, so after a Jira error Undo can be run again and finishes.
+- **Working date** (`src/lib/asOf.js`): `settings.simDate` if set, else today (UTC). Detection now reads only
+  weeks up to it.
+- **Verification engine** (`src/engine/verification.js`, pure): effective date with a stored reason when
+  unknown (no approved SOP change, published after the date, no active roster, or "X of Y active operators
+  trained on SOP vN; 90% = R needed" — unknown training is not zero; only the change's version or later, by the
+  date, active roster only); checkpoints 30/60/90/120; post-fix window E..E+checkpoint skipping zero-output weeks;
+  basis = the CAPA's defect code, or all defects in every window (baseline, spike, post) when a post-fix week
+  has defects but no breakdown, with the weeks listed; "moved, not fixed" (same code at the CAPA's other shifts
+  and at the next station on the line, Not fixed rule, only when this CAPA improved); shared credit (another
+  CAPA at the station whose E or SOP publication falls in the window; noted as a joint verdict); `decide()`.
+- **Verification job** (`src/jobs/verify.js`): `runVerification(asOf)` lists CAPAs in Investigate / Verify /
+  Wait / Closed-by-hand and queues them 5 per `verifyBatch` event. Per CAPA: E (comment "clock started" when
+  set, "clock not started: reason" when the reason changes), then every due checkpoint in order, each on its
+  own weeks: verdicts row (keyed by CAPA + E + day, so never twice; `simulated` when the date is after today;
+  `details_json` with basis, windows, moved, joint, next check), Jira comment (n1, x1, p1, p0, ps, Wilson upper,
+  1.25×p0, exact binomial p-value, alpha used, expected defects, next check date, simulated note), property
+  update, and: FIXED → Done, outcome FIXED (for the scorecard); NOT_FIXED → In Progress category, reopen_count+1,
+  clock stopped until a newer approved SOP change; second reopen or no verdict at day 120 → escalated.
+  A CAPA closed by hand stays "closed by hand" while Holding/Inconclusive and is still verified.
+- **Daily trigger**: `scheduledTrigger` `daily-check` (interval day) → `index.onDaily`: verification and
+  detection as of the working date. Keys checked against the scheduled-trigger manifest reference.
+- **Resolvers**: getAppState, setSimDate (runs verification), clearSimDate (date only), runVerification,
+  getVerificationState, undoImport, loadM7Fixture (refused unless `getAppContext().environmentType` is
+  DEVELOPMENT; the Demo tab hides the button too).
+- **UI**: a yellow "Simulated date: … [Back to today]" banner above the tabs on every tab; new **Demo** tab:
+  slider (today to +150 days) with "Go to date", "Day 30/60/90/120" of a chosen CAPA, "Run verification now",
+  the last run, a CAPA table (stage, E or why it is empty, day, last verdict, next check, reopens) and recent
+  verdicts; dev-only "Load M7 test fixture".
+- **Fixture** (`src/demo/m7Fixture.js` + `src/jobs/loadM7Fixture.js`, dev only): line L9, shift A, 2,000 parts a
+  week, built around the real today T: 8 baseline weeks, 2 spike weeks, 2 fix weeks, 20 future weeks. L9_S1
+  TORQUE_LOW (0.50% → ~0.35%), SOP-L9-S1 v5 published T−2; L9_S2 MISSING_CLIP (0.40% → 0.50%, then 0.60%),
+  closed earlier as operator error, SOP-L9-S2 v3 re-issued for a refresher on T. 10 active operators + 1 inactive
+  per station (ids only), 9 trained on T → E = T for both. All rows in one batch: Undo import removes it.
+
+**Checked (offline)**
+- `npm test`: 165 tests in 14 files pass. New: `verification.test.js` (24: E and its reasons, checkpoints,
+  windows, code/total basis, moved, shared credit, decide; the fixture's verdicts for every weekday as T),
+  `verifyJob.test.js` (12: fixture job; day 0 clock; day 30 L9_S1 Holding with n1 10,000 / x1 35 and L9_S2
+  Inconclusive; day 60 L9_S2 Not fixed, reopened with the right comment; day 90 L9_S1 Fixed → Done; jump to day 90
+  = same verdicts; repeat run changes nothing; second reopen escalates; missing training; total fallback; moved;
+  shared credit; stale batch skipped), `undoImport.test.js` (6: batches, claiming, undo of the M4 data closes
+  CAPA-1 and removes the stations, undo of week 2 keeps CAPA-1 open and re-import attaches again, fixture undo,
+  resumable after a Jira error).
+- `forge lint`: no issues. Deployed 4.2.0 (minor, no new scopes, no reinstall). The new migrations run through
+  the setup job, which the Demo tab and imports queue when they see pending migrations (or "Run setup").
+
+**Live check (pending, Sidhartha)**
+1. Setup tab → Run setup (applies v030–v050), or let the Demo tab trigger it.
+2. Demo tab → Load M7 test fixture → two CAPAs; both get "Verification clock started" (E = today).
+3. Day 30 → L9_S1 Holding, L9_S2 Inconclusive. Day 60 → L9_S1 Holding, L9_S2 Not fixed: reopened (In Progress)
+   with the numbers comment. Day 90 → L9_S1 Fixed and Done. Banner on every tab; Back to today clears it.
+4. Data tab → Undo import on "M7 test fixture" closes both fixture CAPAs. Then re-import the m4 pairs (claims the
+   old rows) and undo both batches to clear L2_S32 (CAPA-1 closes with an "Import undone" comment).
+
+**Known issues / decisions to confirm**
+1. Shared credit is recorded and shown as a joint verdict, but each CAPA's verdict still uses its own numbers
+   (guide 4 says "one joint verdict"; a pooled test is not specified).
+2. The post-fix window includes weeks whose start date is on or before the check date (the "week_start <=
+   asOf" rule), so a week that started on the check day counts in full.
+3. "Back to today" does not undo simulated verdicts, comments or transitions (Sidhartha's choice); they are
+   marked simulated. Undo import / Remove demo data clean up.
+4. The daily trigger also runs detection as of a simulated date while one is set; future demo weeks can then
+   signal (attached to the open CAPA, never a duplicate).
+5. The fixture's "operator error" CAPA has an approved SOP re-issue, because E needs a published SOP version
+   (guide 4); M8's demo data must do the same.
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -303,4 +382,5 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M4 is done and checked live. M5 when Sidhartha says so.
+M7 is built, tested offline and deployed (4.2.0); live check pending (steps above). Then Undo import to clear
+the L2_S32 fixture. No M5 or M8 work until Sidhartha says so.
