@@ -237,7 +237,14 @@ new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
 - Simulation before deploying: with a "latest 4 weeks" window the L5/L6 noise would have opened 2 false CAPAs
   (L5_S8, L6_S10); evaluating each week once avoids that, so that design was chosen.
 - `forge lint`: no errors. Deployed 4.0.0, Jira install upgraded; v020–v029 applied on the dev site (logs).
-- **Live check: pending** (Sidhartha).
+- **Live (12 Dec 2026, Sidhartha; confirmed in `forge logs`):**
+  - 15:04 fixture imported as a pair (line data 60 rows, 2 stations created; defects 80 rows); detection after
+    the defects file only: 27 stations evaluated (L5/L6 included, no false CAPA), **1 CAPA opened: CAPA-1**
+    "L2_S32 shift B: TORQUE_LOW defect rate 2.46% vs baseline 0.513%" (baseline 2026-10-05.., 15,600 parts,
+    80 defects), **2 WATCH** (L2_S40), reporter = the app.
+  - 15:06 "Run detection" twice: 0 new weeks, nothing created.
+  - 15:09 week 2 imported as a pair: 0 CAPAs opened, **2 signals attached to CAPA-1** with a comment.
+- After the check: a remove (×) button next to each chosen file on the Data tab (the native picker has none).
 
 **Known issues**
 1. A week is evaluated once: if a later import corrects an already evaluated week, it is not re-evaluated.
@@ -296,5 +303,4 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M4 is built, tested offline and deployed (4.0.0). Live check by Sidhartha (fixture import, Run detection again,
-week 2 import), then M5 when Sidhartha says so.
+M4 is done and checked live. M5 when Sidhartha says so.
