@@ -4,7 +4,7 @@
 - Dev site: https://one-atlas-iuuy.atlassian.net (Forge demo site, expires 2027-03-12)
 - Forge app id: `ari:cloud:ecosystem::app/139919b1-6e3d-42b1-b684-43e2f97f02fc`, Developer Space "ClosedLoop"
 - Local: Node 22.24 (Homebrew `node@22`, first on PATH via `~/.zshrc`), Forge CLI 16.1.0, usage analytics off
-- Installed in Jira, development environment, app version 2.x
+- Installed in Jira, development environment, app version 2.x (2.3.0 deployed with M2)
 
 ## M0 — skeleton and database
 **Built**
@@ -51,6 +51,72 @@
 **Checked**
 - `npm test`: 4 files, 42 tests pass, ~0.2 s. Reference values from exact rational arithmetic (Python
   `fractions`) and hand working in the test comments.
+
+## M2 — CSV import through the queue
+**Scope reconciled with Sidhartha (12 Dec, three answers):** one-file line data (station_code, week_start,
+shift, parts, defects) is the main import, with an optional defects-by-code file whose leftover defects count
+as `QC_FAIL`; line data creates the lines and stations it names; training.csv holds SOP training records in a
+new `sop_training` table (the per-CAPA `training` table stays for M6 tasks).
+
+**Built**
+- Migrations v014–v019: `defects_weekly`, `sop_training`, `imports` (status/progress/errors per import),
+  `import_chunks` (staging), `lines.code` + unique index.
+- `src/engine/csv.js`: line-based CSV parser (quotes, doubled quotes, BOM, CRLF), `chunkLines` (the browser
+  and the tests share it). `src/engine/importFormats.js`: the four formats, templates, header matching,
+  per-field checks, whole-file checks (duplicates, unknown station/operator, defect codes vs the line total,
+  line total vs codes already stored) and `planWrite` (new / changed / unchanged, writes only what differs).
+- `src/jobs/importCsv.js` + `src/db/importQueries.js`: `startImport` → `acceptChunk` (resolver, ≤ 90 KB per
+  event) → `importChunkJob` (queue). Chunks are staged; the consumer that stores the last one validates the
+  whole file and writes it only if there is no error at all (batches of 500, progress in `imports`), then
+  deletes the staged chunks. Up to 500 errors are kept (line, column, value, message). After 3 failed
+  retries the import is marked FAILED and stops.
+- All DB jobs (setup and imports) share the queue concurrency key `db` (limit 1).
+- `trigger` on `avi:forge:installed:app` / `avi:forge:upgraded:app` queues setup. Upgrade events come only with
+  a major version, so `startImport` also checks for pending migrations, queues setup and the Data tab waits.
+- Data tab (Custom UI): choose the file type, import with progress (sending → received → checking → writing),
+  result counts, error table with "download the error list", four template downloads, stored counts, recent
+  imports. Setup tab keeps the M0 check and now shows pending migrations.
+- `npm run samples` writes `samples/` (git-ignored): `line_data_5000.csv` (25 stations on lines L5/L6 × 2
+  shifts × 100 weeks, one zero-output week), `defects.csv`, `roster.csv` (IDs only), `training.csv`,
+  `line_data_bad.csv` (one of each row error).
+
+**Checked**
+- `npm test`: 7 files, 80 tests pass (~0.8 s). `tests/importJob.test.js` runs the generated 5,000-row file
+  through the browser chunker (3 chunks), the resolver checks and the consumer against an in-memory database:
+  5,000 new + 25 stations; second import 0 new / 5,000 unchanged / 0 writes; chunks delivered twice or late
+  change nothing; the bad file is rejected with its 8 errors and nothing is written; defects, roster and
+  training import and re-import as unchanged; FAILED after the last retry.
+- `forge lint`: no issues (trigger keys checked with the Forge MCP: key, function, events).
+- `forge deploy -e development`: 2.3.0 deployed (minor version, no reinstall needed).
+- **Not yet checked live** (no browser in this session; Sidhartha chose "not now"): on the dev site, Data tab →
+  import `samples/line_data_5000.csv` twice, then `samples/line_data_bad.csv`. Expected: 5,000 new and
+  25 stations; then 0 new / 5,000 unchanged; then rejected with 8 problems. The first import also applies
+  migrations v014–v019 (watch `forge logs` for `[setup]` and `[import]` lines).
+
+**Facts from the docs that shaped M2**
+- Queue events for a consumer with a timeout over 55 s may be at most **100 KB each** (200 KB per push):
+  the 1 MiB in the guide is not reachable, so the browser aims for 64 KB chunks and the resolver refuses
+  anything over 90 KB ([async events limits](https://developer.atlassian.com/platform/forge/limits-async-events/)).
+- Concurrency counters are per installation and shared across queues
+  ([async events API](https://developer.atlassian.com/platform/forge/runtime-reference/async-events-api/)).
+- Thrown consumer errors are retried with backoff for up to 24 h; `retryContext.retryCount` counts them.
+- `avi:forge:upgraded:app` is sent only for major versions
+  ([life cycle events](https://developer.atlassian.com/platform/forge/events-reference/life-cycle/)).
+- The Custom UI iframe has `allow-downloads`, so template downloads work from a click
+  ([Custom UI iframe](https://developer.atlassian.com/platform/forge/custom-ui/iframe/)).
+- Forge SQL query policy blocks only SET/SHOW/PREPARE/USE/multi-statement patterns; the upserts here use
+  `INSERT … ON DUPLICATE KEY UPDATE col = VALUES(col)`, as M0's settings writes already did live.
+
+**Known issues / decisions for later**
+1. An import whose browser tab closes mid-send stays RECEIVING with its staged chunks; nothing is written.
+   A cleanup of RECEIVING imports older than a day belongs in the daily job (M4).
+2. Re-importing a roster only adds or updates rows; operators missing from the new file are not
+   deactivated. Decide before M6 (new joiners get training tasks on re-import).
+3. Stations are shared by CSV and demo data. "Remove demo data" (demo milestone) must not delete a demo
+   station that CSV rows use. The samples use lines L5/L6 to stay clear of the demo's Line 2.
+4. Detection (M4) must apply the QC_FAIL rule: per station-week-shift, codes from `defects_weekly`, plus
+   `QC_FAIL` = total defects − coded defects when that is above zero.
+5. `training.csv` rejects operators not on the roster, so the roster must be imported first (said in the UI).
 
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
@@ -100,5 +166,5 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M2 when Sidhartha says so: `defects_weekly` migration, two-file CSV import through the queue with the
-defects-vs-parts check, the install/upgrade migration trigger (check `trigger` keys with the Forge MCP first).
+1. Live check of M2 on the dev site (steps under M2 "Not yet checked live"), then record the result here.
+2. M3 (Setup tab: project, issue types, QMS space, SOP template) when Sidhartha says so.
