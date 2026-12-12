@@ -56,15 +56,15 @@ async function bulkUpsert(table, columns, rows, updateColumns) {
 
 const IMPORT_COLUMNS = new Set([
   'status', 'chunks_received', 'rows_total', 'rows_to_write', 'rows_written', 'rows_new', 'rows_changed',
-  'rows_unchanged', 'rows_removed', 'stations_created', 'error_count', 'errors_json', 'message',
+  'rows_unchanged', 'rows_removed', 'stations_created', 'error_count', 'errors_json', 'message', 'check_only', 'found',
 ]);
 
-export async function createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING' }) {
+export async function createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING', checkOnly = false }) {
   const now = nowUtc();
   await run(
-    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, run_detection, batch_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, kind, fileName, header, status, totalChunks, createdBy, runDetection ? 1 : 0, batchId ?? id, now, now],
+    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, run_detection, batch_id, check_only, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, kind, fileName, header, status, totalChunks, createdBy, runDetection ? 1 : 0, batchId ?? id, checkOnly ? 1 : 0, now, now],
   );
 }
 
@@ -86,7 +86,7 @@ export async function listImports(limit = 10) {
   const n = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 10));
   const r = await run(
     `SELECT id, kind, file_name, status, total_chunks, chunks_received, rows_total, rows_written, rows_new,
-            rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, batch_id, created_at, updated_at
+            rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, batch_id, found, created_at, updated_at
      FROM imports ORDER BY created_at DESC LIMIT ${n}`,
   );
   return r.rows;

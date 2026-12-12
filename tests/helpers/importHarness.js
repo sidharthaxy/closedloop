@@ -17,10 +17,10 @@ export function fakeDb() {
   const db = {
     t,
     writes: 0,
-    async createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING' }) {
+    async createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING', checkOnly = false }) {
       t.imports.set(id, {
         id, kind, file_name: fileName, header, status, batch_id: batchId ?? id, total_chunks: totalChunks, chunks_received: 0,
-        rows_total: 0, rows_to_write: 0, rows_written: 0, error_count: 0, errors_json: null, message: null, created_by: createdBy, run_detection: runDetection ? 1 : 0,
+        rows_total: 0, rows_to_write: 0, rows_written: 0, error_count: 0, errors_json: null, message: null, created_by: createdBy, run_detection: runDetection ? 1 : 0, check_only: checkOnly ? 1 : 0, found: null,
       });
     },
     async updateImport(id, fields) { Object.assign(t.imports.get(id), fields); },
@@ -67,11 +67,11 @@ export function fakeDb() {
 }
 
 /** Does what the Data tab and resolver do, then runs the queued events (in a shuffled order). */
-export async function importFile(db, kind, csvText, { order = 'shuffled', runDetection, hooks, batchId } = {}) {
+export async function importFile(db, kind, csvText, { order = 'shuffled', runDetection, hooks, batchId, checkOnly } = {}) {
   const lines = splitLines(stripBom(csvText));
   const [header, ...data] = lines;
   const chunks = chunkLines(data, 2, BROWSER_CHUNK_BYTES);
-  const started = await startImport({ kind, fileName: `${kind}.csv`, header, totalChunks: chunks.length, runDetection, batchId }, 'acc-1', db);
+  const started = await startImport({ kind, fileName: `${kind}.csv`, header, totalChunks: chunks.length, runDetection, batchId, checkOnly }, 'acc-1', db);
   expect(started.error).toBeUndefined();
   const events = [];
   for (const [seq, c] of chunks.entries()) {
@@ -142,6 +142,7 @@ export function withDetection(db) {
     async insertSignal(s) { if (!t.signals.has(s.id)) t.signals.set(s.id, JSON.parse(JSON.stringify(s))); },
     async updateSignal(id, { status, capaKey }) { Object.assign(t.signals.get(id), { status, capaKey }); },
     async deleteSignal(id) { t.signals.delete(id); },
+    async setImportFound(id, found) { t.imports.get(id).found = found; },
     async loadOpeningSignals() { return [...t.signals.values()].filter((s) => s.status === 'OPENING').map((s) => JSON.parse(JSON.stringify(s))); },
   });
   return db;

@@ -9,6 +9,10 @@
 //    Import events share the queue's 'db' concurrency key with setup, so one runs at a time.
 // 4. The Data tab polls the imports row: status, counts, and the error list.
 //
+// "Check files" (checkOnly) stops after step 3's checks: the import is CHECKED, its chunks stay
+// staged, and nothing is written until confirmImport (resolver) queues importFinishJob. A defects
+// file checked together with new line data is checked against that line file's staged rows.
+//
 // A file is imported whole or not at all. Every row is compared with what is stored first, so
 // re-importing the same file writes nothing and reports every row as unchanged.
 
@@ -21,17 +25,20 @@ import {
 export const MAX_EVENT_BYTES = 90_000; // queue limit is 100 KB per event; the browser aims for 64 KB
 export const MAX_CHUNKS = 2_000;
 export const MAX_ERRORS_STORED = 500;
-export const TERMINAL = new Set(['DONE', 'REJECTED', 'FAILED']);
+export const TERMINAL = new Set(['DONE', 'REJECTED', 'FAILED', 'CANCELLED']);
+/** States the Data tab stops polling at. */
+export const SETTLED = new Set([...TERMINAL, 'CHECKED']);
 const MAX_RETRIES = 3;
 const WRITE_SLICE = 500;
 
 const todayUtc = () => new Date().toISOString().slice(0, 10);
+const isTrue = (v) => v === true || Number(v) === 1;
 const fmt = (n) => Number(n).toLocaleString('en-US');
 
 // ---------- resolver side ----------
 
 /** Checks a new import and creates its row. Returns { importId } or { error }. */
-export async function startImport({ kind, fileName, header, totalChunks, runDetection, batchId }, accountId, db = sqlDb) {
+export async function startImport({ kind, fileName, header, totalChunks, runDetection, batchId, checkOnly }, accountId, db = sqlDb) {
   if (!FORMATS[kind]) return { error: `Unknown import type "${kind}".` };
   const chunks = Number(totalChunks);
   if (!Number.isInteger(chunks) || chunks < 1) return { error: 'The file has no data rows.' };
@@ -57,6 +64,7 @@ export async function startImport({ kind, fileName, header, totalChunks, runDete
     // Line data sent together with its defects file sets this to false: detection then runs after
     // the defects file, so the CAPA is keyed by the right defect code, not QC_FAIL.
     runDetection: runDetection !== false,
+    checkOnly: checkOnly === true,
   });
   return { importId, ignoredColumns: h.ignored };
 }
@@ -74,6 +82,29 @@ export async function acceptChunk({ importId, seq, firstLine, text }, db = sqlDb
   return { event: body };
 }
 
+/**
+ * "Import N rows" after "Check files": the checked import is checked again and written by
+ * importFinishJob. Returns { event } to push, or { error }.
+ */
+export async function confirmImport({ importId }, db = sqlDb) {
+  const imp = await db.getImport(String(importId ?? ''));
+  if (!imp) return { error: 'Unknown import.' };
+  if (imp.status !== 'CHECKED') return { error: `This import is ${String(imp.status).toLowerCase()}, not waiting for confirmation.` };
+  await db.updateImport(imp.id, { status: 'QUEUED', check_only: 0, message: null });
+  return { event: { type: 'importFinish', importId: imp.id } };
+}
+
+/** "Fix the file first": drops a checked import and its staged chunks. */
+export async function cancelImport({ importId }, db = sqlDb) {
+  const imp = await db.getImport(String(importId ?? ''));
+  if (!imp) return { error: 'Unknown import.' };
+  if (TERMINAL.has(imp.status)) return { cancelled: false };
+  if (!['CHECKED', 'RECEIVING'].includes(imp.status)) return { error: 'This import is already being written.' };
+  await db.updateImport(imp.id, { status: 'CANCELLED', message: 'Cancelled before anything was written.' });
+  await db.deleteChunks(imp.id);
+  return { cancelled: true };
+}
+
 // ---------- queue consumer ----------
 
 /** Kinds whose data detection reads. */
@@ -89,7 +120,7 @@ export async function importChunkJob({ importId, seq, firstLine, text, retryCoun
     console.warn(`[import] ${importId}: no such import, chunk ${seq} dropped`);
     return;
   }
-  if (TERMINAL.has(imp.status)) return; // a retried or late event after the import finished
+  if (SETTLED.has(imp.status)) return; // a retried or late event after the import finished or was checked
   try {
     if (imp.status === 'RECEIVING') {
       await db.putChunk(importId, seq, firstLine, text);
@@ -121,6 +152,32 @@ export async function importChunkJob({ importId, seq, firstLine, text, retryCoun
   }
 }
 
+/** Queue consumer: writes a confirmed import (checked again first: the data may have changed). */
+export async function importFinishJob({ importId, retryCount = 0 }, db = sqlDb, today = todayUtc(), hooks = {}) {
+  const imp = await db.getImport(importId);
+  if (!imp || imp.status !== 'QUEUED') return;
+  try {
+    const done = await finishImport({ ...imp, check_only: 0 }, db, today);
+    if (done && hooks.onDone) {
+      try {
+        await hooks.onDone(imp);
+      } catch (e) {
+        console.error(`[import] ${importId}: follow-up after the import failed: ${e?.message ?? e}`);
+      }
+    }
+  } catch (e) {
+    const message = `Import stopped by an error: ${e?.message ?? e}`;
+    console.error(`[import] ${importId}: ${message} (attempt ${retryCount + 1})`);
+    if (retryCount >= MAX_RETRIES) {
+      await db.updateImport(importId, { status: 'FAILED', message: `${message}. Nothing more will be written; import the file again.` });
+      await db.deleteChunks(importId);
+      return;
+    }
+    await db.updateImport(importId, { status: 'QUEUED', message: `${message}. Retrying…` });
+    throw e;
+  }
+}
+
 /** Validates the whole staged file, then writes it if there is no error. Returns true if written. */
 export async function finishImport(imp, db, today) {
   const { id, kind } = imp;
@@ -147,7 +204,7 @@ export async function finishImport(imp, db, today) {
   }
 
   // Cross-row and stored-data checks run on the rows that parsed, so one pass reports every problem.
-  const state = await loadState(kind, rows, db);
+  const state = await loadState(kind, rows, db, await pairedLineRows(imp, db, today));
   if (total <= MAX_ROWS) errors.push(...checkRows(kind, rows, state.ctx));
 
   if (errors.length) {
@@ -169,6 +226,24 @@ export async function finishImport(imp, db, today) {
 
   const plan = planWrite(kind, rows, state.existing, state.unbatched);
   const batchId = imp.batch_id ?? id;
+  if (isTrue(imp.check_only)) {
+    // "Check files": report what the import would do and keep the chunks for confirmImport.
+    const codes = new Set(rows.map((r) => r.station).filter(Boolean));
+    const newStations = [...codes].filter((c) => !state.byCode.has(c)).length;
+    const c = plan.counts;
+    await db.updateImport(id, {
+      status: 'CHECKED',
+      rows_to_write: plan.write.length,
+      rows_new: c.new,
+      rows_changed: c.changed,
+      rows_unchanged: c.unchanged,
+      rows_removed: c.removed,
+      stations_created: newStations,
+      message: JSON.stringify({ rows: total, stations: codes.size, newStations }),
+    });
+    console.log(`[import] ${id} ${kind}: checked, ${total} rows, nothing written`);
+    return false;
+  }
   await db.updateImport(id, { status: 'WRITING', rows_to_write: plan.write.length });
   const stationsCreated = await writePlan(kind, plan, state, db, batchId, async (written) => {
     await db.updateImport(id, { rows_written: written });
@@ -196,7 +271,22 @@ export async function finishImport(imp, db, today) {
 }
 
 /** Loads what the checks and the write plan need: { ctx, existing, byCode }. */
-async function loadState(kind, rows, db) {
+/**
+ * A defects file checked with line data that is not written yet (the line import is CHECKED):
+ * the line file's staged rows, so the defects are checked against the parts it will add.
+ */
+async function pairedLineRows(imp, db, today) {
+  if (imp.kind !== 'defects' || !imp.batch_id || imp.batch_id === imp.id) return [];
+  const line = await db.getImport(imp.batch_id);
+  if (!line || line.status !== 'CHECKED') return [];
+  const header = readHeaderLine('line', line.header);
+  if (header.errors.length) return [];
+  const out = [];
+  for (const chunk of await db.loadChunks(line.id)) out.push(...parseChunk('line', header.index, chunk.firstLine, chunk.body, today).rows);
+  return out;
+}
+
+async function loadState(kind, rows, db, pendingLine = []) {
   const stations = await db.loadStations();
   const byCode = new Map(stations.map((s) => [s.code, s]));
   const codeOf = new Map(stations.map((s) => [s.id, s.code]));
@@ -232,6 +322,11 @@ async function loadState(kind, rows, db) {
       existing.get(key(d)).set(d.defectCode, d.defects);
     }
     const unbatched = new Set(defects.filter((d) => !d.batchId).map(key));
+    // Line data checked in the same "Check files" but not written yet counts as stored here.
+    for (const r of pendingLine) {
+      stationSet.add(r.station);
+      prodMap.set(shiftKey(r.station, r.week, r.shift), { parts: r.parts, defects: r.defects });
+    }
     return { ctx: { stations: stationSet, production: prodMap }, existing, byCode, unbatched };
   }
   if (kind === 'roster') {

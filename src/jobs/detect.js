@@ -250,6 +250,19 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
   return new Set(rows.filter((r) => r.week >= from && r.week <= result.latestWeek && r.parts > 0).map((r) => r.week)).size;
 }
 
+/** One phrase for Past imports: what the import's detection run found. */
+export function foundText(summary) {
+  const n = summary.created.length;
+  const attached = summary.attached.length;
+  const watch = summary.watch.length;
+  const out = [];
+  if (n) out.push(`${n} new problem${n === 1 ? '' : 's'}`);
+  if (attached) out.push(`${attached === 1 ? 'a known problem' : `${attached} known problems`} again`);
+  if (watch) out.push(`${watch} to watch`);
+  if (summary.errors.length) out.push('some stations not checked yet');
+  return out.length ? out.join(', ') : 'Nothing unusual';
+}
+
 /** Queue job. reason: 'import' | 'button'. */
 export async function detectJob({ reason = 'button', importId = null, retryCount = 0 } = {}, deps = defaultDeps()) {
   const { db } = deps;
@@ -324,6 +337,13 @@ export async function detectJob({ reason = 'button', importId = null, retryCount
     summary.message += ` ${summary.errors.length} station(s) failed and ${summary.status === 'RETRYING' ? 'will be retried' : 'will be evaluated again on the next run'}.`;
   }
   await deps.saveRun(summary);
+  if (importId && summary.status !== 'RETRYING' && db.setImportFound) {
+    try {
+      await db.setImportFound(importId, foundText(summary));
+    } catch (e) {
+      console.error(`[detect] could not record what import ${importId} found: ${e.message}`);
+    }
+  }
   console.log(`[detect] ${reason}${importId ? ` after import ${importId}` : ''}: ${summary.message}`
     + (summary.created.length ? ` Opened ${summary.created.map((c) => c.key).join(', ')}.` : ''));
   if (summary.status === 'RETRYING') throw new Error(`detection: ${summary.errors.join('; ')}`);

@@ -106,11 +106,12 @@ const capaRow = (x) => ({
   sopVersionAtE: num(x.sop_version_at_e),
   rootCauseCategory: x.root_cause_category ?? null,
   escalated: x.escalated === true || Number(x.escalated) === 1,
+  systemicCause: x.systemic_cause ?? null,
 });
 
 const CAPA_COLUMNS = `issue_key, station_id, station_code, defect_code, shift, stage, baseline_start, baseline_end, n0, x0,
   spike_start, spike_end, spike_n, spike_x, ps, effective_date, reopen_count, last_reopen_on, e_reason, outcome,
-  closed_on, batch_id, sop_version_at_e, root_cause_category, escalated`;
+  closed_on, batch_id, sop_version_at_e, root_cause_category, escalated, systemic_cause`;
 
 /** Every CAPA (open and closed: closed ones still keep their windows out of baselines). */
 export async function loadCapas() {
@@ -236,4 +237,9 @@ export async function recentSignals(limit = 30) {
      ORDER BY s.week_start DESC, s.created_at DESC LIMIT ${n}`,
   );
   return r.rows.map(signalRow).map((x) => ({ ...x, stationCode: x.stationCode ?? x.details?.stationCode ?? null }));
+}
+
+/** What detection found after an import, shown in Past imports ("1 new problem"). */
+export async function setImportFound(importId, found) {
+  await run('UPDATE imports SET found = ? WHERE id = ?', [String(found).slice(0, 255), importId]);
 }

@@ -342,6 +342,10 @@ export const MIGRATIONS = [
   ['v048_verdicts_add_details', 'ALTER TABLE verdicts ADD COLUMN details_json TEXT NULL'],
   ['v049_verdicts_add_simulated', 'ALTER TABLE verdicts ADD COLUMN simulated BOOLEAN NOT NULL DEFAULT FALSE'],
   ['v050_verdicts_add_effective_date', 'ALTER TABLE verdicts ADD COLUMN effective_date DATE NULL'],
+  // UI redesign: "Check files" validates without writing; "Import N rows" confirms. And what
+  // detection found after each import ("1 new problem", "Nothing unusual"), for Past imports.
+  ['v051_imports_add_check_only', 'ALTER TABLE imports ADD COLUMN check_only BOOLEAN NOT NULL DEFAULT FALSE'],
+  ['v052_imports_add_found', 'ALTER TABLE imports ADD COLUMN found VARCHAR(255) NULL'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */

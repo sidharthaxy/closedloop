@@ -3,7 +3,7 @@
 
 import { Queue } from '@forge/events';
 import { runSetupJob } from './runSetup.js';
-import { DETECTION_KINDS, importChunkJob } from './importCsv.js';
+import { DETECTION_KINDS, importChunkJob, importFinishJob } from './importCsv.js';
 import { detectJob } from './detect.js';
 import { verifyBatchJob } from './verify.js';
 import { undoImportJob } from './undoImport.js';
@@ -23,6 +23,7 @@ const importHooks = {
 const JOBS = {
   setup: runSetupJob,
   importChunk: (body) => importChunkJob(body, undefined, undefined, importHooks),
+  importFinish: (body) => importFinishJob(body, undefined, undefined, importHooks),
   detect: (body) => detectJob(body),
   verifyBatch: (body) => verifyBatchJob(body),
   undoImport: (body) => undoImportJob(body),
