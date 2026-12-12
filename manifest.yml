@@ -30,7 +30,23 @@ modules:
 resources:
   - key: dashboard
     path: static/dashboard/build
+permissions:
+  scopes:
+    # Jira setup (M3): read projects, issue types, permissions; create project, issue types, scheme.
+    - read:jira-work
+    - manage:jira-configuration
+    # Confluence setup (M3): find and create the QMS space and its pages.
+    - write:confluence-space
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
 app:
+  # A Jira app that also calls Confluence: Confluence is an optional second Atlassian app.
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   runtime:
     name: nodejs22.x
     architecture: arm64

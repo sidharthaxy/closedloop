@@ -4,9 +4,13 @@ import Resolver from '@forge/resolver';
 import { enqueueJob } from '../jobs/jobRunner.js';
 import { acceptChunk, startImport } from '../jobs/importCsv.js';
 import { listMigrations, pendingMigrations, EXPECTED_TABLES } from '../db/migrations.js';
-import { getSetting, listTables } from '../db/queries.js';
+import { getSetting, listTables, setSetting } from '../db/queries.js';
 import { dataSummary, getImport, listImports } from '../db/importQueries.js';
 import { FORMATS, KINDS, templateCsv } from '../engine/importFormats.js';
+import { runStep } from '../setup/steps.js';
+import { STEPS, STEP_IDS } from '../setup/content.js';
+import { jiraSetupClient } from '../jira/setup.js';
+import { confluenceSetupClient } from '../confluence/setup.js';
 
 const resolver = new Resolver();
 
@@ -91,6 +95,52 @@ resolver.define('getImport', async ({ payload }) => {
   if (!row) return { error: 'Unknown import.' };
   const { header, errors_json: errorsJson, ...rest } = row;
   return { ...rest, errors: errorsJson ? JSON.parse(errorsJson) : [] };
+});
+
+// ---------- Setup tab: Jira project, issue types, Confluence space and pages ----------
+
+/**
+ * What Setup created lives in settings: 'setup.state' (ids and keys of everything ClosedLoop made or
+ * adopted), plus 'capaProjectKey' and 'qmsSpaceKey' for the rest of the app. Written only on change.
+ */
+const setupStore = {
+  async load() {
+    const raw = await getSetting('setup.state');
+    return raw ? JSON.parse(raw) : null;
+  },
+  async save(state) {
+    await setSetting('setup.state', JSON.stringify(state));
+    const keys = { capaProjectKey: state.project?.key, qmsSpaceKey: state.space?.key };
+    for (const [k, v] of Object.entries(keys)) {
+      if (v && (await getSetting(k)) !== v) await setSetting(k, v);
+    }
+  },
+};
+
+const setupDeps = (context) => ({
+  jira: jiraSetupClient,
+  confluence: confluenceSetupClient,
+  store: setupStore,
+  // The project lead is the person who clicked, taken from the invocation context.
+  accountId: context?.accountId ?? null,
+});
+
+/** The checklist and the step ids, without checking anything (fast first paint). */
+resolver.define('getSetupSteps', async () => ({ steps: STEPS }));
+
+/**
+ * Checks (apply: false) or runs (apply: true) one checklist step as the user. One step per call keeps
+ * each call short; the Setup tab runs them in order.
+ */
+resolver.define('runSetupStep', async ({ payload, context }) => {
+  const step = String(payload?.step ?? '');
+  if (!STEP_IDS.includes(step)) return { id: step, status: 'error', detail: 'Unknown setup step.' };
+  const pending = pendingMigrations(await appliedMigrationNames());
+  if (pending.length) {
+    await enqueueJob('setup', { reason: 'product-setup' });
+    return { id: step, status: 'waiting', needsSetup: true, detail: 'The database is being set up first.' };
+  }
+  return runStep(step, { apply: Boolean(payload?.apply) }, setupDeps(context));
 });
 
 export const uiResolver = resolver.getDefinitions();
