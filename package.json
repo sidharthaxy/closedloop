@@ -17,6 +17,7 @@
   "scripts": {
     "test": "vitest run",
     "build:ui": "npm --prefix static/dashboard run build",
-    "lint": "forge lint"
+    "lint": "forge lint",
+    "samples": "node scripts/make-sample-csv.mjs"
   }
 }

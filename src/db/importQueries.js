@@ -1,0 +1,232 @@
+// Forge SQL access for CSV imports. Every value is bound with sql.prepare + bindParams.
+// The import job (src/jobs/importCsv.js) takes this module as its `db`, so tests can pass an
+// in-memory stand-in with the same functions (tests/importJob.test.js).
+//
+// Limits respected here (Forge SQL docs): one statement per call; request 1 MiB; response 4 MiB;
+// SELECT 5 s; INSERT/UPDATE/DELETE 10 s. Writes go in batches of BATCH rows; reads that could grow
+// are split by station and paged.
+
+import { sql } from '@forge/sql';
+
+export const BATCH = 500;
+const STATION_BATCH = 50;
+const CHUNK_PAGE = 12; // 12 chunks of at most ~64 KB per read, well under the 4 MiB response limit
+
+/** Forge SQL returns DATE as a string (sometimes with a time part); keep YYYY-MM-DD. */
+export function isoDate(v) {
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  return String(v).slice(0, 10);
+}
+
+/** MySQL DATETIME text for now, in UTC. */
+export function nowUtc() {
+  return new Date().toISOString().slice(0, 19).replace('T', ' ');
+}
+
+const asBool = (v) => v === true || Number(v) === 1;
+
+function chunked(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+async function run(query, params = []) {
+  return sql.prepare(query).bindParams(...params).execute();
+}
+
+/** INSERT … VALUES (…),(…) ON DUPLICATE KEY UPDATE …, in batches. */
+async function bulkUpsert(table, columns, rows, updateColumns) {
+  const tuple = `(${columns.map(() => '?').join(', ')})`;
+  // No update columns: keep the stored row as it is (never rewrite an id on a duplicate code).
+  const update = updateColumns.length
+    ? updateColumns.map((c) => `${c} = VALUES(${c})`).join(', ')
+    : `${columns[0]} = ${columns[0]}`;
+  for (const batch of chunked(rows, BATCH)) {
+    const query = `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${batch.map(() => tuple).join(', ')}`
+      + ` ON DUPLICATE KEY UPDATE ${update}`;
+    await run(query, batch.flat());
+  }
+}
+
+// ---------- imports (status row) ----------
+
+const IMPORT_COLUMNS = new Set([
+  'status', 'chunks_received', 'rows_total', 'rows_to_write', 'rows_written', 'rows_new', 'rows_changed',
+  'rows_unchanged', 'rows_removed', 'stations_created', 'error_count', 'errors_json', 'message',
+]);
+
+export async function createImport({ id, kind, fileName, header, totalChunks, createdBy }) {
+  const now = nowUtc();
+  await run(
+    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'RECEIVING', ?, ?, ?, ?)`,
+    [id, kind, fileName, header, totalChunks, createdBy, now, now],
+  );
+}
+
+export async function updateImport(id, fields) {
+  const cols = Object.keys(fields).filter((c) => IMPORT_COLUMNS.has(c));
+  if (!cols.length) return;
+  await run(
+    `UPDATE imports SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
+    [...cols.map((c) => fields[c]), nowUtc(), id],
+  );
+}
+
+export async function getImport(id) {
+  const r = await run('SELECT * FROM imports WHERE id = ?', [id]);
+  return r.rows[0] ?? null;
+}
+
+export async function listImports(limit = 10) {
+  const r = await run(
+    `SELECT id, kind, file_name, status, total_chunks, chunks_received, rows_total, rows_written, rows_new,
+            rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, created_at, updated_at
+     FROM imports ORDER BY created_at DESC LIMIT ?`,
+    [limit],
+  );
+  return r.rows;
+}
+
+// ---------- staged chunks ----------
+
+export async function putChunk(importId, seq, firstLine, body) {
+  await run(
+    `INSERT INTO import_chunks (import_id, seq, first_line, body) VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE first_line = VALUES(first_line), body = VALUES(body)`,
+    [importId, seq, firstLine, body],
+  );
+}
+
+export async function countChunks(importId) {
+  const r = await run('SELECT COUNT(*) AS n FROM import_chunks WHERE import_id = ?', [importId]);
+  return Number(r.rows[0].n);
+}
+
+/** All chunks of an import in order: [{ seq, firstLine, body }]. */
+export async function loadChunks(importId) {
+  const out = [];
+  for (let offset = 0; ; offset += CHUNK_PAGE) {
+    const r = await run(
+      'SELECT seq, first_line, body FROM import_chunks WHERE import_id = ? ORDER BY seq LIMIT ? OFFSET ?',
+      [importId, CHUNK_PAGE, offset],
+    );
+    out.push(...r.rows.map((x) => ({ seq: Number(x.seq), firstLine: Number(x.first_line), body: x.body })));
+    if (r.rows.length < CHUNK_PAGE) return out;
+  }
+}
+
+export async function deleteChunks(importId) {
+  await run('DELETE FROM import_chunks WHERE import_id = ?', [importId]);
+}
+
+// ---------- lines and stations ----------
+
+export async function loadLines() {
+  const r = await run('SELECT id, code FROM `lines`');
+  return r.rows.map((x) => ({ id: x.id, code: x.code }));
+}
+
+export async function loadStations() {
+  const r = await run('SELECT id, code, line_id FROM stations');
+  return r.rows.map((x) => ({ id: x.id, code: x.code, lineId: x.line_id }));
+}
+
+export async function insertLines(rows) {
+  await bulkUpsert('`lines`', ['id', 'code', 'name', 'demo'], rows.map((l) => [l.id, l.code, l.name, 0]), []);
+}
+
+export async function insertStations(rows) {
+  await bulkUpsert('stations', ['id', 'line_id', 'code', 'name', 'demo'],
+    rows.map((s) => [s.id, s.lineId, s.code, null, 0]), []);
+}
+
+// ---------- weekly data ----------
+
+/** Line data from CSV for the given stations and week range: [{ stationId, week, shift, parts, defects }]. */
+export async function loadProduction(stationIds, from, to) {
+  const out = [];
+  for (const ids of chunked(stationIds, STATION_BATCH)) {
+    const r = await run(
+      `SELECT station_id, week_start, shift, parts, defects FROM production_weekly
+       WHERE source = 'csv' AND station_id IN (${ids.map(() => '?').join(', ')}) AND week_start BETWEEN ? AND ?`,
+      [...ids, from, to],
+    );
+    out.push(...r.rows.map((x) => ({
+      stationId: x.station_id, week: isoDate(x.week_start), shift: x.shift, parts: Number(x.parts), defects: Number(x.defects),
+    })));
+  }
+  return out;
+}
+
+/** Defect codes from CSV for the given stations and week range. */
+export async function loadDefects(stationIds, from, to) {
+  const out = [];
+  for (const ids of chunked(stationIds, STATION_BATCH)) {
+    const r = await run(
+      `SELECT station_id, week_start, shift, defect_code, defects FROM defects_weekly
+       WHERE source = 'csv' AND station_id IN (${ids.map(() => '?').join(', ')}) AND week_start BETWEEN ? AND ?`,
+      [...ids, from, to],
+    );
+    out.push(...r.rows.map((x) => ({
+      stationId: x.station_id, week: isoDate(x.week_start), shift: x.shift, defectCode: x.defect_code, defects: Number(x.defects),
+    })));
+  }
+  return out;
+}
+
+export async function upsertProduction(rows) {
+  await bulkUpsert('production_weekly', ['station_id', 'week_start', 'shift', 'parts', 'defects', 'source', 'demo'],
+    rows.map((r) => [r.stationId, r.week, r.shift, r.parts, r.defects, 'csv', 0]), ['parts', 'defects']);
+}
+
+/** Deletes the CSV breakdown of each station-week-shift in keys, then inserts rows. */
+export async function replaceDefects(keys, rows) {
+  for (const batch of chunked(keys, 200)) {
+    const where = batch.map(() => '(station_id = ? AND week_start = ? AND shift = ?)').join(' OR ');
+    await run(`DELETE FROM defects_weekly WHERE source = 'csv' AND (${where})`,
+      batch.flatMap((k) => [k.stationId, k.week, k.shift]));
+  }
+  await bulkUpsert('defects_weekly', ['station_id', 'week_start', 'shift', 'defect_code', 'defects', 'source', 'demo'],
+    rows.map((r) => [r.stationId, r.week, r.shift, r.defectCode, r.defects, 'csv', 0]), ['defects']);
+}
+
+// ---------- roster and training ----------
+
+export async function loadRoster() {
+  const r = await run('SELECT operator_id, station_id, shift, active FROM roster');
+  return r.rows.map((x) => ({ operator: x.operator_id, stationId: x.station_id, shift: x.shift, active: asBool(x.active) }));
+}
+
+export async function upsertRoster(rows) {
+  await bulkUpsert('roster', ['operator_id', 'station_id', 'shift', 'active', 'demo'],
+    rows.map((r) => [r.operator, r.stationId, r.shift, r.active ? 1 : 0, 0]), ['active']);
+}
+
+export async function loadTraining() {
+  const r = await run('SELECT operator_id, sop_code, sop_version, completed_on FROM sop_training');
+  return r.rows.map((x) => ({
+    operator: x.operator_id, sop: x.sop_code, version: Number(x.sop_version), completedOn: isoDate(x.completed_on),
+  }));
+}
+
+export async function upsertTraining(rows) {
+  await bulkUpsert('sop_training', ['operator_id', 'sop_code', 'sop_version', 'completed_on', 'demo'],
+    rows.map((r) => [r.operator, r.sop, r.version, r.completedOn, 0]), ['completed_on']);
+}
+
+// ---------- summary for the Data tab ----------
+
+export async function dataSummary() {
+  const one = async (query) => Number((await run(query)).rows[0].n);
+  return {
+    lines: await one('SELECT COUNT(*) AS n FROM `lines`'),
+    stations: await one('SELECT COUNT(*) AS n FROM stations'),
+    productionCsv: await one("SELECT COUNT(*) AS n FROM production_weekly WHERE source = 'csv'"),
+    productionAll: await one('SELECT COUNT(*) AS n FROM production_weekly'),
+    defectsCsv: await one("SELECT COUNT(*) AS n FROM defects_weekly WHERE source = 'csv'"),
+    roster: await one('SELECT COUNT(*) AS n FROM roster'),
+    sopTraining: await one('SELECT COUNT(*) AS n FROM sop_training'),
+  };
+}

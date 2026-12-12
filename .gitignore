@@ -56,3 +56,6 @@ static/*/build/
 
 # Forge developer skills (reinstall with: forge skills install --agent claude --scope project)
 .claude/skills/
+
+# Generated sample CSVs (node scripts/make-sample-csv.mjs)
+samples/

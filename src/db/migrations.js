@@ -215,12 +215,97 @@ export const MIGRATIONS = [
       PRIMARY KEY (k)
     )`,
   ],
+  // ---- M2: CSV import (Sidhartha's decisions of 12 Dec 2026, see PROGRESS.md) ----
+  [
+    // Defects per station, week, shift and defect code. Breaks down production_weekly.defects;
+    // defects not broken down count as QC_FAIL (src/engine/importFormats.js).
+    'v014_create_defects_weekly',
+    `CREATE TABLE IF NOT EXISTS defects_weekly (
+      station_id VARCHAR(64) NOT NULL,
+      week_start DATE NOT NULL,
+      shift VARCHAR(16) NOT NULL,
+      defect_code VARCHAR(64) NOT NULL,
+      defects INT NOT NULL,
+      source VARCHAR(32) NOT NULL,
+      demo BOOLEAN NOT NULL DEFAULT FALSE,
+      PRIMARY KEY (station_id, week_start, shift, defect_code, source),
+      KEY idx_defects_weekly_code (station_id, defect_code, week_start)
+    )`,
+  ],
+  [
+    // Who is trained on which SOP version (training.csv). The per-CAPA training table (v008) holds
+    // the training tasks ClosedLoop creates in M6.
+    'v015_create_sop_training',
+    `CREATE TABLE IF NOT EXISTS sop_training (
+      operator_id VARCHAR(64) NOT NULL,
+      sop_code VARCHAR(64) NOT NULL,
+      sop_version INT NOT NULL,
+      completed_on DATE NOT NULL,
+      demo BOOLEAN NOT NULL DEFAULT FALSE,
+      PRIMARY KEY (operator_id, sop_code, sop_version),
+      KEY idx_sop_training_sop (sop_code, sop_version)
+    )`,
+  ],
+  [
+    // One row per CSV import: status and progress for the Data tab, and the error list.
+    'v016_create_imports',
+    `CREATE TABLE IF NOT EXISTS imports (
+      id VARCHAR(64) NOT NULL,
+      kind VARCHAR(16) NOT NULL,
+      file_name VARCHAR(255) NULL,
+      header TEXT NULL,
+      status VARCHAR(16) NOT NULL,
+      total_chunks INT NOT NULL,
+      chunks_received INT NOT NULL DEFAULT 0,
+      rows_total INT NOT NULL DEFAULT 0,
+      rows_to_write INT NOT NULL DEFAULT 0,
+      rows_written INT NOT NULL DEFAULT 0,
+      rows_new INT NOT NULL DEFAULT 0,
+      rows_changed INT NOT NULL DEFAULT 0,
+      rows_unchanged INT NOT NULL DEFAULT 0,
+      rows_removed INT NOT NULL DEFAULT 0,
+      stations_created INT NOT NULL DEFAULT 0,
+      error_count INT NOT NULL DEFAULT 0,
+      errors_json MEDIUMTEXT NULL,
+      message TEXT NULL,
+      created_by VARCHAR(128) NULL,
+      demo BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at DATETIME NOT NULL,
+      updated_at DATETIME NOT NULL,
+      PRIMARY KEY (id),
+      KEY idx_imports_created (created_at)
+    )`,
+  ],
+  [
+    // Raw CSV chunks staged by the queue consumer until the whole file has arrived; deleted after.
+    'v017_create_import_chunks',
+    `CREATE TABLE IF NOT EXISTS import_chunks (
+      import_id VARCHAR(64) NOT NULL,
+      seq INT NOT NULL,
+      first_line INT NOT NULL,
+      body MEDIUMTEXT NOT NULL,
+      PRIMARY KEY (import_id, seq)
+    )`,
+  ],
+  [
+    // Line code (L2) so line data can find or create the line a station belongs to.
+    'v018_lines_add_code',
+    'ALTER TABLE `lines` ADD COLUMN code VARCHAR(64) NULL',
+  ],
+  ['v019_lines_code_unique', 'CREATE UNIQUE INDEX uq_lines_code ON `lines` (code)'],
 ];
+
+/** Names of migrations not yet applied, given the names already applied. */
+export function pendingMigrations(appliedNames) {
+  const done = new Set(appliedNames);
+  return MIGRATIONS.map(([name]) => name).filter((n) => !done.has(n));
+}
 
 // Every table the app expects, used by the setup status check.
 export const EXPECTED_TABLES = [
   'lines', 'stations', 'production_weekly', 'signals', 'capas', 'sop_changes', 'roster',
   'training', 'verdicts', 'field_complaints', 'ml_station_scores', 'ml_part_scores', 'settings',
+  'defects_weekly', 'sop_training', 'imports', 'import_chunks',
 ];
 
 // Default settings from guide part 4 / 6.4. Inserted only if missing, so a user's change survives
