@@ -18,6 +18,7 @@
     "test": "vitest run",
     "build:ui": "npm --prefix static/dashboard run build",
     "lint": "forge lint",
-    "samples": "node scripts/make-sample-csv.mjs"
+    "samples": "node scripts/make-sample-csv.mjs",
+    "fixture:m4": "node scripts/make-m4-fixture.mjs"
   }
 }
