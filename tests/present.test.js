@@ -152,6 +152,11 @@ describe('capaPanel', () => {
     expect(view.proof.days[1].text).toBe('On 2027-03-05');
     expect(view.cause.ownShift).toMatchObject({ shift: 'B', pct: 57 });
     expect(view.change.pageId).toBeNull();
+    expect(capaPanel({ capa: capa({ rootCauseCategory: 'TRAINING_GAP' }), cfg: CFG, verdicts: [], sopChanges: [], coverage: [] }).cause.proposedBy)
+      .toBe('Cause recorded as “training gap”');
+    const reopened = capaPanel({ capa: capa({ reopenCount: 1, lastReopenOn: '2027-03-05' }), cfg: CFG, verdicts: [], coverage: [],
+      sopChanges: [{ status: 'APPROVED', stepNo: 2, publishedOn: '2026-12-12', afterText: 'x' }] });
+    expect(reopened.change.failed).toBe(true);
     expect(view.stats[0]).toBe('Normal: 280 bad of 10,000 parts (weeks 41 to 48, zero-output weeks skipped)');
     expect(view.stats.some((s) => s.startsWith('Day 30 (simulated): 120 bad of 5,000 parts = 2.4 per 100'))).toBe(true);
   });

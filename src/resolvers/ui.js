@@ -20,6 +20,7 @@ import { recentVerdicts } from '../db/verificationQueries.js';
 import { importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
 import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js';
 import { definePageResolvers } from './pages.js';
+import { sliderOrigin } from '../lib/present.js';
 
 const resolver = new Resolver();
 
@@ -166,7 +167,19 @@ resolver.define('getAppState', async () => {
     simDate = null;
   }
   const today = todayUtc();
-  return { simDate, today, asOf: simDate ?? today, isDev: isDev() };
+  // "Day N after the fix" counts from the latest effective date on the board (the slider's origin).
+  let origin = today;
+  let hasFix = false;
+  if (simDate) {
+    try {
+      const [capas, verdicts] = await Promise.all([loadCapas(), recentVerdicts(200)]);
+      origin = sliderOrigin(capas, verdicts, today);
+      hasFix = capas.some((c) => c.effectiveDate) || verdicts.some((v) => v.effectiveDate);
+    } catch (e) {
+      origin = today;
+    }
+  }
+  return { simDate, today, asOf: simDate ?? today, origin, hasFix, isDev: isDev() };
 });
 
 /** Time slider: sets settings.simDate and runs verification as of that date. */
@@ -237,7 +250,7 @@ resolver.define('undoImport', async ({ payload }) => {
   if (!imports.length) return { error: 'Unknown import.' };
   // Imported before batch ids existed (M7): its rows carry no batch, so there is nothing to remove by batch.
   if (imports.every((i) => !i.batchId)) return { error: BEFORE_BATCHES };
-  if (imports.some((i) => !['DONE', 'REJECTED', 'FAILED', 'UNDONE'].includes(i.status))) {
+  if (imports.some((i) => !['DONE', 'REJECTED', 'FAILED', 'UNDONE', 'CANCELLED'].includes(i.status))) {
     return { error: 'An import of this batch is still running: wait for it to finish.' };
   }
   if (imports.every((i) => i.status === 'UNDONE')) return { error: 'This import was already undone.' };

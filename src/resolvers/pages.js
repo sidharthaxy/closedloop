@@ -7,13 +7,22 @@ import * as vdb from '../db/verificationQueries.js';
 import { recentSignals } from '../db/detectionQueries.js';
 import { RULE_TEXT } from '../jira/capaText.js';
 import { getSimDate, todayUtc } from '../lib/asOf.js';
-import { loadVerdictCfg } from '../jobs/verify.js';
+import { loadVerdictCfg, RUN_KEY } from '../jobs/verify.js';
+import { getSetting } from '../db/queries.js';
 import {
   addDays, blameNote, capaPanel, daysBetween, demoCards, demoSteps, headline, overview, problemStage, rateChart,
   sliderOrigin, verdictBadge, verdictSentence,
 } from '../lib/present.js';
 
 const asOfNow = async () => (await getSimDate()) ?? todayUtc();
+const readJson = async (key) => {
+  try {
+    const raw = await getSetting(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+};
 
 /** Latest verdict of each CAPA's current clock (or its latest at all when the clock stopped). */
 export function lastVerdicts(capas, verdicts) {
@@ -44,12 +53,12 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
     const pending = await pendingMigrations();
     if (pending.length) return { pending };
     const asOf = await asOfNow();
-    const [capas, verdicts, sopChanges, stations] = await Promise.all([
-      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), vdb.loadStations(),
+    const [capas, verdicts, sopChanges, stations, demo] = await Promise.all([
+      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), vdb.loadStations(), vdb.demoLoaded(),
     ]);
     const view = overview({ capas, verdicts, sopChanges, asOf });
     const chart = await chartFor(capas.find((c) => c.issueKey === view.chartKey), asOf);
-    return { pending: [], ...view, chart, stationCount: stations.length };
+    return { pending: [], ...view, chart, stationCount: stations.length, demo };
   });
 
   /** Problems tab: every CAPA with its stage, the latest check, and the stations being watched. */
@@ -93,6 +102,8 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
       steps: demoSteps({ demoLoaded: loaded, capas, verdicts, sopChanges }),
       cards: demoCards(capas, lastVerdicts(capas, verdicts)),
       verdicts: verdicts.slice(0, 20),
+      run: await readJson(RUN_KEY),
+      fixture: await readJson('fixture.lastRun'),
     };
   });
 

@@ -86,8 +86,9 @@ export async function listImports(limit = 10) {
   const n = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 10));
   const r = await run(
     `SELECT id, kind, file_name, status, total_chunks, chunks_received, rows_total, rows_written, rows_new,
-            rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, batch_id, found, created_at, updated_at
-     FROM imports ORDER BY created_at DESC LIMIT ${n}`,
+            rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, batch_id, found, run_detection,
+            check_only, created_at, updated_at
+     FROM imports WHERE check_only = FALSE AND status <> 'CANCELLED' ORDER BY created_at DESC LIMIT ${n}`,
   );
   return r.rows;
 }

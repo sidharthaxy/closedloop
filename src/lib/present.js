@@ -341,7 +341,11 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
     },
     cause: {
       text: capa.systemicCause ?? null,
-      proposedBy: capa.rootCauseCategory ? (ROOT_CAUSE[capa.rootCauseCategory] ? `Closed by hand as “${ROOT_CAUSE[capa.rootCauseCategory]}”` : 'Proposed by the ClosedLoop agent') : null,
+      proposedBy: capa.rootCauseCategory
+        ? (ROOT_CAUSE[capa.rootCauseCategory]
+          ? `Closed by hand as “${ROOT_CAUSE[capa.rootCauseCategory]}”`
+          : `Cause recorded as “${capa.rootCauseCategory.toLowerCase().replace(/_/g, ' ')}”`)
+        : null,
       coverage: coverageRows,
       coverageNote: change ? `Trained on ${change.sopCode} v${change.newVersion}, from the training records.` : null,
       ownShift: own ?? null,
@@ -350,6 +354,8 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
       stepNo: change.stepNo, before: change.beforeText ?? null, after: change.afterText, reason: change.reason,
       status: change.status, sopCode: change.sopCode, version: change.newVersion, publishedOn: change.publishedOn,
       pageId: change.pageId && change.pageId !== 'fixture' ? change.pageId : null,
+      // A change published before the last reopen is the fix that did not hold.
+      failed: Boolean(capa.lastReopenOn && change.publishedOn && change.publishedOn <= capa.lastReopenOn),
     } : null,
     proof: {
       days,
