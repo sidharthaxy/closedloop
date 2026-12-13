@@ -69,6 +69,11 @@ permissions:
     - read:space:confluence
     - read:page:confluence
     - write:page:confluence
+  # Atlassian Design System components inject their CSS at runtime; Custom UI's content security policy
+  # blocks that unless inline styles are allowed. Not an OAuth scope.
+  content:
+    styles:
+      - unsafe-inline
 app:
   # A Jira app that also calls Confluence: Confluence is an optional second Atlassian app.
   compatibility:
