@@ -3,10 +3,9 @@
 // red points, and every point has a tooltip with its numbers.
 
 import React, { useState } from 'react';
-import { token } from './ui.jsx';
 
 const W = 320;
-const H = 150;
+const H = 160;
 const PAD = { left: 26, right: 18, top: 10, bottom: 22 };
 
 export default function RateChart({ points }) {
@@ -20,48 +19,48 @@ export default function RateChart({ points }) {
     ? [...points.map((p, i) => `${x(i)},${y(per100(p.upper))}`), ...points.map((p, i) => `${x(i)},${y(per100(p.lower))}`).reverse()].join(' ')
     : null;
   const ticks = [0, max / 2 / 1.1, max / 1.1].map((v) => Math.round(v * 10) / 10);
-  const labelAt = new Set([0, points.length - 1, points.findIndex((p) => p.outside)].filter((i) => i >= 0));
-  const subtle = token('color.text.subtlest');
+  // Tick labels at the ends and at the first week outside the band, only where they do not collide.
+  const minGap = Math.ceil(points.length / 5);
+  const labelAt = new Set([0, points.length - 1]);
+  const firstOut = points.findIndex((p) => p.outside);
+  if (firstOut > 0 && firstOut >= minGap && points.length - 1 - firstOut >= minGap) labelAt.add(firstOut);
   const h = hover === null ? null : points[hover];
 
   return (
     <div style={{ position: 'relative' }}>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Bad parts per 100 by week, with the normal range">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', overflow: 'visible', fontFamily: 'inherit' }} role="img" aria-label="Bad parts per 100 by week, with the normal range">
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke={token('color.border')} strokeWidth="1" />
-            <text x={PAD.left - 6} y={y(t) + 3} textAnchor="end" fontSize="9" fill={subtle}>{t}</text>
+            <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} className="cl-c-grid" />
+            <text x={PAD.left - 6} y={y(t) + 3} textAnchor="end" className="cl-c-label">{t}</text>
           </g>
         ))}
-        {band && <polygon points={band} fill={token('color.background.neutral')} />}
+        {band && <polygon points={band} className="cl-c-band" />}
         <polyline
           points={points.map((p, i) => `${x(i)},${y(per100(p.rate))}`).join(' ')}
-          fill="none" stroke={token('color.chart.brand')} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
+          className="cl-c-line"
         />
         {points.map((p, i) => (
           <g key={p.week}>
-            {p.outside && <circle cx={x(i)} cy={y(per100(p.rate))} r="4.5" fill={token('color.chart.danger.bold')} stroke={token('elevation.surface.raised')} strokeWidth="2" />}
-            {hover === i && !p.outside && <circle cx={x(i)} cy={y(per100(p.rate))} r="4" fill={token('color.chart.brand')} stroke={token('elevation.surface.raised')} strokeWidth="2" />}
-            {labelAt.has(i) && <text x={x(i)} y={H - 6} textAnchor={i === points.length - 1 ? 'end' : i === 0 ? 'start' : 'middle'} fontSize="9" fill={subtle}>{p.label}</text>}
+            {p.outside && <circle cx={x(i)} cy={y(per100(p.rate))} r="4.5" className="cl-c-out" />}
+            {hover === i && !p.outside && <circle cx={x(i)} cy={y(per100(p.rate))} r="4" className="cl-c-dot" />}
+            {labelAt.has(i) && <text x={x(i)} y={H - 6} textAnchor={i === points.length - 1 ? 'end' : i === 0 ? 'start' : 'middle'} className="cl-c-label">{p.label}</text>}
             <rect
               x={x(i) - (W - PAD.left - PAD.right) / Math.max(1, points.length - 1) / 2} y={0}
               width={(W - PAD.left - PAD.right) / Math.max(1, points.length - 1)} height={H}
-              fill="transparent" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
+              className="cl-c-hit" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}
             >
               <title>{`${p.label}: ${per100(p.rate).toFixed(1)} per 100${p.outside ? ', outside the normal range' : ''}`}</title>
             </rect>
           </g>
         ))}
-        {h && <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={H - PAD.bottom} stroke={token('color.border.bold')} strokeWidth="1" pointerEvents="none" />}
+        {h && <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={H - PAD.bottom} className="cl-c-cross" pointerEvents="none" />}
       </svg>
       {h && (
         <div
           role="tooltip"
-          style={{
-            position: 'absolute', top: 0, left: `${Math.min(70, (x(hover) / W) * 100)}%`, pointerEvents: 'none',
-            background: token('color.background.neutral.bold'), color: token('color.text.inverse'), font: token('font.body.small'),
-            padding: `${token('space.050')} ${token('space.100')}`, borderRadius: token('radius.small'), whiteSpace: 'nowrap',
-          }}
+          className="cl-tooltip"
+          style={{ left: `${Math.min(70, (x(hover) / W) * 100)}%` }}
         >
           {h.label} · {per100(h.rate).toFixed(1)} per 100{h.upper !== null ? ` · normal up to ${per100(h.upper).toFixed(1)}` : ''}
         </div>

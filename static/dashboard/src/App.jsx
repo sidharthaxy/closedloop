@@ -9,7 +9,7 @@ import ProblemsTab from './ProblemsTab.jsx';
 import DataTab from './DataTab.jsx';
 import DemoTab from './DemoTab.jsx';
 import SetupTab from './SetupTab.jsx';
-import { Box, Button, Heading, Inline, Stack, Text, errorText, xcss } from './ui.jsx';
+import { Button, H1, Icon, Logo, P, Row, Stack, dateText, errorText } from './ui.jsx';
 
 const TABS = [
   { id: 'overview', label: 'Overview', Component: OverviewTab },
@@ -21,33 +21,25 @@ const TABS = [
 
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
-const bannerStyle = xcss({
-  backgroundColor: 'color.background.warning', borderRadius: 'radius.large', paddingBlock: 'space.100', paddingInline: 'space.200',
-  marginBlockEnd: 'space.200',
-});
-
 function SimulatedBanner({ appState, onBack, busy, error }) {
   if (!appState?.simDate) return null;
   const day = daysBetween(appState.origin ?? appState.today, appState.simDate);
   const ahead = daysBetween(appState.today, appState.simDate);
   return (
-    <Box xcss={bannerStyle} role="status">
-      <Inline space="space.200" alignBlock="center" spread="space-between">
-        <Text>
-          <Text weight="bold">Simulated date:</Text>{' '}
-          {appState.hasFix
-            ? `day ${day} after the fix went live (${appState.simDate}).`
-            : `${appState.simDate}, ${ahead} day${ahead === 1 ? '' : 's'} from today.`}
-          {' '}Every page shows this date until you go back.
-          {error ? ` ${error}` : ''}
-        </Text>
-        <Button appearance="default" loading={busy} onClick={onBack}>Back to today</Button>
-      </Inline>
-    </Box>
+    <div className="cl-sim" role="status">
+      <span className="cl-sim-icon"><Icon name="clock" size={16} /></span>
+      <div className="cl-grow">
+        <P>
+          <span className="cl-strong">
+            {appState.hasFix ? `Simulated date: day ${day} after the fix went live` : `Simulated date: ${ahead} day${ahead === 1 ? '' : 's'} from today`}
+          </span>
+          <span className="cl-muted"> · {dateText(appState.simDate)} · Every page shows this date until you go back.{error ? ` ${error}` : ''}</span>
+        </P>
+      </div>
+      <Button loading={busy} onClick={onBack}>Back to today</Button>
+    </div>
   );
 }
-
-const pageStyle = xcss({ paddingInline: 'space.400', paddingBlock: 'space.300', maxWidth: '1200px', marginInline: 'auto' });
 
 export default function App() {
   const [tab, setTab] = useState(() => Math.max(0, TABS.findIndex((t) => `#${t.id}` === window.location.hash)));
@@ -84,29 +76,39 @@ export default function App() {
   const go = useCallback((id) => setTab(TABS.findIndex((t) => t.id === id)), []);
 
   return (
-    <Box xcss={pageStyle}>
-      <Stack space="space.300">
-        <Inline spread="space-between" alignBlock="start">
-          <Stack space="space.050">
-            <Heading size="large" as="h1">ClosedLoop</Heading>
-            <Text color="color.text.subtle">A quality problem stays open until the data proves it is fixed.</Text>
-          </Stack>
-          {TABS[tab].id !== 'data' && <Button appearance="primary" onClick={() => go('data')}>Import data</Button>}
-        </Inline>
+    <div className="cl-page">
+      <header className="cl-header">
+        <Row between gap="lg" wrap>
+          <div className="cl-brand">
+            <Logo />
+            <Stack gap="xs">
+              <H1>ClosedLoop</H1>
+              <P muted>A quality problem stays open until the data proves it is fixed.</P>
+            </Stack>
+          </div>
+          <Row gap="sm">
+            {appState && !appState.simDate && (
+              <span className="cl-chip"><span className="cl-dot" /> Live data · {dateText(appState.today)}</span>
+            )}
+            {TABS[tab].id !== 'data' && <Button appearance="primary" onClick={() => go('data')}>Import data</Button>}
+          </Row>
+        </Row>
         <SimulatedBanner appState={appState} onBack={backToToday} busy={backBusy} error={backError} />
-      </Stack>
-      <Tabs id="closedloop-tabs" selected={tab} onChange={setTab}>
-        <TabList>
-          {TABS.map((t) => <Tab key={t.id}>{t.label}</Tab>)}
-        </TabList>
-        {TABS.map((t, i) => (
-          <TabPanel key={t.id}>
-            <Box xcss={xcss({ paddingBlockStart: 'space.300', width: '100%' })}>
-              {i === tab && <t.Component key={t.id === 'demo' ? 'demo' : stamp} appState={appState} refreshAppState={refreshAppState} go={go} />}
-            </Box>
-          </TabPanel>
-        ))}
-      </Tabs>
-    </Box>
+      </header>
+      <div className="cl-tabs">
+        <Tabs id="closedloop-tabs" selected={tab} onChange={setTab}>
+          <TabList>
+            {TABS.map((t) => <Tab key={t.id}>{t.label}</Tab>)}
+          </TabList>
+          {TABS.map((t, i) => (
+            <TabPanel key={t.id}>
+              <div style={{ paddingTop: 24, width: '100%' }}>
+                {i === tab && <t.Component key={t.id === 'demo' ? 'demo' : stamp} appState={appState} refreshAppState={refreshAppState} go={go} />}
+              </div>
+            </TabPanel>
+          ))}
+        </Tabs>
+      </div>
+    </div>
   );
 }

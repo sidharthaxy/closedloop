@@ -1,17 +1,17 @@
-// Shared pieces for the ClosedLoop page and the CAPA panel, built on the Atlassian Design System.
-// Colours, spacing and type come from ADS tokens, so both pages use Jira's own font and follow the
-// user's light or dark theme.
+// Shared pieces for the ClosedLoop page and the CAPA panel. Layout and type come from global.css (a
+// static stylesheet, always allowed in Forge's Custom UI iframe) on the Atlassian Design System token
+// variables; buttons, lozenges, tabs, messages and the slider are ADS components.
 
 import React from 'react';
 import { router } from '@forge/bridge';
 import ADSButton from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
-import Heading from '@atlaskit/heading';
 import Lozenge from '@atlaskit/lozenge';
-import { Box, Inline, Stack, Text, xcss } from '@atlaskit/primitives';
 import { token } from '@atlaskit/tokens';
 
-export { Heading, Lozenge, Box, Inline, Stack, Text, xcss, token };
+export { Lozenge, token };
+
+const cx = (...a) => a.filter(Boolean).join(' ');
 
 const KIND = { primary: 'primary', danger: 'danger', subtle: 'subtle', default: 'default', warning: 'warning' };
 
@@ -27,53 +27,59 @@ export function Button({ kind = 'default', appearance, disabled, loading, childr
 const NOTICE = { info: 'information', success: 'success', danger: 'error', warn: 'warning', discovery: 'discovery' };
 export function Notice({ tone = 'info', title, actions, children }) {
   return (
-    <Box xcss={xcss({ marginBlock: 'space.150' })}>
-      <SectionMessage appearance={NOTICE[tone] ?? 'information'} title={title} actions={actions}>
-        {typeof children === 'string' ? <Text>{children}</Text> : children}
-      </SectionMessage>
-    </Box>
+    <SectionMessage appearance={NOTICE[tone] ?? 'information'} title={title} actions={actions}>
+      {typeof children === 'string' ? <p className="cl-p">{children}</p> : children}
+    </SectionMessage>
   );
 }
 
-const cardBase = {
-  borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'radius.large',
-  backgroundColor: 'elevation.surface', padding: 'space.200',
-};
-const cardStyles = {
-  plain: xcss(cardBase),
-  dashed: xcss({ ...cardBase, borderStyle: 'dashed', borderWidth: 'border.width.selected' }),
-  selected: xcss({ ...cardBase, borderColor: 'color.border.selected', borderWidth: 'border.width.selected', backgroundColor: 'color.background.selected' }),
-  danger: xcss({ ...cardBase, borderColor: 'color.border.danger', backgroundColor: 'color.background.danger' }),
-  sunken: xcss({ ...cardBase, borderColor: 'color.border.disabled', backgroundColor: 'elevation.surface.sunken' }),
-  wait: xcss({ ...cardBase, borderStyle: 'dashed' }),
-  flush: xcss({ ...cardBase, padding: 'space.0', overflow: 'hidden' }),
-};
-export function Card({ look = 'plain', children, padding, testId }) {
-  return <Box xcss={cardStyles[look] ?? cardStyles.plain} padding={padding} testId={testId}>{children}</Box>;
-}
-
-/** A section with a heading, like "Where every problem stands". */
-export function Section({ title, aside, children, size = 'small' }) {
+/** A raised card. look: dashed | selected | danger | sunken; accent: a CSS colour for the left stripe. */
+export function Card({ look, tight, flush, interactive, accent, className, style, children, onClick, ...rest }) {
   return (
-    <Box as="section">
-      <Box xcss={xcss({ marginBlockEnd: 'space.150' })}>
-        <Inline spread="space-between" alignBlock="center">
-          <Heading size={size} as="h2">{title}</Heading>
-          {aside}
-        </Inline>
-      </Box>
+    <div
+      className={cx('cl-card', look, tight && 'tight', flush && 'flush', interactive && 'interactive', accent && 'accent', className)}
+      style={accent ? { '--accent': accent, ...style } : style}
+      onClick={onClick}
+      {...rest}
+    >
       {children}
-    </Box>
+    </div>
   );
 }
 
-export const Subtle = ({ children, size = 'small', as = 'p' }) => <Text as={as} size={size} color="color.text.subtle">{children}</Text>;
+export const Stack = ({ gap = 'md', className, style, children, as: As = 'div' }) => (
+  <As className={cx('cl-stack', `g-${gap}`, className)} style={style}>{children}</As>
+);
+export const Row = ({ gap = 'md', wrap, top, baseline, between, className, style, children }) => (
+  <div className={cx('cl-row', `g-${gap}`, wrap && 'wrap', top && 'top', baseline && 'baseline', between && 'between', className)} style={style}>{children}</div>
+);
+
+export const H1 = ({ children }) => <h1 className="cl-h1">{children}</h1>;
+export const H2 = ({ children, className }) => <h2 className={cx('cl-h2', className)}>{children}</h2>;
+export const H3 = ({ children, className }) => <h3 className={cx('cl-h3', className)}>{children}</h3>;
+export const P = ({ children, muted, strong, className }) => <p className={cx('cl-p', muted && 'cl-muted', strong && 'cl-strong', className)}>{children}</p>;
+export const Small = ({ children, faint, className }) => <p className={cx('cl-small', faint ? 'cl-faint' : 'cl-muted', className)}>{children}</p>;
+export const Eyebrow = ({ children }) => <span className="cl-eyebrow">{children}</span>;
+
+/** A section with a heading and an optional line under it. */
+export function Section({ title, subtitle, aside, card, children }) {
+  return (
+    <section className="cl-section">
+      <div className="cl-section-head">
+        <Stack gap="xs">
+          <H2>{title}</H2>
+          {subtitle && <Small>{subtitle}</Small>}
+        </Stack>
+        {aside}
+      </div>
+      {card ? <Card><div className="cl-setup">{children}</div></Card> : children}
+    </section>
+  );
+}
 
 /** Grid of equal columns that wraps on narrow pages. */
-export function Columns({ min = 160, gap = 'space.150', children }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, gap: token(gap) }}>{children}</div>
-  );
+export function Columns({ min = 160, gap = 16, children }) {
+  return <div className="cl-grid" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, gap }}>{children}</div>;
 }
 
 /** A link to a Jira issue that opens through the bridge (Custom UI runs in an iframe). */
@@ -81,7 +87,11 @@ export function IssueLink({ issueKey, children }) {
   if (!issueKey) return '–';
   const href = `/browse/${issueKey}`;
   return (
-    <a href={href} onClick={(e) => { e.preventDefault(); router.open(href); }} style={{ color: token('color.link') }}>
+    <a
+      href={href}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); router.open(href); }}
+      style={{ color: 'var(--cl-link)', fontWeight: 500, textDecoration: 'none' }}
+    >
       {children ?? issueKey}
     </a>
   );
@@ -89,28 +99,43 @@ export function IssueLink({ issueKey, children }) {
 
 /** A text action that reads as a link ("Download template", "Show the statistics"). */
 export function LinkButton({ onClick, children, disabled }) {
+  return <button type="button" className="cl-linkbtn" onClick={onClick} disabled={disabled}>{children}</button>;
+}
+
+/** Small inline icons (stroke, currentColor). */
+const PATHS = {
+  spike: 'M3 17l5-6 4 3 5-8 4 5',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
+  wrench: 'M14.5 6.5a4 4 0 0 0-5.3 5L4 16.7 7.3 20l5.2-5.2a4 4 0 0 0 5-5.3l-2.5 2.5-2.4-.6-.6-2.4z',
+  clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  flag: 'M6 20V5M6 5h10l-2 3.5L16 12H6',
+  upload: 'M12 16V5M7 9.5L12 5l5 4.5M5 19h14',
+  calendar: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4',
+  alert: 'M12 4l9 16H3zM12 10v4M12 17.5v.5',
+  file: 'M7 3h7l4 4v14H7zM14 3v4h4',
+  people: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 0 1 0 5.5M18 14.5c1.8.8 3 2.6 3 4.5',
+  book: 'M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10',
+};
+export function Icon({ name, size = 16, stroke = 2 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        background: 'none', border: 0, padding: 0, font: token('font.body'), color: disabled ? token('color.text.disabled') : token('color.link'),
-        cursor: disabled ? 'default' : 'pointer', textAlign: 'left',
-      }}
-    >
-      {children}
-    </button>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
   );
 }
 
-export const tableStyle = { borderCollapse: 'separate', borderSpacing: 0, width: '100%', font: token('font.body') };
-export const th = {
-  textAlign: 'left', padding: `${token('space.100')} ${token('space.150')}`, color: token('color.text.subtle'), font: token('font.heading.xxsmall'),
-  borderBottom: `${token('border.width')} solid ${token('color.border')}`, background: token('elevation.surface.sunken'),
-};
-export const td = { padding: `${token('space.150')} ${token('space.150')}`, borderBottom: `${token('border.width')} solid ${token('color.border')}`, verticalAlign: 'middle' };
-export const num = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+export function Logo({ size = 44 }) {
+  return (
+    <div className="cl-logo" style={{ width: size, height: size, borderRadius: size * 0.27 }} aria-hidden="true">
+      <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none">
+        <path d="M20 12a8 8 0 1 1-2.34-5.66" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M20 4v4.5h-4.5" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="m8.5 12.2 2.4 2.4 4.6-4.8" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </div>
+  );
+}
 
 export const fmt = (n) => (n === null || n === undefined ? '–' : Number(n).toLocaleString('en-US'));
 export const errorText = (e) => String(e?.message ?? e);
@@ -143,9 +168,15 @@ export function when(at) {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
 
+/** "12 Mar 2027" from an ISO date. */
+export function dateText(iso) {
+  if (!iso) return '–';
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** Token colours for the Setup tab's checklist. */
 export const colors = {
-  text: token('color.text'), subtle: token('color.text.subtle'), border: token('color.border'), surface: token('elevation.surface.sunken'),
-  brand: token('color.link'), danger: token('color.text.danger'), dangerBg: token('color.background.danger'),
+  text: 'var(--cl-text)', subtle: 'var(--cl-subtle)', border: 'var(--cl-border)', surface: token('color.background.neutral'),
+  brand: 'var(--cl-link)', danger: token('color.text.danger'), dangerBg: token('color.background.danger'),
   success: token('color.text.success'), successBg: token('color.background.success'), warnBg: token('color.background.warning'),
 };

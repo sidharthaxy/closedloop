@@ -8,8 +8,7 @@ import { invoke } from '@forge/bridge';
 import Range from '@atlaskit/range';
 import Spinner from '@atlaskit/spinner';
 import {
-  Box, Button, Card, Heading, Inline, IssueLink, LinkButton, Lozenge, Notice, Stack, Subtle, Text,
-  errorText, fmt, tableStyle, td, th, num, token, xcss,
+  Button, Card, H2, H3, Icon, IssueLink, LinkButton, Lozenge, Notice, P, Row, Small, Stack, dateText, errorText, fmt,
 } from './ui.jsx';
 
 const POLL_MS = 2500;
@@ -21,33 +20,27 @@ const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.pa
 const per100 = (r) => (r === null || r === undefined ? '–' : (r * 100 < 1 ? (r * 100).toFixed(2) : (r * 100).toFixed(1)));
 const pv = (p) => (p === null || p === undefined ? '–' : p < 0.0001 ? Number(p).toExponential(1) : Number(p).toFixed(4));
 const VERDICT = { NOT_ENOUGH_DATA: 'Not enough data', NOT_FIXED: 'Not fixed', INCONCLUSIVE: 'Unclear', HOLDING: 'Holding', FIXED: 'Fixed' };
-
-function StepMark({ step }) {
-  const size = 24;
-  const base = {
-    width: size, height: size, borderRadius: size / 2, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    font: token('font.heading.xxsmall'), flex: '0 0 auto',
-  };
-  if (step.done) return <span aria-label="Done" style={{ ...base, background: token('color.background.success.bold'), color: token('color.text.inverse') }}>✓</span>;
-  if (step.current) return <span style={{ ...base, background: token('color.background.brand.bold'), color: token('color.text.inverse') }}>{step.n}</span>;
-  return <span style={{ ...base, background: token('color.background.neutral'), color: token('color.text.subtle') }}>{step.n}</span>;
-}
+const BADGE_ACCENT = {
+  success: 'var(--ds-icon-success, #6A9A23)', removed: 'var(--ds-icon-danger, #C9372C)', moved: 'var(--ds-icon-warning, #E06C00)',
+  inprogress: 'var(--cl-brand)', default: 'var(--cl-border)',
+};
 
 function Steps({ steps }) {
   return (
-    <Stack space="space.100">
-      {steps.map((s) => (
-        <Card key={s.n} look={s.current ? 'selected' : 'plain'}>
-          <Inline space="space.150" alignBlock="center">
-            <StepMark step={s} />
-            <Stack space="space.025">
-              <Text weight="bold">{s.title}</Text>
-              <Subtle>{s.sub}</Subtle>
+    <div className="cl-steps">
+      {steps.map((s) => {
+        const state = s.done ? 'done' : s.current ? 'current' : 'todo';
+        return (
+          <div key={s.n} className={`cl-step ${state}`}>
+            <span className={`cl-mark ${state}`}>{s.done ? <Icon name="check" size={14} stroke={3} /> : s.n}</span>
+            <Stack gap="0" style={{ paddingTop: 4 }}>
+              <P strong>{s.title}</P>
+              <Small>{s.sub}</Small>
             </Stack>
-          </Inline>
-        </Card>
-      ))}
-    </Stack>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -55,19 +48,19 @@ function RunNotice({ run }) {
   if (!run) return null;
   const actions = { CLOSE_FIXED: ' → closed', REOPEN: ' → reopened', ESCALATE: ' → sent to a manager' };
   return (
-    <Notice tone={run.status === 'ERRORS' ? 'danger' : 'info'} title={run.status === 'RUNNING' ? `Checking as of ${run.asOf}…` : `Last check: as of ${run.asOf}${run.simulated ? ' (simulated)' : ''}`}>
-      <Stack space="space.050">
-        <Text>{run.status === 'RUNNING' ? `${run.batchesDone} of ${run.batches} batches done.` : run.message}</Text>
+    <Notice tone={run.status === 'ERRORS' ? 'danger' : 'info'} title={run.status === 'RUNNING' ? `Checking as of ${dateText(run.asOf)}…` : `Last check · ${dateText(run.asOf)}${run.simulated ? ' (simulated)' : ''}`}>
+      <Stack gap="xs">
+        <P>{run.status === 'RUNNING' ? `${run.batchesDone} of ${run.batches} batches done.` : run.message}</P>
         {run.verdicts?.length > 0 && (
-          <Text>
+          <P>
             {run.verdicts.map((v, i) => (
               <span key={`${v.key}-${v.checkpoint}`}>
                 {i ? '; ' : ''}<IssueLink issueKey={v.key} /> day {v.checkpoint}: {VERDICT[v.verdict] ?? v.verdict}{actions[v.action] ?? ''}
               </span>
             ))}
-          </Text>
+          </P>
         )}
-        {run.errors?.length > 0 && <Text>Problems: {run.errors.map((e) => `${e.key}: ${e.message}`).join('; ')}</Text>}
+        {run.errors?.length > 0 && <P>Problems: {run.errors.map((e) => `${e.key}: ${e.message}`).join('; ')}</P>}
       </Stack>
     </Notice>
   );
@@ -121,6 +114,7 @@ export default function DemoTab({ appState, refreshAppState }) {
   const savedDay = origin && savedDate ? daysBetween(origin, savedDate) : 0;
   const todayDay = origin && today ? daysBetween(origin, today) : 0;
   const maxDay = Math.max(120, todayDay + 30);
+  const minDay = Math.min(todayDay, 0);
   const shownDay = day ?? savedDay;
   const busy = Boolean(wait);
 
@@ -164,119 +158,135 @@ export default function DemoTab({ appState, refreshAppState }) {
   if (!state) return <Spinner label="Loading" />;
   if (state.pending?.length) return <Notice tone="warn">Open the Setup tab and run setup first.</Notice>;
   const noFix = origin === today && !state.cards.some((c) => c.effectiveDate);
-  const marks = [30, 60, 90];
-  const pos = (d) => `${((d - Math.min(todayDay, 0)) / (maxDay - Math.min(todayDay, 0))) * 100}%`;
+  const pos = (d) => `${((d - minDay) / (maxDay - minDay)) * 100}%`;
+  const doneCount = state.steps.filter((s) => s.done).length;
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1fr) minmax(0, 2fr)', gap: token('space.300'), alignItems: 'start' }}>
-      <Stack space="space.150">
-        <Heading size="small" as="h2">Try the whole story in 6 steps</Heading>
-        <Steps steps={state.steps} />
-        <Inline space="space.100" shouldWrap>
-          <Button disabled title="The demo factory comes with milestone 8">{state.steps[0]?.done ? 'Reload demo factory' : 'Load demo factory'}</Button>
-          <Button appearance="subtle" disabled title="The demo factory comes with milestone 8">Remove demo data</Button>
-        </Inline>
-        <Subtle>The demo factory is not built yet: it comes with milestone 8.</Subtle>
+    <div className="cl-split left">
+      <Stack gap="lg">
+        <Card>
+          <Stack gap="lg">
+            <Stack gap="xs">
+              <H2>Try the whole story in 6 steps</H2>
+              <Small>{doneCount} of 6 done</Small>
+            </Stack>
+            <Steps steps={state.steps} />
+            <Stack gap="sm">
+              <Row gap="sm" wrap>
+                <Button disabled>{state.steps[0]?.done ? 'Reload demo factory' : 'Load demo factory'}</Button>
+                <Button appearance="subtle" disabled>Remove demo data</Button>
+              </Row>
+              <Small faint>The demo factory comes with milestone 8.</Small>
+            </Stack>
+          </Stack>
+        </Card>
         {appState?.isDev && (
-          <Card look="sunken">
-            <Stack space="space.100">
-              <Text weight="bold">Development only: test fixture</Text>
-              <Subtle>
+          <Card look="sunken" tight>
+            <Stack gap="sm">
+              <Row gap="sm"><Lozenge appearance="new">Dev only</Lozenge><H3>Test fixture</H3></Row>
+              <Small>
                 Line L9 with two CAPAs whose SOP change is published and whose shift is 90% trained today. L9_S1 should hold at
                 day 30 and 60 and be fixed at day 90; L9_S2, closed earlier as “operator error”, should be unclear at day 30 and
-                not fixed at day 60. Remove it with Undo on the Data tab. Hidden in production.
-              </Subtle>
-              <Box><Button loading={Boolean(wait?.fixture)} disabled={busy} onClick={loadFixture}>Load test fixture</Button></Box>
-              {state.fixture && <Subtle>{state.fixture.message || state.fixture.status}</Subtle>}
+                not fixed at day 60. Remove it with Undo on the Data tab.
+              </Small>
+              <div><Button loading={Boolean(wait?.fixture)} disabled={busy} onClick={loadFixture}>Load test fixture</Button></div>
+              {state.fixture && <Small faint>{state.fixture.message || state.fixture.status}</Small>}
             </Stack>
           </Card>
         )}
       </Stack>
 
-      <Card>
-        <Stack space="space.250">
-          <Stack space="space.050">
-            <Heading size="small" as="h2">Move time forward</Heading>
-            <Text color="color.text.subtle">ClosedLoop runs its real checks as if this many days had passed since the fix went live.</Text>
-          </Stack>
-          {noFix ? (
-            <Notice tone="info">No fix has gone live yet, so there is nothing to check. The clock starts when the new SOP is live and 90% of the affected operators are trained.</Notice>
-          ) : (
-            <Stack space="space.100">
-              <Inline spread="space-between" alignBlock="center">
-                <Text weight="bold">Day {shownDay} after the fix</Text>
-                {busy && !wait?.fixture ? <Inline space="space.075" alignBlock="center"><Spinner size="small" /><Subtle>Running the checks…</Subtle></Inline>
-                  : <Subtle>{addDays(origin, Math.max(shownDay, todayDay))}</Subtle>}
-              </Inline>
-              <Range
-                min={Math.min(todayDay, 0)} max={maxDay} step={1} value={shownDay} isDisabled={busy}
-                onChange={(v) => onSlide(Math.max(Number(v), todayDay))}
-                aria-label="Days after the fix went live"
-              />
-              <div style={{ position: 'relative', height: 32 }}>
-                <span style={{ position: 'absolute', left: pos(todayDay), transform: todayDay > 0 ? 'translateX(-50%)' : 'none' }}>
-                  <Button appearance="subtle" spacing="compact" isDisabled={busy} onClick={() => jump(todayDay)}>Today</Button>
-                </span>
-                {marks.filter((m) => m > todayDay + 4).map((m) => (
-                  <span key={m} style={{ position: 'absolute', left: pos(m), transform: 'translateX(-50%)' }}>
-                    <Button appearance="subtle" spacing="compact" isDisabled={busy} isSelected={shownDay === m} onClick={() => jump(m)}>Day {m}</Button>
+      <Stack gap="lg">
+        <Card>
+          <Stack gap="xl">
+            <Row between top gap="lg">
+              <Stack gap="xs">
+                <H2>Move time forward</H2>
+                <Small>ClosedLoop runs its real checks as if this many days had passed since the fix went live.</Small>
+              </Stack>
+              {!noFix && (
+                <Stack gap="0" style={{ alignItems: 'flex-end', flex: '0 0 auto' }}>
+                  <Row gap="xs" baseline><span className="cl-small cl-muted">Day</span><span className="cl-metric">{shownDay}</span></Row>
+                  <Small faint>{dateText(addDays(origin, Math.max(shownDay, todayDay)))}</Small>
+                </Stack>
+              )}
+            </Row>
+            {noFix ? (
+              <Notice tone="info">No fix has gone live yet, so there is nothing to check. The clock starts when the new SOP is live and 90% of the affected operators are trained.</Notice>
+            ) : (
+              <Stack gap="sm">
+                <Range
+                  min={minDay} max={maxDay} step={1} value={shownDay} isDisabled={busy}
+                  onChange={(v) => onSlide(Math.max(Number(v), todayDay))}
+                  aria-label="Days after the fix went live"
+                />
+                <div className="cl-marks">
+                  <span style={{ left: pos(todayDay), transform: todayDay > minDay ? 'translateX(-50%)' : 'none' }}>
+                    <Button appearance="subtle" spacing="compact" isDisabled={busy} isSelected={shownDay === todayDay} onClick={() => jump(todayDay)}>Today</Button>
                   </span>
-                ))}
-                <span style={{ position: 'absolute', right: 0, top: 4 }}><Subtle>Day {maxDay}</Subtle></span>
-              </div>
-            </Stack>
-          )}
-          {error && <Notice tone="danger">{error}</Notice>}
-          <Stack space="space.100">
-            {state.cards.map((c) => (
-              <Card key={c.key}>
-                <Inline spread="space-between" alignBlock="center" space="space.200">
-                  <Stack space="space.025">
-                    <Text>
-                      <Text weight="bold"><IssueLink issueKey={c.key} /> · {c.where}</Text>
-                      {c.note && <Text color="color.text.subtle"> · {c.note}</Text>}
-                    </Text>
-                    <Text>{c.text}</Text>
-                  </Stack>
-                  <Box xcss={xcss({ flexShrink: 0 })}><Lozenge appearance={c.badge.appearance}>{c.badge.text}</Lozenge></Box>
-                </Inline>
-              </Card>
-            ))}
-            {!state.cards.length && <Subtle size="medium">No CAPA is being proven yet.</Subtle>}
+                  {[30, 60, 90].filter((m) => m > todayDay + 4).map((m) => (
+                    <span key={m} style={{ left: pos(m) }}>
+                      <Button appearance="subtle" spacing="compact" isDisabled={busy} isSelected={shownDay === m} onClick={() => jump(m)}>Day {m}</Button>
+                    </span>
+                  ))}
+                  <span style={{ left: '100%', transform: 'translateX(-100%)', top: 4 }}><Small faint>Day {maxDay}</Small></span>
+                </div>
+                {busy && !wait?.fixture && <Row gap="sm"><Spinner size="small" /><Small>Running the checks as of this date…</Small></Row>}
+              </Stack>
+            )}
+            {error && <Notice tone="danger">{error}</Notice>}
           </Stack>
-          <RunNotice run={run} />
-          {state.verdicts.length > 0 && (
-            <Stack space="space.100">
-              <Box><LinkButton onClick={() => setStats((s) => !s)}>{stats ? 'Hide the statistics' : 'Show the statistics'}</LinkButton></Box>
-              {stats && (
-                <table style={tableStyle}>
+        </Card>
+
+        <Stack gap="md">
+          {state.cards.map((c) => (
+            <Card key={c.key} accent={BADGE_ACCENT[c.badge.appearance] ?? 'var(--cl-border)'} style={{ padding: '16px 20px 16px 24px' }}>
+              <Row between gap="lg">
+                <Stack gap="xs">
+                  <P><IssueLink issueKey={c.key} /> <span className="cl-strong">· {c.where}</span>{c.note && <span className="cl-muted"> · {c.note}</span>}</P>
+                  <P muted>{c.text}</P>
+                </Stack>
+                <div className="cl-none"><Lozenge appearance={c.badge.appearance} isBold>{c.badge.text}</Lozenge></div>
+              </Row>
+            </Card>
+          ))}
+          {!state.cards.length && <Card className="cl-empty"><P muted>No CAPA is being proven yet.</P></Card>}
+        </Stack>
+
+        <RunNotice run={run} />
+
+        {state.verdicts.length > 0 && (
+          <Stack gap="md">
+            <div><LinkButton onClick={() => setStats((s) => !s)}>{stats ? 'Hide the statistics' : 'Show the statistics'}</LinkButton></div>
+            {stats && (
+              <Card flush>
+                <table className="cl-table">
                   <thead>
                     <tr>
-                      <th style={th}>CAPA</th><th style={th}>Check</th><th style={{ ...th, textAlign: 'right' }}>Parts</th>
-                      <th style={{ ...th, textAlign: 'right' }}>Bad</th><th style={{ ...th, textAlign: 'right' }}>Per 100</th>
-                      <th style={{ ...th, textAlign: 'right' }}>95% upper</th><th style={{ ...th, textAlign: 'right' }}>p</th><th style={th}>Verdict</th>
+                      <th>CAPA</th><th>Check</th><th className="r">Parts</th><th className="r">Bad</th><th className="r">Per 100</th>
+                      <th className="r">95% upper</th><th className="r">p</th><th>Verdict</th>
                     </tr>
                   </thead>
                   <tbody>
                     {state.verdicts.map((v) => (
                       <tr key={`${v.capaKey}-${v.effectiveDate}-${v.checkpoint}`}>
-                        <td style={td}><IssueLink issueKey={v.capaKey} /></td>
-                        <td style={td}>Day {v.checkpoint}, {v.asOf}{v.simulated ? ' (simulated)' : ''}</td>
-                        <td style={num}>{fmt(v.n1)}</td>
-                        <td style={num}>{fmt(v.x1)}</td>
-                        <td style={num}>{per100(v.p1)}</td>
-                        <td style={num}>{per100(v.upper95)}</td>
-                        <td style={num}>{pv(v.pValue)}</td>
-                        <td style={td}>{VERDICT[v.verdict] ?? v.verdict}</td>
+                        <td><IssueLink issueKey={v.capaKey} /></td>
+                        <td><Small>Day {v.checkpoint} · {dateText(v.asOf)}{v.simulated ? ' (simulated)' : ''}</Small></td>
+                        <td className="r">{fmt(v.n1)}</td>
+                        <td className="r">{fmt(v.x1)}</td>
+                        <td className="r">{per100(v.p1)}</td>
+                        <td className="r">{per100(v.upper95)}</td>
+                        <td className="r">{pv(v.pValue)}</td>
+                        <td>{VERDICT[v.verdict] ?? v.verdict}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              )}
-            </Stack>
-          )}
-        </Stack>
-      </Card>
+              </Card>
+            )}
+          </Stack>
+        )}
+      </Stack>
     </div>
   );
 }

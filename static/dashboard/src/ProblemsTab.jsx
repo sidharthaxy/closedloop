@@ -4,12 +4,14 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
-import {
-  Box, Button, Card, Heading, Inline, IssueLink, Lozenge, Notice, Section, Stack, Subtle, Text, errorText, fmt, tableStyle, td, th, xcss,
-} from './ui.jsx';
+import { Button, Card, IssueLink, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText, fmt } from './ui.jsx';
 
 const STAGE_LOZENGE = {
-  DETECTED: 'new', INVESTIGATING: 'inprogress', FIXING: 'inprogress', PROVING: 'inprogress', CLOSED: 'success', MANAGER: 'removed',
+  DETECTED: 'removed', INVESTIGATING: 'moved', FIXING: 'new', PROVING: 'inprogress', CLOSED: 'success', MANAGER: 'removed',
+};
+const STAGE_COLOR = {
+  DETECTED: 'var(--cl-detected)', INVESTIGATING: 'var(--cl-investigating)', FIXING: 'var(--cl-fixing)',
+  PROVING: 'var(--cl-proving)', CLOSED: 'var(--cl-closed)', MANAGER: 'var(--cl-manager)',
 };
 const stationLabel = (code) => {
   const m = /^L(\w+?)_S(\w+)$/.exec(code ?? '');
@@ -29,39 +31,44 @@ export default function ProblemsTab() {
   const rows = filter ? data.rows.filter((r) => r.stage === filter) : data.rows;
 
   return (
-    <Stack space="space.300">
-      <Section title="Every problem">
-        <Box xcss={xcss({ marginBlockEnd: 'space.150' })}>
-          <Inline space="space.100" shouldWrap>
-            <Button appearance={filter ? 'subtle' : 'default'} isSelected={!filter} onClick={() => setFilter(null)}>All {data.rows.length}</Button>
+    <Stack gap="xxl">
+      <Section
+        title="Every problem"
+        subtitle="Each CAPA ClosedLoop opened, where it stands, and what its last check said."
+        aside={(
+          <Row gap="xs" wrap>
+            <Button appearance="subtle" isSelected={!filter} onClick={() => setFilter(null)}>All · {data.rows.length}</Button>
             {data.stages.filter((s) => s.count).map((s) => (
-              <Button key={s.id} appearance="subtle" isSelected={filter === s.id} onClick={() => setFilter(s.id)}>{s.label} {s.count}</Button>
+              <Button key={s.id} appearance="subtle" isSelected={filter === s.id} onClick={() => setFilter(s.id)}>{s.label} · {s.count}</Button>
             ))}
-          </Inline>
-        </Box>
+          </Row>
+        )}
+      >
         {rows.length ? (
-          <Card look="flush">
-            <table style={tableStyle}>
+          <Card flush>
+            <table className="cl-table">
               <thead>
-                <tr><th style={th}>Problem</th><th style={th}>Stage</th><th style={th}>Last check</th></tr>
+                <tr><th style={{ width: '52%' }}>Problem</th><th>Stage</th><th>Last check</th></tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.key}>
-                    <td style={td}>
-                      <Stack space="space.025">
-                        <Text weight="medium">{r.headline.title}</Text>
-                        <Subtle>
+                    <td style={{ boxShadow: `inset 3px 0 0 ${STAGE_COLOR[r.stage]}` }}>
+                      <Stack gap="xs">
+                        <P strong>{r.headline.title}</P>
+                        <Small>
                           <IssueLink issueKey={r.key} /> · {r.headline.sub}{r.note ? ` · ${r.note}` : ''}
                           {r.reopenCount ? ` · reopened ${r.reopenCount}×` : ''}
-                        </Subtle>
+                        </Small>
                       </Stack>
                     </td>
-                    <td style={{ ...td, whiteSpace: 'nowrap' }}><Lozenge appearance={STAGE_LOZENGE[r.stage]}>{label[r.stage]}</Lozenge></td>
-                    <td style={td}>
-                      <Stack space="space.025">
-                        {r.day !== null && <Box><Lozenge appearance={r.badge.appearance}>{r.badge.text}</Lozenge></Box>}
-                        <Subtle>{r.sentence}{r.day !== null ? ` Day ${r.day} after the fix.` : ''}</Subtle>
+                    <td style={{ whiteSpace: 'nowrap' }}><Lozenge appearance={STAGE_LOZENGE[r.stage]}>{label[r.stage]}</Lozenge></td>
+                    <td>
+                      <Stack gap="xs">
+                        {r.day !== null && (
+                          <Row gap="sm"><Lozenge appearance={r.badge.appearance} isBold>{r.badge.text}</Lozenge><Small faint>Day {r.day}</Small></Row>
+                        )}
+                        <Small>{r.sentence}</Small>
                       </Stack>
                     </td>
                   </tr>
@@ -69,33 +76,32 @@ export default function ProblemsTab() {
               </tbody>
             </table>
           </Card>
-        ) : <Subtle size="medium">No problems yet. A CAPA opens by itself when a station makes more bad parts than its normal range.</Subtle>}
+        ) : (
+          <Card className="cl-empty"><P muted>No problems yet. A CAPA opens by itself when a station makes more bad parts than its normal range.</P></Card>
+        )}
       </Section>
 
-      <Section title="Being watched">
-        <Box xcss={xcss({ marginBlockEnd: 'space.150' })}>
-          <Subtle size="medium">
-            These weeks were above normal, but too few parts were made to be sure (fewer than 5 bad parts expected). ClosedLoop
-            keeps checking; no CAPA is opened.
-          </Subtle>
-        </Box>
+      <Section
+        title="Being watched"
+        subtitle="Weeks above normal, but with too few parts made to be sure (fewer than 5 bad parts expected). ClosedLoop keeps checking; no CAPA is opened."
+      >
         {data.watch.length ? (
-          <Card look="flush">
-            <table style={tableStyle}>
-              <thead><tr><th style={th}>Station</th><th style={th}>Week of</th><th style={th}>Bad parts</th><th style={th}>Expected</th></tr></thead>
+          <Card flush>
+            <table className="cl-table">
+              <thead><tr><th>Station</th><th>Week of</th><th className="r">Bad parts</th><th className="r">Expected</th></tr></thead>
               <tbody>
                 {data.watch.map((w) => (
                   <tr key={w.id}>
-                    <td style={td}>{stationLabel(w.stationCode)}{w.shift ? ` · Shift ${w.shift}` : ''}</td>
-                    <td style={td}>{w.week}</td>
-                    <td style={td}>{fmt(w.defects)} of {fmt(w.parts)}</td>
-                    <td style={td}>{w.expected === null ? '–' : Number(w.expected).toFixed(1)}</td>
+                    <td><P strong>{stationLabel(w.stationCode)}</P>{w.shift && <Small>Shift {w.shift}</Small>}</td>
+                    <td>{dateText(w.week)}</td>
+                    <td className="r">{fmt(w.defects)} of {fmt(w.parts)}</td>
+                    <td className="r">{w.expected === null ? '–' : Number(w.expected).toFixed(1)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </Card>
-        ) : <Subtle size="medium">Nothing is being watched.</Subtle>}
+        ) : <Card className="cl-empty"><P muted>Nothing is being watched.</P></Card>}
       </Section>
     </Stack>
   );

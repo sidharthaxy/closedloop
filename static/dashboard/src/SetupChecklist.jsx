@@ -100,7 +100,7 @@ export default function SetupChecklist() {
   const busy = phase !== 'idle';
 
   return (
-    <Section title="Jira and Confluence">
+    <Section card title="Jira and Confluence" subtitle="The CAPA project and the SOP space. Setup only creates what is missing.">
       <p style={{ marginTop: 0 }}>
         ClosedLoop needs a company-managed Jira project for CAPAs with the issue types CAPA and Training task, and a
         Confluence space with SOPs, shift briefs and audit packs. It only creates what is missing, picks a free key if

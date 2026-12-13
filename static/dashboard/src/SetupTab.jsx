@@ -9,10 +9,10 @@ import SetupChecklist from './SetupChecklist.jsx';
 
 export default function SetupTab() {
   return (
-    <>
+    <div className="cl-stack g-xxl">
       <SetupChecklist />
       <DatabaseSection />
-    </>
+    </div>
   );
 }
 
@@ -59,7 +59,7 @@ function DatabaseSection() {
   const ready = status && status.missing.length === 0 && status.pending.length === 0;
 
   return (
-    <Section title="Database">
+    <Section card title="Database" subtitle="The ClosedLoop tables in this site's Forge SQL database.">
       <p style={{ marginTop: 0 }}>Creates or updates the ClosedLoop tables in this site's Forge SQL database.</p>
       <div style={{ display: 'flex', gap: 8 }}>
         <Button disabled={busy} onClick={runSetup}>{busy ? 'Setting up…' : 'Run setup'}</Button>
@@ -75,7 +75,7 @@ function DatabaseSection() {
               : `${status.missing.length} of ${status.expected.length} tables missing, ${status.pending.length} migrations pending`}
           </h4>
           <p style={{ margin: '4px 0' }}>Query: <code>{status.query}</code></p>
-          <pre style={{ background: colors.surface, padding: 12, borderRadius: 4 }}>
+          <pre className="cl-code" style={{ display: 'block', padding: 12, whiteSpace: 'pre-wrap' }}>
             {status.tables.length ? status.tables.join('\n') : '(no tables yet)'}
           </pre>
           {status.missing.length > 0 && <p>Missing: {status.missing.join(', ')}</p>}

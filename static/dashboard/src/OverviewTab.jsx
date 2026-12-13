@@ -6,37 +6,59 @@ import { invoke, router } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import RateChart from './RateChart.jsx';
 import {
-  Box, Button, Card, Columns, Heading, Inline, LinkButton, Lozenge, Notice, Section, Stack, Subtle, Text, errorText, token, xcss,
+  Button, Card, H2, H3, Icon, LinkButton, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
-const STAGE_COLOR = { CLOSED: 'color.text.success', MANAGER: 'color.text.danger' };
+const STAGE_LOOK = {
+  DETECTED: { color: 'var(--cl-detected)', icon: 'spike' },
+  INVESTIGATING: { color: 'var(--cl-investigating)', icon: 'search' },
+  FIXING: { color: 'var(--cl-fixing)', icon: 'wrench' },
+  PROVING: { color: 'var(--cl-proving)', icon: 'clock' },
+  CLOSED: { color: 'var(--cl-closed)', icon: 'check' },
+  MANAGER: { color: 'var(--cl-manager)', icon: 'flag' },
+};
+const ATTENTION_ACCENT = {
+  NEW: 'var(--cl-detected)', REOPENED: 'var(--cl-manager)', MANAGER: 'var(--cl-manager)', APPROVAL: 'var(--cl-fixing)',
+};
 
-function StageCard({ s }) {
-  const color = s.count > 0 ? STAGE_COLOR[s.id] ?? 'color.text' : 'color.text';
+function Pipeline({ stages, go }) {
+  const total = stages.reduce((n, s) => n + s.count, 0) || 1;
   return (
-    <Card look={s.id === 'MANAGER' && s.count > 0 ? 'danger' : 'plain'}>
-      <Stack space="space.050">
-        <span style={{ font: token('font.heading.large'), color: token(color) }}>{s.count}</span>
-        <Text weight="bold">{s.label}</Text>
-        <Subtle>{s.hint}</Subtle>
-      </Stack>
-    </Card>
+    <div className="cl-pipeline">
+      {stages.map((s) => {
+        const look = STAGE_LOOK[s.id];
+        return (
+          <Card
+            key={s.id} tight interactive className={`cl-stage${s.count ? '' : ' zero'}`} style={{ '--stage': look.color }}
+            onClick={() => go('problems')} role="button" tabIndex={0} aria-label={`${s.count} ${s.label}: ${s.hint}`}
+          >
+            <div className="cl-stage-top">
+              <span className="cl-metric">{s.count}</span>
+              <span className="cl-stage-icon"><Icon name={look.icon} size={16} /></span>
+            </div>
+            <Stack gap="0">
+              <P strong>{s.label}</P>
+              <Small>{s.hint}</Small>
+            </Stack>
+            <div className="cl-stage-bar"><span style={{ width: `${(100 * s.count) / total}%` }} /></div>
+          </Card>
+        );
+      })}
+    </div>
   );
 }
 
 function AttentionCard({ a }) {
   return (
-    <Card>
-      <Inline space="space.200" alignBlock="center" spread="space-between">
-        <Stack space="space.075">
-          <Box><Lozenge appearance={a.appearance}>{a.badge}</Lozenge></Box>
-          <Heading size="xsmall" as="h3">{a.title}</Heading>
-          <Subtle size="medium">{a.sub}</Subtle>
+    <Card flush accent={ATTENTION_ACCENT[a.kind] ?? 'var(--cl-brand)'}>
+      <div className="cl-attn">
+        <Stack gap="sm">
+          <div><Lozenge appearance={a.appearance} isBold={a.kind !== 'APPROVAL'}>{a.badge}</Lozenge></div>
+          <H3 className="cl-attn-title">{a.title}</H3>
+          <Small>{a.sub}</Small>
         </Stack>
-        <Box xcss={xcss({ flexShrink: 0 })}>
-          <Button onClick={() => router.open(`/browse/${a.key}`)}>{a.action}</Button>
-        </Box>
-      </Inline>
+        <Button appearance={a.kind === 'NEW' ? 'primary' : 'default'} onClick={() => router.open(`/browse/${a.key}`)}>{a.action}</Button>
+      </div>
     </Card>
   );
 }
@@ -45,28 +67,31 @@ function FixesHeld({ fixes, go }) {
   const pct = fixes.total ? (100 * fixes.held) / fixes.total : 0;
   return (
     <Card>
-      <Stack space="space.150">
-        <Heading size="xsmall" as="h3">Fixes that held</Heading>
+      <Stack gap="md">
+        <H3>Fixes that held</H3>
         {fixes.total ? (
           <>
-            <Inline space="space.100" alignBlock="baseline">
-              <span style={{ font: token('font.heading.large') }}>{fixes.held}</span>
-              <Text color="color.text.subtle">of {fixes.total} closed problem{fixes.total === 1 ? '' : 's'}</Text>
-            </Inline>
-            <div
-              role="img"
-              aria-label={`${fixes.held} fixes held, ${fixes.failed} failed`}
-              style={{ display: 'flex', gap: 2, height: 8 }}
-            >
-              {fixes.held > 0 && <div style={{ flex: `${pct} 0 0`, background: token('color.chart.success.bold'), borderRadius: 4 }} />}
-              {fixes.failed > 0 && <div style={{ flex: `${100 - pct} 0 0`, background: token('color.chart.danger.bold'), borderRadius: 4 }} />}
+            <Row baseline gap="sm">
+              <span className="cl-metric">{fixes.held}</span>
+              <P muted>of {fixes.total} closed problem{fixes.total === 1 ? '' : 's'}</P>
+            </Row>
+            <div className="cl-bar" role="img" aria-label={`${fixes.held} fixes held, ${fixes.failed} failed`}>
+              {fixes.held > 0 && <span style={{ flex: `${pct} 0 0`, background: 'var(--ds-background-success-bold, #5B7F24)' }} />}
+              {fixes.failed > 0 && <span style={{ flex: `${100 - pct} 0 0`, background: 'var(--ds-background-danger-bold, #C9372C)' }} />}
             </div>
-            <Stack space="space.050">
-              {fixes.note && <Text>{fixes.note}</Text>}
-              <Box><LinkButton onClick={() => go('problems')}>See every problem</LinkButton></Box>
-            </Stack>
+            <Row gap="lg" wrap>
+              <Small><span className="cl-success cl-strong">● {fixes.held}</span> held</Small>
+              <Small><span className="cl-danger cl-strong">● {fixes.failed}</span> came back</Small>
+            </Row>
+            {fixes.note && <P>{fixes.note}</P>}
+            <div><LinkButton onClick={() => go('problems')}>See every problem →</LinkButton></div>
           </>
-        ) : <Subtle size="medium">No problem has been closed by the data yet. Each one counts here once its day 90 check is done, or a check finds the fix did not hold.</Subtle>}
+        ) : (
+          <Small>
+            Nothing has been closed by the data yet. A problem counts here once its day 90 check passes, or a check finds the
+            fix did not hold.
+          </Small>
+        )}
       </Stack>
     </Card>
   );
@@ -87,33 +112,47 @@ export default function OverviewTab({ go }) {
   const empty = data.stages.every((s) => s.count === 0);
 
   return (
-    <Stack space="space.400">
-      <Section title="Where every problem stands">
-        <Columns min={150}>{data.stages.map((s) => <StageCard key={s.id} s={s} />)}</Columns>
+    <Stack gap="xxl">
+      <Section title="Where every problem stands" subtitle="Each problem moves left to right. It only closes when the data proves the fix held.">
+        <Pipeline stages={data.stages} go={go} />
       </Section>
 
       {empty ? (
-        <Notice tone="info" title="No problems yet" actions={[{ key: 'data', text: 'Import data', onClick: () => go('data') }, { key: 'demo', text: 'Try the demo', onClick: () => go('demo') }]}>
-          Import your line data and ClosedLoop checks every station and shift. A station making more bad parts than its
-          normal range opens a CAPA by itself.
-        </Notice>
+        <Card className="cl-empty">
+          <Stack gap="md" style={{ alignItems: 'center' }}>
+            <H2>No problems yet</H2>
+            <P muted>Import your line data and ClosedLoop checks every station and shift. A station making more bad parts than its normal range opens a CAPA by itself.</P>
+            <Row gap="sm">
+              <Button appearance="primary" onClick={() => go('data')}>Import data</Button>
+              <Button onClick={() => go('demo')}>Try the demo</Button>
+            </Row>
+          </Stack>
+        </Card>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(280px, 1fr)', gap: token('space.300'), alignItems: 'start' }}>
-          <Section title="Needs your attention">
+        <div className="cl-split">
+          <Section title="Needs your attention" subtitle={data.attention.length ? `${data.attention.length} item${data.attention.length === 1 ? '' : 's'}` : null}>
             {data.attention.length ? (
-              <Stack space="space.150">{data.attention.map((a) => <AttentionCard key={`${a.kind}-${a.key}`} a={a} />)}</Stack>
-            ) : <Subtle size="medium">Nothing needs you right now. Problems being proven are checked at day 30, 60 and 90.</Subtle>}
+              <Stack gap="md">{data.attention.map((a) => <AttentionCard key={`${a.kind}-${a.key}`} a={a} />)}</Stack>
+            ) : (
+              <Card className="cl-empty">
+                <Stack gap="xs" style={{ alignItems: 'center' }}>
+                  <span className="cl-success"><Icon name="check" size={28} /></span>
+                  <P strong>Nothing needs you right now</P>
+                  <Small>Problems being proven are checked by themselves at day 30, 60 and 90.</Small>
+                </Stack>
+              </Card>
+            )}
           </Section>
-          <Stack space="space.200">
+          <Stack gap="lg">
             {data.chart?.points?.length > 0 && (
               <Card>
-                <Stack space="space.150">
-                  <Stack space="space.025">
-                    <Heading size="xsmall" as="h3">{data.chart.title}</Heading>
-                    <Subtle>{data.chart.sub}</Subtle>
+                <Stack gap="md">
+                  <Stack gap="xs">
+                    <H3>{data.chart.title}</H3>
+                    <Small>{data.chart.sub}</Small>
                   </Stack>
                   <RateChart points={data.chart.points} />
-                  <Subtle>Grey band: the normal range, from the 8 weeks before the spike. Red: weeks outside it.</Subtle>
+                  <Small>Grey band: the normal range, from the 8 weeks before the spike. Red: weeks outside it.</Small>
                 </Stack>
               </Card>
             )}
@@ -121,12 +160,10 @@ export default function OverviewTab({ go }) {
           </Stack>
         </div>
       )}
-      <Box xcss={xcss({ borderBlockStartColor: 'color.border', borderBlockStartStyle: 'solid', borderBlockStartWidth: 'border.width', paddingBlockStart: 'space.200' })}>
-        <Subtle>
-          {data.stationCount} station{data.stationCount === 1 ? '' : 's'} checked · as of {data.asOf}
-          {data.demo ? ' · demo data based on the outside competition dataset (Hosted)' : ''}
-        </Subtle>
-      </Box>
+      <Small faint>
+        {data.stationCount} station{data.stationCount === 1 ? '' : 's'} checked · as of {dateText(data.asOf)}
+        {data.demo ? ' · demo data based on the outside competition dataset (Hosted)' : ''}
+      </Small>
     </Stack>
   );
 }

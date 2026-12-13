@@ -6,24 +6,37 @@
 
 import React, { useEffect, useState } from 'react';
 import { invoke, router } from '@forge/bridge';
-import { ProgressTracker } from '@atlaskit/progress-tracker';
 import Spinner from '@atlaskit/spinner';
 import {
-  Box, Button, Card, Columns, Heading, Inline, LinkButton, Lozenge, Notice, Stack, Subtle, Text, errorText, token, xcss,
+  Button, Card, Columns, Eyebrow, H2, H3, LinkButton, Lozenge, Notice, P, Row, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
 const STEPS = ['Detected', 'Investigating', 'Fixing', 'Proving', 'Closed'];
 
-function Number3({ label, value, unit = 'per 100', sub, look, danger }) {
+function Progress({ index }) {
   return (
-    <Card look={look}>
-      <Stack space="space.025">
-        <Text size="small" color={danger ? 'color.text.danger' : 'color.text.subtle'}>{label}</Text>
-        <Inline space="space.050" alignBlock="baseline">
-          <span style={{ font: token('font.heading.large'), color: token(danger ? 'color.text.danger' : value ? 'color.text' : 'color.text.subtlest') }}>{value ?? 'Not yet'}</span>
-          {value && <Text color={danger ? 'color.text.danger' : 'color.text'}>{unit}</Text>}
-        </Inline>
-        <Text size="small" color={danger ? 'color.text.danger' : 'color.text.subtle'}>{sub ?? '–'}</Text>
+    <div className="cl-progress" role="list" aria-label="Where this problem stands">
+      {STEPS.map((label, i) => (
+        <div key={label} role="listitem" className={i < index ? 'done' : i === index ? 'current' : ''} aria-current={i === index ? 'step' : undefined}>
+          <i />
+          <span>{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NumberCard({ label, value, sub, tone }) {
+  const danger = tone === 'danger';
+  return (
+    <Card tight look={danger ? 'danger' : value ? undefined : 'dashed'}>
+      <Stack gap="xs">
+        <span className={`cl-small ${danger ? 'cl-danger' : 'cl-muted'}`}>{label}</span>
+        <Row gap="xs" baseline>
+          <span className={`cl-metric-sm ${danger ? 'cl-danger' : value ? '' : 'cl-faint'}`}>{value ?? 'Not yet'}</span>
+          {value && <span className={`cl-small ${danger ? 'cl-danger' : 'cl-muted'}`}>per 100</span>}
+        </Row>
+        <span className={`cl-small ${danger ? 'cl-danger' : 'cl-faint'}`}>{sub ?? '–'}</span>
       </Stack>
     </Card>
   );
@@ -31,19 +44,17 @@ function Number3({ label, value, unit = 'per 100', sub, look, danger }) {
 
 function ShiftBars({ rows, own }) {
   return (
-    <Stack space="space.075">
+    <Stack gap="sm">
       {rows.map((r) => {
         const low = r.pct !== null && r.pct < 90;
+        const mine = r.shift === own;
         return (
-          <div key={r.shift} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 44px', alignItems: 'center', gap: token('space.150') }}>
-            <Text weight={r.shift === own ? 'bold' : 'regular'}>Shift {r.shift}</Text>
-            <div
-              role="img" aria-label={`Shift ${r.shift}: ${r.pct ?? 0}% trained (${r.trained} of ${r.active})`}
-              style={{ height: 8, background: token('color.background.neutral'), borderRadius: 4, overflow: 'hidden' }}
-            >
-              <div style={{ width: `${r.pct ?? 0}%`, height: '100%', borderRadius: 4, background: token(low ? 'color.chart.warning.bold' : 'color.chart.success.bold') }} />
+          <div key={r.shift} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 48px', alignItems: 'center', gap: 12 }}>
+            <span className={`cl-small ${mine ? 'cl-strong' : 'cl-muted'}`} style={{ color: mine ? 'var(--cl-text)' : undefined }}>Shift {r.shift}</span>
+            <div className="cl-bar" role="img" aria-label={`Shift ${r.shift}: ${r.pct ?? 0}% trained (${r.trained} of ${r.active})`}>
+              <span style={{ width: `${r.pct ?? 0}%`, background: low ? 'var(--ds-background-warning-bold, #FBC828)' : 'var(--ds-background-success-bold, #5B7F24)' }} />
             </div>
-            <Text weight={r.shift === own ? 'bold' : 'regular'} align="end">{r.pct === null ? '–' : `${r.pct}%`}</Text>
+            <span className={`cl-small cl-num ${mine ? 'cl-strong' : ''}`} style={{ textAlign: 'right' }}>{r.pct === null ? '–' : `${r.pct}%`}</span>
           </div>
         );
       })}
@@ -52,38 +63,30 @@ function ShiftBars({ rows, own }) {
 }
 
 function ChangeBox({ change }) {
-  const line = (bg, tag, tagColor, text, strike) => (
-    <Box xcss={xcss({ backgroundColor: bg, borderRadius: 'radius.medium', padding: 'space.150' })}>
-      <Text>
-        <Text weight="bold" color={tagColor}>{tag} · </Text>
-        <span style={{ textDecoration: strike ? 'line-through' : 'none' }}>{text}</span>
-      </Text>
-    </Box>
-  );
   const pending = change.status === 'PENDING' || change.status === 'DRAFT';
+  const title = pending ? `Proposed change to SOP step ${change.stepNo}`
+    : change.failed ? `Last change to SOP step ${change.stepNo}, which did not hold` : `Change to SOP step ${change.stepNo}`;
   return (
     <Card>
-      <Stack space="space.150">
-        <Inline spread="space-between" alignBlock="center">
-          <Heading size="xsmall" as="h3">{pending ? 'Proposed change' : change.failed ? 'Last change, which did not hold:' : 'Change'} {change.failed ? 'SOP' : 'to SOP'} step {change.stepNo}</Heading>
+      <Stack gap="md">
+        <Row between gap="md">
+          <H3>{title}</H3>
           {change.pageId && <LinkButton onClick={() => router.open(`/wiki/pages/viewpage.action?pageId=${change.pageId}`)}>Open SOP in Confluence</LinkButton>}
-        </Inline>
-        {change.before && line('color.background.danger', 'NOW', 'color.text.danger', change.before, true)}
-        {line('color.background.success', 'NEW', 'color.text.success', change.after, false)}
-        {change.reason && <Text color="color.text.subtle">Why: {change.reason}</Text>}
+        </Row>
+        {change.before && <div className="cl-diff now"><b className="cl-danger">NOW</b><span>{change.before}</span></div>}
+        <div className="cl-diff new"><b className="cl-success">NEW</b>{change.after}</div>
+        {change.reason && <Small>Why: {change.reason}</Small>}
         {pending ? (
-          <Stack space="space.100">
-            <Inline space="space.100">
+          <Stack gap="sm">
+            <Row gap="sm">
               <Button appearance="primary" disabled>Approve and publish</Button>
               <Button disabled>Reject with a reason</Button>
-            </Inline>
-            <Subtle>Approving publishes the new SOP version and sends the training tasks. It comes with milestone 6.</Subtle>
+            </Row>
+            <Small faint>Approving publishes the new SOP version and sends the training tasks. It comes with milestone 6.</Small>
           </Stack>
         ) : change.status === 'APPROVED' ? (
-          <Text color="color.text.success">
-            Published as {change.sopCode} v{change.version}{change.publishedOn ? ` on ${change.publishedOn}` : ''}.
-          </Text>
-        ) : <Text color="color.text.subtle">Rejected.</Text>}
+          <Small><span className={change.failed ? 'cl-muted' : 'cl-success cl-strong'}>Published as {change.sopCode} v{change.version}</span>{change.publishedOn ? ` on ${dateText(change.publishedOn)}` : ''}.</Small>
+        ) : <Small>Rejected.</Small>}
       </Stack>
     </Card>
   );
@@ -93,7 +96,10 @@ export default function CapaPanel() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
-  useEffect(() => { invoke('getCapaPanel').then(setData).catch((e) => setError(errorText(e))); }, []);
+  useEffect(() => {
+    document.documentElement.classList.add('cl-in-panel');
+    invoke('getCapaPanel').then(setData).catch((e) => setError(errorText(e)));
+  }, []);
 
   if (error) return <Notice tone="danger" title="Could not load ClosedLoop">{error}</Notice>;
   if (!data) return <Spinner label="Loading" />;
@@ -102,91 +108,87 @@ export default function CapaPanel() {
   if (data.missing) return <Notice tone="info">ClosedLoop is not tracking {data.key}.</Notice>;
 
   const { headline, numbers, cause, change, proof } = data;
-  const items = STEPS.map((label, i) => ({
-    id: label, label, percentageComplete: i < data.progress ? 100 : 0,
-    status: i < data.progress ? 'visited' : i === data.progress ? 'current' : 'unvisited',
-  }));
 
   return (
-    <Box xcss={xcss({ padding: 'space.050' })}>
-      <Stack space="space.250">
-        <Inline spread="space-between" alignBlock="center">
-          <Text size="small" weight="bold" color="color.text.subtle">CLOSEDLOOP</Text>
-          <Inline space="space.100" alignBlock="center">
-            {data.simulated && <Lozenge appearance="moved">Simulated date {data.asOf}</Lozenge>}
-            <Lozenge appearance={data.stageLozenge.appearance} isBold>{data.stageLozenge.text}</Lozenge>
-          </Inline>
-        </Inline>
+    <div className="cl-panel">
+      <Row between>
+        <Eyebrow>ClosedLoop</Eyebrow>
+        <Row gap="sm">
+          {data.simulated && <Lozenge appearance="moved">Simulated · {dateText(data.asOf)}</Lozenge>}
+          <Lozenge appearance={data.stageLozenge.appearance} isBold>{data.stageLozenge.text}</Lozenge>
+        </Row>
+      </Row>
 
-        <Card look="sunken">
-          <Stack space="space.050">
-            <Heading size="small" as="h2">{headline.title}</Heading>
-            <Text color="color.text.subtle">{headline.sub}</Text>
-          </Stack>
-        </Card>
+      <Stack gap="xs">
+        <H2>{headline.title}</H2>
+        <P muted>{headline.sub}</P>
+      </Stack>
 
-        <ProgressTracker items={items} spacing="compact" label="Where this problem stands" />
+      <Progress index={data.progress} />
 
-        <Columns min={150}>
-          <Number3 label="Normal" value={numbers.normal.value} sub={numbers.normal.sub} />
-          <Number3 label="During the spike" value={numbers.spike.value} sub={numbers.spike.sub} look="danger" danger />
-          <Number3 label="After the fix" value={numbers.after.value} sub={numbers.after.sub} look={numbers.after.value ? 'plain' : 'wait'} />
-        </Columns>
+      <Columns min={150} gap={12}>
+        <NumberCard label="Normal" value={numbers.normal.value} sub={numbers.normal.sub} />
+        <NumberCard label="During the spike" value={numbers.spike.value} sub={numbers.spike.sub} tone="danger" />
+        <NumberCard label="After the fix" value={numbers.after.value} sub={numbers.after.sub} />
+      </Columns>
 
-        <Stack space="space.100">
-          <Heading size="xsmall" as="h3">Likely cause</Heading>
-          {cause.text ? <Text>{cause.text}</Text> : (
-            <Text color="color.text.subtle">Not found yet. Ask the ClosedLoop agent in Rovo Chat why this station's bad parts went up.</Text>
-          )}
-          {cause.proposedBy && <Subtle size="medium">{cause.proposedBy}</Subtle>}
-          {cause.coverage.length > 0 && (
-            <>
+      <Stack gap="sm">
+        <H3>Likely cause</H3>
+        {cause.text ? <P>{cause.text}</P> : (
+          <P muted>Not found yet. Ask the ClosedLoop agent in Rovo Chat why this station’s bad parts went up.</P>
+        )}
+        {cause.proposedBy && <Small>{cause.proposedBy}</Small>}
+        {cause.coverage.length > 0 && (
+          <Card tight>
+            <Stack gap="sm">
               <ShiftBars rows={cause.coverage} own={cause.ownShift?.shift} />
-              {cause.coverageNote && <Subtle>{cause.coverageNote}</Subtle>}
-            </>
-          )}
-        </Stack>
-
-        {change ? <ChangeBox change={change} /> : (
-          <Card look="wait">
-            <Stack space="space.050">
-              <Heading size="xsmall" as="h3">SOP change</Heading>
-              <Subtle size="medium">No change proposed yet. The agent drafts one once the cause is found; a person approves it here.</Subtle>
+              {cause.coverageNote && <Small faint>{cause.coverageNote}</Small>}
             </Stack>
           </Card>
         )}
+      </Stack>
 
-        <Stack space="space.150">
-          <Heading size="xsmall" as="h3">Proof that the fix held</Heading>
-          <Columns min={140}>
-            {proof.days.map((d) => (
-              <Card key={d.day} look={d.badge.text === 'Waiting' ? 'wait' : 'plain'}>
-                <Stack space="space.075">
-                  <Inline spread="space-between" alignBlock="center">
-                    <Text weight="bold">Day {d.day}</Text>
-                    {d.badge.text !== 'Waiting' && <Lozenge appearance={d.badge.appearance}>{d.badge.text}</Lozenge>}
-                  </Inline>
-                  <Text size="small" color="color.text.subtle">{d.badge.text === 'Waiting' && !proof.effectiveDate ? 'Waiting' : d.text}{d.simulated ? ' (simulated)' : ''}</Text>
+      {change ? <ChangeBox change={change} /> : (
+        <Card look="dashed" tight>
+          <Stack gap="xs">
+            <H3>SOP change</H3>
+            <Small>No change proposed yet. The agent drafts one once the cause is found; a person approves it here.</Small>
+          </Stack>
+        </Card>
+      )}
+
+      <Stack gap="md">
+        <H3>Proof that the fix held</H3>
+        <Columns min={140} gap={12}>
+          {proof.days.map((d) => {
+            const waiting = d.badge.text === 'Waiting';
+            return (
+              <Card key={d.day} tight look={waiting ? 'dashed' : undefined}>
+                <Stack gap="xs">
+                  <Row between>
+                    <P strong>Day {d.day}</P>
+                    {!waiting && <Lozenge appearance={d.badge.appearance} isBold>{d.badge.text}</Lozenge>}
+                  </Row>
+                  <Small faint={waiting}>{waiting && !proof.effectiveDate ? 'Waiting' : d.text}{d.simulated ? ' · simulated' : ''}</Small>
                 </Stack>
               </Card>
-            ))}
-          </Columns>
-          {proof.effectiveDate && <Text>{proof.sentence}</Text>}
-          {!proof.effectiveDate && proof.eReason && <Text>The clock has not started: {proof.eReason}</Text>}
-          <Subtle size="medium">{proof.note}</Subtle>
-        </Stack>
-
-        <Box xcss={xcss({ borderBlockStartColor: 'color.border', borderBlockStartStyle: 'solid', borderBlockStartWidth: 'border.width', paddingBlockStart: 'space.150' })}>
-          <Stack space="space.100">
-            <Box><LinkButton onClick={() => setOpen((o) => !o)}>{open ? 'Hide the statistics' : 'Show the statistics'}</LinkButton></Box>
-            {open && (
-              <Stack space="space.075">
-                {data.stats.map((s) => <Text key={s} size="small">{s}</Text>)}
-              </Stack>
-            )}
-          </Stack>
-        </Box>
+            );
+          })}
+        </Columns>
+        {proof.effectiveDate && <P>{proof.sentence}</P>}
+        {!proof.effectiveDate && proof.eReason && <P>The clock has not started: {proof.eReason}</P>}
+        <Small>{proof.note}</Small>
       </Stack>
-    </Box>
+
+      <hr className="cl-divider" />
+      <Stack gap="sm">
+        <div><LinkButton onClick={() => setOpen((o) => !o)}>{open ? 'Hide the statistics' : 'Show the statistics'}</LinkButton></div>
+        {open && (
+          <Card look="sunken" tight>
+            <Stack gap="xs">{data.stats.map((s) => <Small key={s}>{s}</Small>)}</Stack>
+          </Card>
+        )}
+      </Stack>
+    </div>
   );
 }
