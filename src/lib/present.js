@@ -3,6 +3,12 @@
 // is unit-tested and the same everywhere. Never names, only station codes and operator counts.
 
 const DAY_MS = 86_400_000;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** '2027-03-05' -> '5 Mar 2027' (same format as the pages). */
+const longDate = (iso) => {
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+};
 const addDays = (iso, d) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * DAY_MS).toISOString().slice(0, 10);
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
 
@@ -320,7 +326,7 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
     return {
       day,
       badge: verdictBadge(v?.verdict),
-      text: v ? `${per100(v.p1)} per 100` : date ? `On ${date}` : 'Waiting',
+      text: v ? `${per100(v.p1)} per 100` : date ? `On ${longDate(date)}` : 'Waiting',
       simulated: Boolean(v?.simulated),
     };
   });

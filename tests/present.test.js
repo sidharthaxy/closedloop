@@ -149,7 +149,7 @@ describe('capaPanel', () => {
     expect(view.numbers.spike.sub).toBe('Weeks 49 to 51');
     expect(view.numbers.after).toEqual({ value: '2.4', sub: 'Day 30 check' });
     expect(view.proof.days.map((d) => d.badge.text)).toEqual(['Holding', 'Waiting', 'Waiting']);
-    expect(view.proof.days[1].text).toBe('On 2027-03-05');
+    expect(view.proof.days[1].text).toBe('On 5 Mar 2027');
     expect(view.cause.ownShift).toMatchObject({ shift: 'B', pct: 57 });
     expect(view.change.pageId).toBeNull();
     expect(capaPanel({ capa: capa({ rootCauseCategory: 'TRAINING_GAP' }), cfg: CFG, verdicts: [], sopChanges: [], coverage: [] }).cause.proposedBy)
