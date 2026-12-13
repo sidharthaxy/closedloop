@@ -79,7 +79,14 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
         effectiveDate: c.effectiveDate, day: c.effectiveDate && asOf >= c.effectiveDate ? daysBetween(c.effectiveDate, asOf) : null,
       };
     }).filter((r) => r.stage).sort((a, b) => (a.key < b.key ? 1 : -1));
-    const watch = signals.filter((s) => s.status === 'WATCH').slice(0, 20).map((s) => ({
+    // One row per station, shift and week (a week can signal on the total and on a defect code).
+    const seen = new Set();
+    const watch = signals.filter((s) => s.status === 'WATCH').filter((s) => {
+      const k = `${s.stationId}|${s.shift}|${s.weekStart}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, 20).map((s) => ({
       id: s.id, stationCode: s.stationCode, shift: s.shift, week: s.weekStart, defectCode: s.defectCode,
       expected: s.details?.expectedDefects ?? null, defects: s.defects, parts: s.parts,
     }));
