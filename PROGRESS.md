@@ -378,6 +378,27 @@ Known issues / not built yet
 - Imports stay all-or-nothing: with any row to fix, only "Fix the file first" is offered.
 - Not yet looked at live in Jira: the Apps-menu page and the issue panel button on CAPA-1.
 
+## Visual fix — pages restyled to survive Forge's content security policy (4.6.0, 13 Dec 2026)
+Problem (Sidhartha's live screenshots): no card borders, padding or gaps, and badly sized text.
+Root cause: Forge Custom UI's content security policy blocks `<style>` tags injected at runtime. The xcss
+primitives (Box, Stack, Inline, Text) inject their CSS that way, so all of it was dropped. The local screenshots
+were served with no policy, which hid this.
+
+What was built
+- `static/dashboard/src/global.css`: a static design system (cards, type scale, layout, stage colours, tables,
+  chart, panel) on ADS `--ds-*` token variables with fallbacks. A static stylesheet is always allowed.
+- `ui.jsx` and every tab rewritten on those classes; primitives and xcss are no longer used. ADS button, tabs,
+  lozenge, section-message, range and spinner stay.
+- Rate chart colours moved from SVG attributes into CSS classes: `var()` in an attribute rendered black.
+- `permissions.content.styles: [unsafe-inline]` (Forge manifest docs; not an OAuth scope, no admin consent),
+  so the remaining ADS components get their own styles too.
+- The Problems tab lists each watched station-shift-week once. Panel checkpoint dates now read "5 Mar 2027".
+
+How it was checked
+- 187 tests pass; `forge lint` clean; both builds; deployed 4.6.0 (install up to date, no upgrade needed).
+- Local screenshots now served under a Forge-like policy (`style-src 'self'`). Strict and inline modes, light and
+  dark, page and panel.
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
