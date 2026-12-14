@@ -482,6 +482,128 @@ Known issues
     - rank-stations flags stations with fewer than 5 expected bad parts and sorts them last;
     - the prompt leads with stations that made enough parts;
     - the prompt prefers METHOD when the SOP step has no check for the defect.
+  - Fixed in 6.0.0: see "Agent follow-ups" below.
+
+## Agent follow-ups (14 Dec 2026, in 6.0.0)
+What was built
+- Low-volume stations:
+  - rank-stations works out each station's expected bad parts in the window: parts made × its normal rate.
+    The normal rate is its own previous 8 weeks, else the line's.
+  - Stations under 5 expected bad parts are left out of the ranking and listed under `lowVolume`, in both
+    ranking modes.
+  - get-open-signals leaves out WATCH signals and names their stations under `watchOnly`.
+  - New optional inputs `includeLowVolume` and `includeWatch`. The prompt (rule 8) uses them only when asked.
+- METHOD before TRAINING:
+  - New pure `src/engine/stepCheck.js` finds the step behind a defect code (words from the code, e.g.
+    torque, nutrunner, bolt) and checks whether it gives a value or check (Nm, check, verify, gauge, reading ...).
+  - propose-root-cause refuses TRAINING with METHOD_FIRST while that step has no check: "Step 4 of
+    SOP-L2-S35 ("Run the nutrunner on both bolts until it clicks.") gives no torque value or check, so training
+    alone can't fix it ...".
+  - get-sop-steps returns `defectCheck`. Prompt rule 9 has the agent say why in one sentence.
+  - propose-root-cause takes an optional `stepNo`.
+
+How it was checked
+- Two tests in tests/agent.test.js:
+  - L2_S40 at 480 parts (3.5 expected) is left out of both rankings and of the open signals, and shown only
+    when asked;
+  - TRAINING on the fixture's CAPA is refused with METHOD_FIRST and nothing is saved; once step 4 has a torque
+    check, TRAINING is accepted.
+
+## M6 — SOP change approval, training, shift brief (6.0.0, 14 Dec 2026)
+What was built
+- Approve and publish (`src/capa/approval.js`, run by the panel's resolvers as the user who clicked):
+  1. Re-reads the SOP page. If its version is not the draft's `base_version`, the draft becomes STALE, a comment
+     goes on the CAPA, and the panel says "The SOP changed since this was drafted. Ask the agent to redraft."
+     A save in Confluence between the read and the publish (409) is handled the same way.
+  2. Otherwise it claims the draft (DRAFT → PUBLISHING, a guarded UPDATE, so a double click cannot publish twice).
+  3. It changes only the step's Instruction cell and the details Version row (v4 → v5), and publishes page version
+     base + 1 with the message "ClosedLoop CAPA-6, approved by <display name>" (from /rest/api/3/myself).
+  4. It records APPROVED, decided_by, new_version, published_on = working date and the page version, adds a Jira
+     comment, and moves the CAPA to an in-progress status. The panel shows Fixing.
+- Follow-up after approval (idempotent; what was done is stored on the change; the panel has Retry):
+  - one Training task per shift with operators still to train on the new version:
+    - assigned to the shift supervisor;
+    - "Relates" link to the CAPA;
+    - operator ids only;
+  - one published page under Shift briefs: English then Hindi.
+    - It covers what changed (before/after), why (with the numbers), which step, and coverage per shift.
+    - It ends with a sign-off table pre-filled with the operator ids still to train.
+  - The agent's create-training-tasks now runs the same code and returns the tasks and brief.
+  - draft-shift-brief returns the published brief instead of writing a draft.
+- Reject with a reason (at least 10 characters, no operator ids):
+  - REJECTED with the reason, plus a Jira comment;
+  - the CAPA shows Investigating;
+  - get-capa-evidence returns the reason, and the prompt tells the agent to redraft with it in mind.
+- Mark trained (on the panel, after approval):
+  - Per shift, it lists the operator ids still to train on the new version, with checkboxes and "Select all".
+  - It writes `sop_training` rows for the new version: the table training.csv fills, which coverage and the
+    effective date read.
+  - When the CAPA's shift reaches 90%, it queues `runVerification(working date)`. That sets the effective
+    date and posts "clock started", and the panel says so.
+  - When a shift is fully trained, its Jira task moves to Done.
+- Shift supervisors (Setup tab):
+  - per line and shift on the roster, picked with a Jira user search;
+  - stored in setting `supervisors` (`L2|B`);
+  - only that supervisor can mark training for the shift (anyone can while none is set);
+  - tasks without one are created unassigned, with a note.
+- Stage: `problemStage` is Fixing only for an APPROVED change. A draft, a rejected or stale draft, or an agent
+  proposal is Investigating. The panel shows the agent's latest proposal as the likely cause ("Proposed by the
+  ClosedLoop agent · method, not “operator error”"), as in the design.
+- Panel coverage fix:
+  - Before approval it is on the version in force (v4).
+  - After approval it is on the new version.
+  - Before, a draft without a version counted everyone as trained.
+- Batches:
+  - Proposals, drafts, training-task rows and marked training carry the CAPA's import batch.
+  - Undo removes them, and deletes the shift brief pages ClosedLoop published for that batch.
+- Migrations v056–v061: sop_changes.published_version, brief_page_id, follow_up_json; training.batch_id;
+  root_cause_proposals.batch_id; sop_training.marked_by.
+- New scope `read:jira-user` (classic, granted by the installing user, no admin), checked with
+  get-api-required-scopes. It covers /myself and /user/assignable/search.
+- Other endpoints, all checked with the Forge MCP and already in scope:
+  - PUT /wiki/api/v2/pages/{id}: write:page:confluence; body {id, status, title, body, version{number, message}},
+    where number = current + 1;
+  - GET /wiki/api/v2/pages?space-id&title: read:page:confluence;
+  - POST /rest/api/3/issueLink: write:jira-work.
+
+How it was checked
+- `npm test` 222 pass. New tests/approval.test.js, 7 tests:
+  - the page edit changes only step 4's instruction and the Version row ("$&" and markup safe; a new last step;
+    a bad step number);
+  - approve:
+    - publishes version 4 with "ClosedLoop CAPA-6, approved by Sam Rivera" and records v5;
+    - creates two tasks (shift B's assigned to its supervisor, ids only, both linked);
+    - publishes the EN + HI brief;
+    - reaches Fixing;
+    - a re-run creates nothing; a second Approve is refused;
+  - stale: a different page version publishes nothing, gives the exact message, and the CAPA stays Investigating;
+  - a 409 at publish counts as stale;
+  - reject:
+    - needs a reason;
+    - gives REJECTED with the reason;
+    - shows Investigating;
+    - the reason is in get-capa-evidence;
+  - mark trained:
+    - someone other than the supervisor is refused, and so are ids not on the roster;
+    - 6 of 7 on shift B does not start the clock;
+    - 7 of 7 queues verification and closes shift B's task;
+    - effectiveDateFor on the same rows gives E = the working date;
+  - mark trained is refused before approval.
+  - problemStage and the Overview counts were updated for "Fixing only when approved".
+- `forge lint` clean (one approval: the major version). Both Vite builds. Deployed 6.0.0 with the major-version
+  approval; `forge install --upgrade` (Jira + Confluence, up to date). Logs:
+  `[setup] applied=[v056…v061] missing=[]`.
+- Not yet checked live: the done criteria on CAPA-6 need clicks in Jira (steps in "Next step").
+
+Known issues
+- With 7 operators on shift B, 90% means all 7 (ceil 6.3), so "Mark trained" must cover the whole shift.
+- The agent fixture has no weeks after today, so the day 30/60/90 checks of CAPA-6 come out NOT_ENOUGH_DATA.
+  The demo factory (M8) brings post-fix data.
+- The `training` table keys tasks by CAPA and operator. After a reopen, a second approved change reuses an
+  operator's row (task key and status are overwritten), which is fine for one open change at a time.
+- Undo leaves the Jira training tasks (issues are never deleted) and, for a real SOP page, the published version.
+- The rejected reason, the approver and the supervisor names show in Jira comments and on the panel. Operator
+  names are never stored.
 
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
@@ -531,7 +653,18 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M5 deployed (5.0.0). Messages 1 to 3 pass live. The agent fixture (CAPA-6) is still loaded: run messages 4 to 6
-at the final rehearsal, then Undo the fixture import on the Data tab. Open: the two prompt and ranking fixes
-under Known issues. Still to do on the site: clear L2_S32
-(re-import both m4 pairs and undo the new imports). No M6 work until Sidhartha says so.
+6.0.0 deployed. Live check of M6 on CAPA-6 (the fixture is still loaded). Steps for Sidhartha:
+1. Setup tab → Shift supervisors → Line 2 · Shift B → Set → pick yourself.
+2. In Rovo Chat on CAPA-6, ask the agent to investigate and draft the change to step 4. It should propose METHOD,
+   not TRAINING. Open CAPA-6: the panel shows Investigating, NOW/NEW and the two buttons.
+3. Stale: edit the SOP-L2-S35 page in Confluence and save, then click Approve and publish. You should see "The SOP
+   changed since this was drafted. Ask the agent to redraft." Ask the agent to redraft.
+4. Reject: click Reject with a reason and enter a reason. The CAPA stays Investigating; ask the agent for the
+   evidence and it quotes the reason. Ask it to redraft.
+5. Approve and publish: Confluence shows v5 with the message "ClosedLoop CAPA-6, approved by <you>". Two Training
+   tasks and "Shift brief · CAPA-6 · SOP-L2-S35 v5 step 4" (English and Hindi) appear, the panel shows Fixing
+   and "Published as SOP-L2-S35 v5".
+6. Training card → Mark shift B trained → Select all → Mark 7 trained. After a moment (refresh) the panel says the
+   proof clock started and the CAPA gets the "clock started" comment. The slider can then run day 30/60/90.
+Then undo the fixture before recording the video (M8). Still to do on the site: clear L2_S32. No M7/M8 work until
+Sidhartha says so.
