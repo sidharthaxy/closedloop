@@ -605,6 +605,79 @@ Known issues
 - The rejected reason, the approver and the supervisor names show in Jira comments and on the panel. Operator
   names are never stored.
 
+## M6 live check and fixes (6.2.0, 14 Dec 2026)
+
+Live check on CAPA-6 (Sidhartha, 14 Dec 2026), all M6 done criteria met:
+- the agent proposed METHOD and drafted step 4;
+- reject with a reason: the agent quoted it and redrafted without the invented value;
+- stale: an edit to the SOP page made Approve publish nothing, with the stale message;
+- approve: SOP-L2-S35 v5 published, CAPA-7 (shift A) and CAPA-8 (shift B, assigned) created, brief published;
+- mark shift B trained (7 of 7): CAPA-8 moved to Done, the comment "Verification clock started: effective date
+  2026-12-14", checks on 13 Jan, 12 Feb and 14 Mar 2027.
+
+Found in that check, and fixed:
+1. CAPA status stayed To Do after approval, with nothing logged (the panel said Proving).
+   - The panel's move now raises a reason that names the status and what Jira offered.
+   - The move is part of the saved follow-up: the panel shows "Jira status couldn't be moved to In Progress:
+     <reason>" with Retry. It moves only from To Do, so a Retry never pulls a closed CAPA back.
+   - Only a person's click moves it (Approve, Retry); the agent's create-training-tasks never does, and keeps the
+     reason on show.
+   - Follow-ups approved under 6.0.x (CAPA-6) show a Retry for the move.
+   - verify.js logs a warning when it cannot move a CAPA.
+   - New Setup check "CAPAs and training tasks can move To Do → In Progress → Done": reads the workflow with
+     POST /rest/api/3/workflows (manage:jira-configuration, already granted; checked with the Forge MCP) and checks
+     the path through global and directed transitions. It reports a missing transition ("Needs a Jira admin") and
+     never edits the workflow, which can be shared with other projects.
+   - The cause on CAPA-6 is still unconfirmed: Setup's new check or the panel's Retry will name it.
+2. The agent invented "25 Nm ± 2 Nm".
+   - draft-sop-change refuses a number with a unit (Nm, mm, °C, %, s, bar, …; ranges and "±" tolerances
+     included) that is not in the current SOP page or in the figures of the cited CAPA evidence
+     (UNSOURCED_NUMBER). The message tells the agent to refer to the part drawing or the spec.
+   - Prompt rule 11 says the same. Code: src/engine/quantities.js.
+3. "Per Rule 9" in the agent's comment.
+   - propose-root-cause and draft-sop-change refuse text that cites rule numbers, "my instructions", the system
+     prompt, action error codes or result field names (INTERNAL_REFERENCE). Western Electric and other
+     control-chart rule names are allowed.
+   - Prompt rule 12. Rule 9 no longer names its error code.
+4. Notices shown twice ("Not published", "Shift B reached 90%").
+   - After a click the panel keeps only errors and warnings; success shows once, as the reloaded state.
+   - The panel reloads after a refused decision too.
+5. Shift brief.
+   - English first; the Hindi in a Confluence expand section titled "हिन्दी (Hindi)".
+   - One sign-off table with two-language headers ("Operator ID / ऑपरेटर ID").
+   - New briefs only: the CAPA-6 brief published under 6.0.0 keeps its old layout.
+6. No "refresh in a moment". After Shift B reaches 90% (or while someone else is publishing), the panel polls every
+   2.5 s until the effective date and the day 30/60/90 dates arrive. After 60 s it shows "Still working" with
+   "Check again".
+7. A training task with no shift supervisor shows "No supervisor for Shift A. Set one in Setup to assign this
+   task", and the Setup link opens the ClosedLoop page on its Setup tab (router.navigate to the global page with
+   path /setup, read with view.createHistory).
+   - Setting a supervisor now also assigns that line and shift's waiting training tasks (PUT issue assignee,
+     write:jira-work, as the user) and records it; Setup says which tasks it assigned.
+8. Icons: the page hung on Jira's skeleton and the icons were broken because the home router's DNS cannot resolve
+   *.cdn.prod.atlassian-dev.net (Forge Custom UI files); public DNS can. With Cloudflare WARP on, the page loads.
+   The icon file is a valid SVG and the agent's icon (same kind of resource) shows in Rovo.
+
+How it was checked
+- `npm test` 231 pass (was 222). New tests:
+  - the "25Nm ± 2Nm" draft and "25 ± 2 N·m" are refused; a drawing reference and a cited spike rate pass;
+  - "Per Rule 9" and other internal references are refused; "Western Electric rules 1 to 3" passes;
+  - the workflow check finds the path through global or directed transitions, and names a missing one;
+  - Setup reports a missing To Do → In Progress and writes nothing;
+  - the no-transition reason names what Jira offered;
+  - a stuck status is saved with its reason, kept by the agent's follow-up, moved once by Retry;
+  - setting shift A's supervisor assigns CAPA-101 only, once;
+  - the brief shows English, Hindi in the expand section, and one sign-off table after it;
+  - the panel data asks to poll until the effective date is set, and flags tasks saved in the old wording.
+- `forge lint`: no issues. Both Vite builds. No manifest change. Deployed 6.2.0 (minor, the site picks it up).
+- Not yet checked live: the panel's Retry on CAPA-6, Setup's workflow check on the site, the Setup link, the
+  icons with WARP on.
+
+Known issues
+- If the workflow really lacks To Do → In Progress, a Jira admin must add it; ClosedLoop only reports it.
+- The quantity check knows CAPA rates from cited evidence, not training percentages: a step quoting a coverage
+  figure would be refused (unlikely in an SOP step).
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -653,18 +726,13 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-6.0.0 deployed. Live check of M6 on CAPA-6 (the fixture is still loaded). Steps for Sidhartha:
-1. Setup tab → Shift supervisors → Line 2 · Shift B → Set → pick yourself.
-2. In Rovo Chat on CAPA-6, ask the agent to investigate and draft the change to step 4. It should propose METHOD,
-   not TRAINING. Open CAPA-6: the panel shows Investigating, NOW/NEW and the two buttons.
-3. Stale: edit the SOP-L2-S35 page in Confluence and save, then click Approve and publish. You should see "The SOP
-   changed since this was drafted. Ask the agent to redraft." Ask the agent to redraft.
-4. Reject: click Reject with a reason and enter a reason. The CAPA stays Investigating; ask the agent for the
-   evidence and it quotes the reason. Ask it to redraft.
-5. Approve and publish: Confluence shows v5 with the message "ClosedLoop CAPA-6, approved by <you>". Two Training
-   tasks and "Shift brief · CAPA-6 · SOP-L2-S35 v5 step 4" (English and Hindi) appear, the panel shows Fixing
-   and "Published as SOP-L2-S35 v5".
-6. Training card → Mark shift B trained → Select all → Mark 7 trained. After a moment (refresh) the panel says the
-   proof clock started and the CAPA gets the "clock started" comment. The slider can then run day 30/60/90.
+6.2.0 deployed. With Cloudflare WARP on, Sidhartha checks:
+1. CAPA-6 panel → "Some follow-up steps did not finish" → Retry. Either the status moves to In Progress, or the
+   panel says why ("Jira status couldn't be moved to In Progress: …").
+2. Setup tab → Run setup: the new workflow line is Done, or names the missing transition.
+3. CAPA-6 panel: "No supervisor for Shift A. Set one in Setup…" → the link opens Setup. Setting a Line 2 · Shift A
+   supervisor assigns CAPA-7.
+4. The ClosedLoop icon in the sidebar and on the issue view.
+5. Optional: a fresh agent draft no longer says "Rule 9" and does not invent a value.
 Then undo the fixture before recording the video (M8). Still to do on the site: clear L2_S32. No M7/M8 work until
 Sidhartha says so.
