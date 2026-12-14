@@ -380,6 +380,9 @@ export const MIGRATIONS = [
   ['v060_proposals_add_batch', 'ALTER TABLE root_cause_proposals ADD COLUMN batch_id VARCHAR(64) NULL'],
   // Who marked an operator trained on the CAPA panel (null for training.csv rows).
   ['v061_sop_training_add_marked_by', 'ALTER TABLE sop_training ADD COLUMN marked_by VARCHAR(128) NULL'],
+  // ---- M8: demo factory. Stations, signals and verdicts carry demo; stations also the demo batch ----
+  ['v062_stations_add_batch', 'ALTER TABLE stations ADD COLUMN batch_id VARCHAR(64) NULL'],
+  ['v063_capas_batch_index', 'CREATE INDEX idx_capas_batch ON capas (batch_id)'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */

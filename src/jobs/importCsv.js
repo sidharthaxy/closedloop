@@ -245,7 +245,7 @@ export async function finishImport(imp, db, today) {
     return false;
   }
   await db.updateImport(id, { status: 'WRITING', rows_to_write: plan.write.length });
-  const stationsCreated = await writePlan(kind, plan, state, db, batchId, async (written) => {
+  const stationsCreated = await writePlan(kind, plan, state, db, { batchId, demo: isTrue(imp.demo) }, async (written) => {
     await db.updateImport(id, { rows_written: written });
   });
 
@@ -345,8 +345,11 @@ async function loadState(kind, rows, db, pendingLine = []) {
   throw new Error(`Unknown import kind: ${kind}`);
 }
 
-/** Writes the plan in slices, reporting progress. Returns the number of stations created. */
-async function writePlan(kind, plan, state, db, batchId, progress) {
+/**
+ * Writes the plan in slices, reporting progress. Returns the number of stations created.
+ * tag: { batchId, demo }. A demo-factory import tags every row, line and station it writes demo.
+ */
+async function writePlan(kind, plan, state, db, { batchId, demo }, progress) {
   const { byCode } = state;
   let created = 0;
 
@@ -357,10 +360,10 @@ async function writePlan(kind, plan, state, db, batchId, progress) {
       const lines = new Map((await db.loadLines()).filter((l) => l.code).map((l) => [l.code, l.id]));
       const lineOf = new Map(plan.write.map((r) => [r.station, r.lineCode]));
       const newLines = [...new Set(newCodes.map((c) => lineOf.get(c)))].filter((l) => !lines.has(l))
-        .map((code) => ({ id: randomUUID(), code, name: `Line ${code.slice(1)}` }));
+        .map((code) => ({ id: randomUUID(), code, name: `Line ${code.slice(1)}`, demo }));
       if (newLines.length) await db.insertLines(newLines);
       for (const l of newLines) lines.set(l.code, l.id);
-      const newStations = newCodes.map((code) => ({ id: randomUUID(), lineId: lines.get(lineOf.get(code)), code }));
+      const newStations = newCodes.map((code) => ({ id: randomUUID(), lineId: lines.get(lineOf.get(code)), code, demo, batchId }));
       await db.insertStations(newStations);
       // Re-read so ids are the stored ones even if a station appeared meanwhile.
       for (const s of await db.loadStations()) byCode.set(s.code, s);
@@ -389,7 +392,7 @@ async function writePlan(kind, plan, state, db, batchId, progress) {
         return { stationId: idOf(station), week, shift };
       });
       const rows = keys.flatMap((k) => byKey.get(k) ?? []).map((r) => ({ ...r, stationId: idOf(r.station) }));
-      await db.replaceDefects(keyRows, rows, batchId);
+      await db.replaceDefects(keyRows, rows, batchId, demo);
       written += rows.length;
       await progress(written);
     }
@@ -398,9 +401,9 @@ async function writePlan(kind, plan, state, db, batchId, progress) {
 
   for (let i = 0; i < plan.write.length; i += WRITE_SLICE) {
     const slice = plan.write.slice(i, i + WRITE_SLICE);
-    if (kind === 'line') await db.upsertProduction(slice.map((r) => ({ ...r, stationId: idOf(r.station) })), batchId);
-    else if (kind === 'roster') await db.upsertRoster(slice.map((r) => ({ ...r, stationId: idOf(r.station) })), batchId);
-    else if (kind === 'training') await db.upsertTraining(slice, batchId);
+    if (kind === 'line') await db.upsertProduction(slice.map((r) => ({ ...r, stationId: idOf(r.station) })), batchId, demo);
+    else if (kind === 'roster') await db.upsertRoster(slice.map((r) => ({ ...r, stationId: idOf(r.station) })), batchId, demo);
+    else if (kind === 'training') await db.upsertTraining(slice, batchId, demo);
     written += slice.length;
     await progress(written);
   }

@@ -23,10 +23,13 @@ const date = (v) => (v === null || v === undefined ? null : isoDate(v));
 
 // ---------- weekly data ----------
 
-/** Stations with the last week detection evaluated: [{ id, code, scannedThrough }]. */
+/** Stations with the last week detection evaluated: [{ id, code, lineId, scannedThrough, demo, batchId }]. */
 export async function loadStations() {
-  const r = await run('SELECT id, code, line_id, scanned_through FROM stations');
-  return r.rows.map((x) => ({ id: x.id, code: x.code, lineId: x.line_id, scannedThrough: date(x.scanned_through) }));
+  const r = await run('SELECT id, code, line_id, scanned_through, demo, batch_id FROM stations');
+  return r.rows.map((x) => ({
+    id: x.id, code: x.code, lineId: x.line_id, scannedThrough: date(x.scanned_through),
+    demo: x.demo === true || Number(x.demo) === 1, batchId: x.batch_id ?? null,
+  }));
 }
 
 export async function setScannedThrough(stationId, week) {
@@ -129,6 +132,7 @@ const CAPA_UPDATABLE = {
   stage: 'stage', effectiveDate: 'effective_date', eReason: 'e_reason', sopPageId: 'sop_page_id',
   sopVersionAtE: 'sop_version_at_e', reopenCount: 'reopen_count', lastReopenOn: 'last_reopen_on',
   escalated: 'escalated', outcome: 'outcome', closedOn: 'closed_on',
+  rootCauseCategory: 'root_cause_category', systemicCause: 'systemic_cause',
 };
 
 /** Updates the named CAPA fields (whitelisted). */

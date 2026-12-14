@@ -16,8 +16,10 @@ const affected = (r) => Number(r?.rows?.affectedRows ?? 0);
 
 /** The imports of a batch: [{ id, kind, fileName, status }]. */
 export async function importsOfBatch(batchId) {
-  const r = await run('SELECT id, kind, file_name, status, batch_id FROM imports WHERE batch_id = ? OR (batch_id IS NULL AND id = ?)', [batchId, batchId]);
-  return r.rows.map((x) => ({ id: x.id, kind: x.kind, fileName: x.file_name, status: x.status, batchId: x.batch_id ?? null }));
+  const r = await run('SELECT id, kind, file_name, status, batch_id, demo FROM imports WHERE batch_id = ? OR (batch_id IS NULL AND id = ?)', [batchId, batchId]);
+  return r.rows.map((x) => ({
+    id: x.id, kind: x.kind, fileName: x.file_name, status: x.status, batchId: x.batch_id ?? null, demo: x.demo === true || Number(x.demo) === 1,
+  }));
 }
 
 /** Stations with rows of this batch (line data, defects or roster). */

@@ -32,7 +32,7 @@ export const BATCH_SIZE = 5;
 export const RUN_KEY = 'verification.run';
 const HISTORY_DAYS = 728;
 
-const defaultDeps = () => ({
+export const defaultDeps = () => ({
   db: sqlDb,
   jira: capaJiraClient,
   getSetting,
@@ -224,7 +224,7 @@ async function verifyCapa(capa, ctx, { db, jira }) {
         moved: ev.moved, joint: ev.joint, next: ev.next, action: d.action, stage, runAsOf: asOf,
       },
       simulated: Boolean(simulated),
-      demo: false,
+      demo: Boolean(capa.demo),
     });
 
     const fields = { stage, reopenCount: d.reopenCount };

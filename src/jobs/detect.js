@@ -51,7 +51,7 @@ export async function loadConfig(get = getSetting) {
   };
 }
 
-const defaultDeps = () => ({
+export const defaultDeps = () => ({
   db: sqlDb,
   jira: capaJiraClient,
   loadConfig: () => loadConfig(),
@@ -75,7 +75,8 @@ export function exclusionsFor(stationCapas) {
     });
 }
 
-function signalRow(stationId, stationCode, s, status, capaKey) {
+function signalRow(station, s, status, capaKey) {
+  const { id: stationId, code: stationCode } = station;
   return {
     id: s.id,
     stationId,
@@ -99,13 +100,15 @@ function signalRow(stationId, stationCode, s, status, capaKey) {
       baseline: s.baseline,
       capa: s.capa,
     },
+    demo: Boolean(station.demo),
   };
 }
 
-const capaRecord = (issueKey, stationId, s) => ({
+// A CAPA opened at a demo-factory station is demo data of that station's batch (Remove demo data).
+const capaRecord = (issueKey, station, s) => ({
   issueKey,
-  stationId,
-  stationCode: s.stationCode ?? s.details?.stationCode ?? null,
+  stationId: station.id,
+  stationCode: station.code ?? s.details?.stationCode ?? null,
   defectCode: s.defectCode,
   shift: s.shift,
   stage: STAGE.INVESTIGATE,
@@ -118,16 +121,20 @@ const capaRecord = (issueKey, stationId, s) => ({
   spikeN: s.capa.spikeN,
   spikeX: s.capa.spikeX,
   ps: s.capa.ps,
-  demo: false,
+  demo: Boolean(station.demo),
+  batchId: station.demo ? station.batchId ?? null : null,
 });
 
 /** Finishes or drops CAPA claims left by a run that stopped half way. */
 async function recoverOpeners(cfg, { db, jira }, summary) {
-  for (const s of await db.loadOpeningSignals()) {
+  const opening = await db.loadOpeningSignals();
+  const stations = opening.length ? new Map((await db.loadStations()).map((x) => [x.id, x])) : new Map();
+  for (const s of opening) {
     const found = await jira.findIssueForSignal(cfg.projectKey, s.id);
     if (found) {
       const sig = { ...s, capa: s.details.capa, baseline: s.details.baseline };
-      await db.insertCapa(capaRecord(found.key, s.stationId, sig));
+      const station = stations.get(s.stationId) ?? { id: s.stationId, code: s.details?.stationCode ?? null };
+      await db.insertCapa(capaRecord(found.key, station, sig));
       await db.updateSignal(s.id, { status: 'CAPA', capaKey: found.key });
       summary.recovered.push(found.key);
     } else {
@@ -184,9 +191,9 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
       signals: members,
       signalId: s.id,
       settings: { minExpected: cfg.minExpected, baselineWeeks: cfg.baselineWeeks },
-      demo: false,
+      demo: Boolean(station.demo),
     };
-    await db.insertSignal(signalRow(station.id, station.code, s, 'OPENING', null));
+    await db.insertSignal(signalRow(station, s, 'OPENING', null));
     const issue = await jira.createIssue({
       projectKey: cfg.projectKey,
       issueTypeId: cfg.issueTypeId,
@@ -194,10 +201,10 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
       description: capaDescription(c),
       property: capaProperty(c),
     });
-    await db.insertCapa(capaRecord(issue.key, station.id, { ...s, stationCode: station.code }));
+    await db.insertCapa(capaRecord(issue.key, station, s));
     await db.updateSignal(s.id, { status: 'CAPA', capaKey: issue.key });
-    for (const m of members.slice(1)) await db.insertSignal(signalRow(station.id, station.code, m, 'ATTACHED', issue.key));
-    stationCapas.push({ ...capaRecord(issue.key, station.id, { ...s, stationCode: station.code }) });
+    for (const m of members.slice(1)) await db.insertSignal(signalRow(station, m, 'ATTACHED', issue.key));
+    stationCapas.push({ ...capaRecord(issue.key, station, s) });
     summary.created.push({ key: issue.key, station: station.code, shift: s.shift, defectCode: s.defectCode, week: s.weekStart });
   }
 
@@ -232,7 +239,7 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
       await db.setCapaStage(key, STAGE.DELETED);
       throw new Error(`CAPA ${key} was deleted in Jira; its signals will be evaluated again`);
     }
-    for (const s of sigs) await db.insertSignal(signalRow(station.id, station.code, s, 'ATTACHED', key));
+    for (const s of sigs) await db.insertSignal(signalRow(station, s, 'ATTACHED', key));
     if (spike) {
       await db.updateCapaSpike(key, spike);
       Object.assign(capa, spike);
@@ -241,7 +248,7 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
   }
 
   for (const a of actions.filter((x) => x.type === 'watch')) {
-    await db.insertSignal(signalRow(station.id, station.code, a.signal, 'WATCH', null));
+    await db.insertSignal(signalRow(station, a.signal, 'WATCH', null));
     summary.watch.push({ station: station.code, shift: a.signal.shift, series: a.signal.seriesCode, defectCode: a.signal.defectCode, week: a.signal.weekStart });
   }
 

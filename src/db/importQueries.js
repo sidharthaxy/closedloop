@@ -59,12 +59,12 @@ const IMPORT_COLUMNS = new Set([
   'rows_unchanged', 'rows_removed', 'stations_created', 'error_count', 'errors_json', 'message', 'check_only', 'found',
 ]);
 
-export async function createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING', checkOnly = false }) {
+export async function createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING', checkOnly = false, demo = false }) {
   const now = nowUtc();
   await run(
-    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, run_detection, batch_id, check_only, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, kind, fileName, header, status, totalChunks, createdBy, runDetection ? 1 : 0, batchId ?? id, checkOnly ? 1 : 0, now, now],
+    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, run_detection, batch_id, check_only, demo, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, kind, fileName, header, status, totalChunks, createdBy, runDetection ? 1 : 0, batchId ?? id, checkOnly ? 1 : 0, demo ? 1 : 0, now, now],
   );
 }
 
@@ -87,7 +87,7 @@ export async function listImports(limit = 10) {
   const r = await run(
     `SELECT id, kind, file_name, status, total_chunks, chunks_received, rows_total, rows_written, rows_new,
             rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, batch_id, found, run_detection,
-            check_only, created_at, updated_at
+            check_only, demo, created_at, updated_at
      FROM imports WHERE check_only = FALSE AND status <> 'CANCELLED' ORDER BY created_at DESC LIMIT ${n}`,
   );
   return r.rows;
@@ -139,13 +139,14 @@ export async function loadStations() {
   return r.rows.map((x) => ({ id: x.id, code: x.code, lineId: x.line_id }));
 }
 
+/** Lines and stations a demo-factory import creates carry demo = TRUE (stations also its batch). */
 export async function insertLines(rows) {
-  await bulkUpsert('`lines`', ['id', 'code', 'name', 'demo'], rows.map((l) => [l.id, l.code, l.name, 0]), []);
+  await bulkUpsert('`lines`', ['id', 'code', 'name', 'demo'], rows.map((l) => [l.id, l.code, l.name, l.demo ? 1 : 0]), []);
 }
 
 export async function insertStations(rows) {
-  await bulkUpsert('stations', ['id', 'line_id', 'code', 'name', 'demo'],
-    rows.map((s) => [s.id, s.lineId, s.code, null, 0]), []);
+  await bulkUpsert('stations', ['id', 'line_id', 'code', 'name', 'demo', 'batch_id'],
+    rows.map((s) => [s.id, s.lineId, s.code, null, s.demo ? 1 : 0, s.demo ? s.batchId ?? null : null]), []);
 }
 
 // ---------- weekly data ----------
@@ -182,20 +183,20 @@ export async function loadDefects(stationIds, from, to) {
   return out;
 }
 
-export async function upsertProduction(rows, batchId = null) {
+export async function upsertProduction(rows, batchId = null, demo = false) {
   await bulkUpsert('production_weekly', ['station_id', 'week_start', 'shift', 'parts', 'defects', 'source', 'demo', 'batch_id'],
-    rows.map((r) => [r.stationId, r.week, r.shift, r.parts, r.defects, 'csv', 0, batchId]), ['parts', 'defects', 'batch_id']);
+    rows.map((r) => [r.stationId, r.week, r.shift, r.parts, r.defects, 'csv', demo ? 1 : 0, batchId]), ['parts', 'defects', 'batch_id']);
 }
 
 /** Deletes the CSV breakdown of each station-week-shift in keys, then inserts rows. */
-export async function replaceDefects(keys, rows, batchId = null) {
+export async function replaceDefects(keys, rows, batchId = null, demo = false) {
   for (const batch of chunked(keys, 200)) {
     const where = batch.map(() => '(station_id = ? AND week_start = ? AND shift = ?)').join(' OR ');
     await run(`DELETE FROM defects_weekly WHERE source = 'csv' AND (${where})`,
       batch.flatMap((k) => [k.stationId, k.week, k.shift]));
   }
   await bulkUpsert('defects_weekly', ['station_id', 'week_start', 'shift', 'defect_code', 'defects', 'source', 'demo', 'batch_id'],
-    rows.map((r) => [r.stationId, r.week, r.shift, r.defectCode, r.defects, 'csv', 0, batchId]), ['defects', 'batch_id']);
+    rows.map((r) => [r.stationId, r.week, r.shift, r.defectCode, r.defects, 'csv', demo ? 1 : 0, batchId]), ['defects', 'batch_id']);
 }
 
 // ---------- roster and training ----------
@@ -205,9 +206,9 @@ export async function loadRoster() {
   return r.rows.map((x) => ({ operator: x.operator_id, stationId: x.station_id, shift: x.shift, active: asBool(x.active), batchId: x.batch_id ?? null }));
 }
 
-export async function upsertRoster(rows, batchId = null) {
+export async function upsertRoster(rows, batchId = null, demo = false) {
   await bulkUpsert('roster', ['operator_id', 'station_id', 'shift', 'active', 'demo', 'batch_id'],
-    rows.map((r) => [r.operator, r.stationId, r.shift, r.active ? 1 : 0, 0, batchId]), ['active', 'batch_id']);
+    rows.map((r) => [r.operator, r.stationId, r.shift, r.active ? 1 : 0, demo ? 1 : 0, batchId]), ['active', 'batch_id']);
 }
 
 export async function loadTraining() {
@@ -217,9 +218,9 @@ export async function loadTraining() {
   }));
 }
 
-export async function upsertTraining(rows, batchId = null) {
+export async function upsertTraining(rows, batchId = null, demo = false) {
   await bulkUpsert('sop_training', ['operator_id', 'sop_code', 'sop_version', 'completed_on', 'demo', 'batch_id'],
-    rows.map((r) => [r.operator, r.sop, r.version, r.completedOn, 0, batchId]), ['completed_on', 'batch_id']);
+    rows.map((r) => [r.operator, r.sop, r.version, r.completedOn, demo ? 1 : 0, batchId]), ['completed_on', 'batch_id']);
 }
 
 // ---------- summary for the Data tab ----------
