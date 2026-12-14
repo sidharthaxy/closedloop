@@ -57,6 +57,11 @@ modules:
           type: string
           required: false
           description: Optional line code such as L2 or "Line 2". Leave empty for every line.
+        includeWatch:
+          title: Include watch signals
+          type: boolean
+          required: false
+          description: Only when the user asks about watched stations. Adds WATCH signals (too few parts for a CAPA).
     - key: rank-stations
       name: Rank stations
       function: act-rank-stations
@@ -73,6 +78,11 @@ modules:
           type: integer
           required: false
           description: How many recent weeks of line data to rank on (1 to 26). Default 4, about a month.
+        includeLowVolume:
+          title: Include low-volume stations
+          type: boolean
+          required: false
+          description: Only when the user asks about them. Ranks stations with fewer than 5 bad parts expected too.
     - key: get-capa-evidence
       name: Get CAPA evidence
       function: act-capa-evidence
@@ -104,7 +114,7 @@ modules:
       name: Propose root cause
       function: act-root-cause
       actionVerb: UPDATE
-      description: "Saves a proposed root cause for people to review and comments it on the CAPA. Rejected for operator or human error without a systemic cause, blame-only causes, causes tried before a reopen, or training proposed twice."
+      description: "Saves a proposed root cause for review and comments it on the CAPA. Rejected for operator error without a systemic cause, blame-only causes, causes tried before a reopen, training twice, or training while the SOP step has no check."
       inputs:
         capaKey:
           title: CAPA key
@@ -126,6 +136,11 @@ modules:
           type: string
           required: true
           description: Why, with the numbers from the actions and where each came from.
+        stepNo:
+          title: SOP step
+          type: integer
+          required: false
+          description: The SOP step behind the defect, if known from get-sop-steps.
     - key: draft-sop-change
       name: Draft SOP change
       function: act-draft-sop

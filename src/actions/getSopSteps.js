@@ -6,6 +6,7 @@ import * as sqlDb from '../db/agentQueries.js';
 import { qmsSpace, sopClient } from '../confluence/sop.js';
 import { readSop } from '../confluence/sopTable.js';
 import { evidenceId } from '../engine/evidence.js';
+import { stepCheck } from '../engine/stepCheck.js';
 import { action, fail, workingDate } from './common.js';
 import { capaKeyFrom } from './views.js';
 import { findCapa, sopOf } from './capaData.js';
@@ -52,6 +53,7 @@ export async function getSopStepsBody(payload, _ctx, deps = {}) {
     sopCode: r.sopCode,
     details: r.sop.details,
     steps: r.sop.steps.map((s) => ({ ...s, evidenceId: evidenceId.sopStep(r.page.id, s.stepNo) })),
+    defectCheck: capa ? stepCheck(r.sop.steps, capa.defectCode) : null,
     source: ['Confluence page (current version, read as you)'],
   };
 }

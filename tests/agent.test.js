@@ -12,6 +12,7 @@ import { detectJob } from '../src/jobs/detect.js';
 import { capaKeyFrom, coverage, lineCode, openSignals, rankStations, scorecard, verdictView, versionInForce } from '../src/actions/views.js';
 import { action } from '../src/actions/common.js';
 import { proposeRootCauseBody } from '../src/actions/proposeRootCause.js';
+import { stepCheck } from '../src/engine/stepCheck.js';
 import { draftSopChangeBody } from '../src/actions/draftSopChange.js';
 import { createTrainingTasksBody } from '../src/actions/createTrainingTasks.js';
 import { fakeCapaJira, fakeDb, withDetection } from './helpers/importHarness.js';
@@ -191,6 +192,34 @@ describe('action results', () => {
     expect(r.methodNote).toMatch(/not what caused/);
   });
 
+  it('leaves out stations and signals with fewer than 5 bad parts expected, unless asked', () => {
+    // L2_S40: 480 parts at a normal 0.75 per 100 -> 3.6 bad parts expected, so its 10 bad parts
+    // (2.08 per 100, the highest rate) are WATCH, not something to lead with.
+    const st = [...stations, { id: 's40', code: 'L2_S40' }];
+    const nowLow = [...now, { stationId: 's40', shift: 'A', parts: 480, defects: 10, weeks: 4 }];
+    const prevLow = [...prev, { stationId: 's40', shift: 'A', parts: 1920, defects: 14, weeks: 16 }];
+    const r = rankStations({ line: 'L2', from: '2026-11-16', to: '2026-12-07', stations: st, now: nowLow, prev: prevLow, defects, ml: [], asOf: TODAY });
+    expect(r.ranked.map((x) => x.station)).toEqual(['L2_S35', 'L2_S36']);
+    expect(r.lowVolume).toMatchObject({ count: 1, stations: ['L2_S40'] });
+    expect(r.lowVolume.note).toMatch(/fewer than 5 bad parts expected/);
+    const all = rankStations({ line: 'L2', from: '2026-11-16', to: '2026-12-07', stations: st, now: nowLow, prev: prevLow, defects, ml: [], asOf: TODAY, includeLowVolume: true });
+    expect(all.ranked[0]).toMatchObject({ station: 'L2_S40', per100: 2.08, expectedBadPartsAtNormalRate: 3.5, lowVolume: true });
+    expect(all.lowVolume.stations[0]).toMatchObject({ station: 'L2_S40', parts: 480, badParts: 10 });
+    // ML ranking leaves it out too, even with the top SHAP share.
+    const ml = [{ stationId: 's40', shapShare: 0.6, modelMcc: 0.3, rowsScored: 1, trainedFrom: 'a', trainedTo: 'b' }, { stationId: 's35', shapShare: 0.3, modelMcc: 0.3, rowsScored: 1, trainedFrom: 'a', trainedTo: 'b' }];
+    expect(rankStations({ line: 'L2', from: '2026-11-16', to: '2026-12-07', stations: st, now: nowLow, prev: prevLow, defects, ml, asOf: TODAY }).ranked.map((x) => x.station)).toEqual(['L2_S35']);
+
+    const sig = (id, status, capaKey, code = 'L2_S35') => ({
+      id, stationId: code, stationCode: code, shift: 'A', defectCode: 'TORQUE_LOW', seriesCode: '*', weekStart: `2026-12-0${id}`,
+      rules: ['WE1'], rate: 0.02, baselineRate: 0.0075, status, capaKey, parts: 480, defects: 10,
+    });
+    const signals = [sig(7, 'CAPA', 'CAPA-7'), sig(1, 'WATCH', null, 'L2_S40')];
+    const open = openSignals({ signals, capas: [CAPA], line: 'L2', asOf: TODAY });
+    expect(open.signals.map((x) => x.station)).toEqual(['L2_S35']);
+    expect(open.watchOnly.stations).toEqual(['L2_S40']);
+    expect(openSignals({ signals, capas: [CAPA], line: 'L2', asOf: TODAY, includeWatch: true }).signals.map((x) => x.status)).toEqual(['CAPA', 'WATCH']);
+  });
+
   it('reads lines and CAPA keys the way people write them, with the viewed issue as fallback', () => {
     expect(lineCode('Line 2')).toBe('L2');
     expect(lineCode('l2')).toBe('L2');
@@ -296,6 +325,29 @@ describe('actions', () => {
     }, { accountId: 'acc-real' }, db, jira);
     expect(r).toMatchObject({ saved: true, status: 'PROPOSED', category: 'METHOD', commentedOnJira: true });
     expect(db.proposals[0]).toMatchObject({ proposedBy: 'acc-real', round: 0, capaKey: 'CAPA-7' });
+  });
+
+  it('propose-root-cause prefers METHOD to TRAINING when the defect\'s SOP step has no check, and says why', async () => {
+    const steps = readSop(fixtureSopStorage()).steps;
+    const check = stepCheck(steps, 'TORQUE_LOW');
+    expect(check).toMatchObject({ step: { stepNo: 4, instruction: 'Run the nutrunner on both bolts until it clicks.' }, hasCheck: false });
+    expect(check.reason).toMatch(/Step 4 gives no torque value or check/);
+    expect(stepCheck(steps, 'QC_FAIL').step).toBeNull(); // no operation named: nothing concluded
+
+    const db = memDb();
+    const jira = { comments: [], async addComment(k, b) { this.comments.push(b); return true; } };
+    const sop = async () => ({ sopCode: 'SOP-L2-S35', steps });
+    const input = { capaKey: 'CAPA-7', category: 'TRAINING', systemicCause: 'Shift B is 4 of 7 trained on SOP-L2-S35 v4.', reasoning: 'Coverage 57% on shift B (training:CAPA-7:B).' };
+    const r = await proposeRootCauseBody(input, { accountId: 'acc' }, db, jira, sop);
+    expect(r).toMatchObject({ ok: false, error: { code: 'METHOD_FIRST', step: { stepNo: 4 } } });
+    expect(r.error.message).toMatch(/^Step 4 of SOP-L2-S35 .*gives no torque value or check, so training alone can't fix it/);
+    expect(db.proposals).toHaveLength(0);
+    expect(jira.comments).toHaveLength(0);
+
+    // Once step 4 has a check, training is a fair proposal again.
+    const fixed = steps.map((x) => (x.stepNo === 4 ? { ...x, keyPoint: 'Torque reading 24 Nm, green on the controller.' } : x));
+    const ok = await proposeRootCauseBody(input, { accountId: 'acc' }, db, jira, async () => ({ sopCode: 'SOP-L2-S35', steps: fixed }));
+    expect(ok).toMatchObject({ saved: true, category: 'TRAINING', sopStepCheck: { hasCheck: true, step: { stepNo: 4 } } });
   });
 
   it('draft-sop-change rejects evidence ids that do not exist', async () => {

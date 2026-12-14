@@ -23,6 +23,9 @@ export function lineCode(input) {
   return m ? `L${m[1].toUpperCase()}` : null;
 }
 
+/** A yes/no input from the model: true, "true", "yes", 1. */
+export const truthy = (v) => v === true || v === 1 || /^(true|yes|y|1)$/i.test(String(v ?? '').trim());
+
 /** A CAPA key from the input, else from the issue the user is viewing (payload context). */
 export function capaKeyFrom(payload) {
   const input = String(payload?.capaKey ?? '').trim().toUpperCase();
@@ -45,11 +48,18 @@ const STAGE_WORDS = {
  * @param defects  defectTotals rows for the window
  * @param ml       mlScores rows
  */
-export function rankStations({ line, from, to, stations, now, prev, defects, ml, asOf }) {
+export const MIN_EXPECTED = 5;
+
+export function rankStations({ line, from, to, stations, now, prev, defects, ml, asOf, includeLowVolume = false, minExpected = MIN_EXPECTED }) {
   const byStation = (rows, id) => rows.filter((r) => r.stationId === id);
   const sum = (rows, k) => rows.reduce((s, r) => s + r[k], 0);
   const rows = [];
   const noOutput = [];
+  // The normal rate a station is held to: its own previous 8 weeks, else the line's, else the line's
+  // rate in the window. Expected bad parts = parts made x that rate (the same test detection uses
+  // for WATCH): below minExpected the station made too few parts to say anything.
+  const lineRate = (rs) => (sum(rs, 'parts') ? sum(rs, 'defects') / sum(rs, 'parts') : null);
+  const lineNormal = lineRate(prev) ?? lineRate(now);
   for (const s of stations) {
     const mine = byStation(now, s.id);
     const parts = sum(mine, 'parts');
@@ -61,6 +71,9 @@ export function rankStations({ line, from, to, stations, now, prev, defects, ml,
     for (const d of byStation(defects, s.id)) codes.set(d.code, (codes.get(d.code) ?? 0) + d.defects);
     const top = [...codes.entries()].sort((a, b) => b[1] - a[1])[0];
     const rate = per100(bad, parts);
+    const prevParts = sum(before, 'parts');
+    const normalRate = prevParts ? sum(before, 'defects') / prevParts : lineNormal;
+    const expected = normalRate === null ? null : round2(parts * normalRate);
     rows.push({
       station: s.code,
       where: stationLabel(s.code),
@@ -71,9 +84,18 @@ export function rankStations({ line, from, to, stations, now, prev, defects, ml,
       timesPrevious: times(rate, prevRate),
       byShift: mine.sort((a, b) => (a.shift < b.shift ? -1 : 1)).map((r) => ({ shift: r.shift, parts: r.parts, badParts: r.defects, per100: per100(r.defects, r.parts) })),
       topDefect: top ? { code: top[0], label: defectLabel(top[0]), badParts: top[1], shareOfBadParts: bad ? round2(top[1] / bad) : null } : null,
+      expectedBadPartsAtNormalRate: expected,
+      lowVolume: expected !== null && expected < minExpected,
       evidenceId: evidenceId.stationRate(s.code, from, to),
     });
   }
+  const low = rows.filter((r) => r.lowVolume);
+  const lowVolume = {
+    count: low.length,
+    stations: includeLowVolume ? low.map((r) => ({ station: r.station, where: r.where, parts: r.parts, badParts: r.badParts, per100: r.per100, expectedBadPartsAtNormalRate: r.expectedBadPartsAtNormalRate })) : low.map((r) => r.station),
+    note: `Stations that made too few parts to judge: fewer than ${minExpected} bad parts expected at their normal rate, so a high rate there can be chance. They are WATCH, not CAPA material, and are ${includeLowVolume ? 'listed here' : 'left out of the ranking (ask with includeLowVolume to see their numbers)'}.`,
+  };
+  const keep = (r) => includeLowVolume || !r?.lowVolume;
   const scored = ml.filter((m) => stations.some((s) => s.id === m.stationId));
   const base = {
     line, window: { from, to, note: 'Weeks starting in this range, up to the working date; weeks with no parts made are skipped.' }, asOf, unit: UNIT,
@@ -82,17 +104,20 @@ export function rankStations({ line, from, to, stations, now, prev, defects, ml,
     const model = scored[0];
     const shap = new Map(scored.map((m) => [m.stationId, m]));
     const codeOf = new Map(stations.map((s) => [s.id, s.code]));
-    const ranked = [...scored].sort((a, b) => b.shapShare - a.shapShare).map((m, i) => {
-      const r = rows.find((x) => x.station === codeOf.get(m.stationId)) ?? null;
-      return { rank: i + 1, station: codeOf.get(m.stationId), where: stationLabel(codeOf.get(m.stationId)), shapShare: round2(m.shapShare), failureRate: r, evidenceId: evidenceId.ml(codeOf.get(m.stationId)) };
-    });
+    const ranked = [...scored].sort((a, b) => b.shapShare - a.shapShare)
+      .map((m) => ({ m, r: rows.find((x) => x.station === codeOf.get(m.stationId)) ?? null }))
+      .filter(({ r }) => keep(r))
+      .map(({ m, r }, i) => ({
+        rank: i + 1, station: codeOf.get(m.stationId), where: stationLabel(codeOf.get(m.stationId)), shapShare: round2(m.shapShare), failureRate: r, evidenceId: evidenceId.ml(codeOf.get(m.stationId)),
+      }));
     return {
       ...base,
       method: 'ML_SHAP',
       methodNote: 'Ranked by the ML model\'s SHAP share. Scores show where to look, not what caused the failure.',
       model: { mcc: round2(model.modelMcc), rowsScored: model.rowsScored, trainedFrom: model.trainedFrom, trainedTo: model.trainedTo },
       ranked,
-      notScoredByMl: rows.filter((r) => !stations.some((s) => s.code === r.station && shap.has(s.id))).map((r) => r.station),
+      notScoredByMl: rows.filter((r) => keep(r) && !stations.some((s) => s.code === r.station && shap.has(s.id))).map((r) => r.station),
+      lowVolume,
       noOutput,
       source: ['ml_station_scores', 'production_weekly', 'defects_weekly'],
     };
@@ -101,7 +126,8 @@ export function rankStations({ line, from, to, stations, now, prev, defects, ml,
     ...base,
     method: 'FAILURE_RATE',
     methodNote: `No ML scores are loaded for line ${line}, so stations are ranked by plain failure rate (${UNIT}).`,
-    ranked: rows.sort((a, b) => b.per100 - a.per100).slice(0, 15).map((r, i) => ({ rank: i + 1, ...r })),
+    ranked: rows.filter(keep).sort((a, b) => b.per100 - a.per100).slice(0, 15).map((r, i) => ({ rank: i + 1, ...r })),
+    lowVolume,
     noOutput,
     source: ['production_weekly', 'defects_weekly'],
   };
@@ -110,7 +136,7 @@ export function rankStations({ line, from, to, stations, now, prev, defects, ml,
 // ---------- get-open-signals ----------
 
 /** Open signals: WATCH, or CAPA/ATTACHED whose CAPA is still open. Newest first, one per series-week. */
-export function openSignals({ signals, capas, line, asOf }) {
+export function openSignals({ signals, capas, line, asOf, includeWatch = false }) {
   const capaOf = new Map(capas.map((c) => [c.issueKey, c]));
   const closed = (key) => {
     const c = capaOf.get(key);
@@ -118,12 +144,14 @@ export function openSignals({ signals, capas, line, asOf }) {
   };
   const seen = new Set();
   const out = [];
+  const watched = new Set();
   for (const s of signals) {
     if (line && !(s.stationCode ?? '').startsWith(`${line}_`)) continue;
     if (s.status !== 'WATCH' && closed(s.capaKey)) continue;
     const k = `${s.stationId}|${s.shift}|${s.seriesCode}|${s.weekStart}`;
     if (seen.has(k)) continue;
     seen.add(k);
+    if (s.status === 'WATCH' && !includeWatch) { watched.add(s.stationCode); continue; }
     const code = s.seriesCode === '*' ? 'all defects' : s.defectCode;
     out.push({
       evidenceId: evidenceId.signal(s.id),
@@ -150,7 +178,11 @@ export function openSignals({ signals, capas, line, asOf }) {
   }
   return {
     line: line ?? 'all lines', asOf, unit: UNIT, count: out.length, signals: out.slice(0, 25),
-    note: out.length ? null : 'No open signals in the last 8 weeks.',
+    watchOnly: includeWatch ? null : {
+      stations: [...watched].sort(),
+      note: 'Signals on stations with too few parts for a CAPA (fewer than 5 bad parts expected) are WATCH and left out; ask with includeWatch to see them.',
+    },
+    note: out.length ? null : (includeWatch ? 'No open signals in the last 8 weeks.' : 'No open CAPA signals in the last 8 weeks.'),
     source: ['signals', 'capas'],
   };
 }

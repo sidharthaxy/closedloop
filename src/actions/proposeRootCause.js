@@ -11,9 +11,26 @@ import { agentJira } from '../jira/agentJira.js';
 import { checkProposal, CATEGORIES } from '../engine/rootCause.js';
 import { evidenceId } from '../engine/evidence.js';
 import { stationLabel } from '../lib/present.js';
-import { action, fail } from './common.js';
+import { methodFirst, stepCheck } from '../engine/stepCheck.js';
+import { action, fail, workingDate } from './common.js';
 import { capaKeyFrom } from './views.js';
 import { findCapa } from './capaData.js';
+import { loadSopPage } from './getSopSteps.js';
+
+/**
+ * The CAPA's SOP steps for the METHOD_FIRST rule: { sopCode, steps } or null when the page cannot be
+ * read (no QMS space, no SOP page yet): then the rule is not applied and the result says so.
+ */
+async function sopStepsOf(capa, db) {
+  try {
+    const { asOf } = await workingDate();
+    const r = await loadSopPage({ capa }, { db, asOf });
+    return r.page ? { sopCode: r.sopCode, steps: r.sop.steps } : null;
+  } catch (e) {
+    console.warn(`[action] propose-root-cause: SOP of ${capa.issueKey} not read: ${e.message}`);
+    return null;
+  }
+}
 
 const t = (s, marks) => ({ type: 'text', text: s, ...(marks ? { marks } : {}) });
 const para = (...c) => ({ type: 'paragraph', content: c });
@@ -34,7 +51,7 @@ export function proposalComment({ capa, category, systemicCause, reasoning }) {
   };
 }
 
-export async function proposeRootCauseBody(payload, { accountId }, db = sqlDb, jira = agentJira) {
+export async function proposeRootCauseBody(payload, { accountId }, db = sqlDb, jira = agentJira, sopSteps = sopStepsOf) {
   const found = await findCapa(db, capaKeyFrom(payload), { allowClosed: false });
   if (!found.capa) return found;
   const { capa } = found;
@@ -45,6 +62,19 @@ export async function proposeRootCauseBody(payload, { accountId }, db = sqlDb, j
   if (checked.error) {
     const { code, message, ...extra } = checked.error;
     return fail(code, message, extra);
+  }
+  // Training alone cannot fix a step that gives people nothing to check (follow-up to M5).
+  let stepChecked = null;
+  if (checked.category === 'TRAINING') {
+    const sop = await sopSteps(capa, db);
+    if (sop) {
+      stepChecked = stepCheck(sop.steps, capa.defectCode, payload.stepNo ?? null);
+      const refused = methodFirst('TRAINING', stepChecked, sop.sopCode);
+      if (refused) {
+        const { code, message, ...extra } = refused;
+        return fail(code, message, extra);
+      }
+    }
   }
 
   const round = Number(capa.reopenCount ?? 0);
@@ -67,6 +97,7 @@ export async function proposeRootCauseBody(payload, { accountId }, db = sqlDb, j
     systemicCause,
     round,
     commentedOnJira: commented,
+    ...(checked.category === 'TRAINING' ? { sopStepCheck: stepChecked ?? 'SOP page not readable, so the step was not checked' } : {}),
     next: 'A person reviews the proposal. To fix it, draft a change to one SOP step with draft-sop-change; nothing is approved or closed by the agent.',
   };
 }

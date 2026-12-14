@@ -3,7 +3,7 @@
 
 import * as sqlDb from '../db/agentQueries.js';
 import { action, fail, workingDate } from './common.js';
-import { addDays, lineCode, openSignals } from './views.js';
+import { addDays, lineCode, openSignals, truthy } from './views.js';
 
 export async function getOpenSignalsBody(payload, _ctx, db = sqlDb, when = workingDate) {
   let line = null;
@@ -13,7 +13,7 @@ export async function getOpenSignalsBody(payload, _ctx, db = sqlDb, when = worki
   }
   const { asOf, simDate } = await when();
   const [signals, capas] = await Promise.all([db.openSignals(addDays(asOf, -56), asOf), db.loadCapas()]);
-  return { ...openSignals({ signals, capas, line, asOf }), simulatedDate: simDate ?? null };
+  return { ...openSignals({ signals, capas, line, asOf, includeWatch: truthy(payload.includeWatch) }), simulatedDate: simDate ?? null };
 }
 
 export const getOpenSignals = action('get-open-signals', (p, c) => getOpenSignalsBody(p, c));

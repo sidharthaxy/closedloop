@@ -4,7 +4,7 @@
 
 import * as sqlDb from '../db/agentQueries.js';
 import { action, fail, workingDate } from './common.js';
-import { addDays, lineCode, rankStations } from './views.js';
+import { addDays, lineCode, rankStations, truthy } from './views.js';
 
 export async function rankStationsBody(payload, _ctx, db = sqlDb, when = workingDate) {
   const line = lineCode(payload.line);
@@ -24,7 +24,7 @@ export async function rankStationsBody(payload, _ctx, db = sqlDb, when = working
     db.productionTotals(ids, from, latest), db.productionTotals(ids, prevFrom, prevTo), db.defectTotals(ids, from, latest), db.mlScores(ids),
   ]);
   return {
-    ...rankStations({ line, from, to: latest, stations, now, prev, defects, ml, asOf }),
+    ...rankStations({ line, from, to: latest, stations, now, prev, defects, ml, asOf, includeLowVolume: truthy(payload.includeLowVolume) }),
     weeks,
     comparedWith: { from: prevFrom, to: prevTo, note: 'previous8WeeksPer100 is the same station over the 8 weeks before the window' },
     simulatedDate: simDate ?? null,
