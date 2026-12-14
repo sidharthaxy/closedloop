@@ -69,6 +69,29 @@ export function blameOnly(text) {
 export const OPERATOR_ID = /\bOP[-_ ]?\d{2,}\b/i;
 export const mentionsOperatorId = (text) => OPERATOR_ID.test(String(text ?? ''));
 
+// The agent's own instructions stay internal: no "Rule 9", "per my instructions", "system prompt",
+// and no action error codes or result field names in text people read (Jira comments, SOP drafts).
+const INTERNAL_REFS = [
+  // "Rule 9", "rule #3"; not the named control-chart rule sets ("Western Electric rules 1 to 3").
+  /(?<!(?:Electric|WE|Nelson|SPC|p-chart|control-chart|chart)\s)\brules?\s*(?:no\.?\s*|number\s*|#\s*)?\d+\b/i,
+  /\b(?:my|the agent'?s|these|system|internal)\s+(?:instructions|prompt|guidelines|rules)\b/i,
+  /\bsystem\s+prompt\b/i,
+  /\b(?:METHOD_FIRST|UNSOURCED_NUMBER|NAMES_A_PERSON|CAUSE_ALREADY_TRIED|BLAME_ONLY|SYSTEMIC_CAUSE_REQUIRED|UNKNOWN_EVIDENCE)\b/,
+  /\b(?:defectCheck|hasCheck|lowVolume|watchOnly|includeWatch|includeLowVolume|evidenceIds|sopStepCheck|rejectReason)\b/,
+];
+
+/** The first reference to the agent's internal instructions in the text, or null. */
+export function internalReference(text) {
+  const s = String(text ?? '');
+  for (const re of INTERNAL_REFS) {
+    const m = s.match(re);
+    if (m) return m[0];
+  }
+  return null;
+}
+
+export const INTERNAL_REF_MESSAGE = 'Explain with the facts (the step\'s own words, the numbers and where they came from), not with references to your instructions, rule numbers or action codes: people read this text.';
+
 const words = (s) => new Set(String(s ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
 /** Share of words two cause texts have in common (Jaccard), 0..1. */
 export function overlap(a, b) {
@@ -117,6 +140,8 @@ export function checkProposal(input, capa, history = []) {
     if (mentionsOperatorId(value)) {
       return err('NAMES_A_PERSON', `${field} names an operator. Name the station, shift and SOP step, never an individual.`);
     }
+    const ref = internalReference(value);
+    if (ref) return err('INTERNAL_REFERENCE', `${field} says "${ref}". ${INTERNAL_REF_MESSAGE}`);
   }
   if (isHumanCategory(category) && blameOnly(cause)) {
     return err('SYSTEMIC_CAUSE_REQUIRED',

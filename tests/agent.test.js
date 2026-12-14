@@ -2,7 +2,7 @@
 // the real import and detection code, and what each action returns. Offline: in-memory database.
 
 import { describe, expect, it } from 'vitest';
-import { blameOnly, checkProposal, normalizeCategory } from '../src/engine/rootCause.js';
+import { blameOnly, checkProposal, internalReference, normalizeCategory } from '../src/engine/rootCause.js';
 import { parseEvidenceId, parseEvidenceList } from '../src/engine/evidence.js';
 import { readSop, sopCodeForStation } from '../src/confluence/sopTable.js';
 import { briefStorage } from '../src/confluence/brief.js';
@@ -35,6 +35,21 @@ describe('root-cause guardrails', () => {
     expect(normalizeCategory('training')).toBe('TRAINING');
     expect(normalizeCategory('organizational')).toBe('ORGANISATIONAL');
     expect(normalizeCategory('bad luck')).toBeNull();
+  });
+
+  it('keeps the agent\'s instructions out of what people read ("Per Rule 9")', () => {
+    const systemicCause = 'Step 4 of SOP-L2-S35 v4 gives no torque value or check, only a click.';
+    const said = 'Shift B has 57% coverage, but step 4 lacks a verifiable torque check. Per Rule 9, training cannot fix a step that lacks a specific check.';
+    expect(checkProposal({ category: 'METHOD', systemicCause, reasoning: said }, CAPA).error).toMatchObject({ code: 'INTERNAL_REFERENCE' });
+    expect(checkProposal({ category: 'METHOD', systemicCause, reasoning: said }, CAPA).error.message).toMatch(/"Rule 9"/);
+    for (const t of ['as my instructions say', 'see the system prompt', 'rule #3', 'propose-root-cause refused it (METHOD_FIRST)', 'defectCheck.hasCheck is false']) {
+      expect(internalReference(t)).not.toBeNull();
+    }
+    // Plain reasons pass, including ordinary words like "rules" without a number.
+    for (const t of [said.replace('Per Rule 9, training', 'Training'), 'Western Electric rules 1 to 3 fired', 'Western Electric rule 1 fired on week 49', 'The p-chart rules fired on week 49']) {
+      expect(internalReference(t)).toBeNull();
+    }
+    expect(checkProposal({ category: 'METHOD', systemicCause, reasoning: said.replace('Per Rule 9, training', 'Training') }, CAPA).error).toBeUndefined();
   });
 
   it('rejects operator or human error without a systemic cause', () => {
@@ -365,6 +380,31 @@ describe('actions', () => {
     const good = await draftSopChangeBody({ ...input, evidenceIds: 'signal:abc123def, capa:CAPA-7:spike, training:CAPA-7:B, sop-step:98305:4' }, { accountId: 'a' }, deps);
     expect(good).toMatchObject({ saved: true, status: 'DRAFT', step: { stepNo: 4, before: { instruction: 'Run the nutrunner on both bolts until it clicks.' } } });
     expect(db.draft).toMatchObject({ baseVersion: 3, draftedBy: 'a', sopCode: 'SOP-L2-S35' });
+  });
+
+  it('draft-sop-change refuses a value with a unit that is not in the SOP or the evidence ("25 Nm ± 2 Nm")', async () => {
+    const db = memDb();
+    const confluence = {
+      async findSopPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting' }; },
+      async readPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting', spaceId: '1', version: 3, storage: fixtureSopStorage() }; },
+    };
+    const deps = { db, confluence, space: async () => ({ spaceId: '1', spaceKey: 'QMS' }), when: async () => ({ asOf: TODAY }) };
+    const base = { capaKey: 'CAPA-7', stepNo: 4, reason: 'Shift B torque low at 2.75 per 100; step 4 has no check.', evidenceIds: 'capa:CAPA-7:spike, sop-step:98305:4' };
+
+    const invented = await draftSopChangeBody({ ...base, newText: "Run the nutrunner on both bolts until it clicks and the green 'OK' light illuminates (Target: 25Nm ± 2Nm)." }, { accountId: 'a' }, deps);
+    expect(invented).toMatchObject({ ok: false, error: { code: 'UNSOURCED_NUMBER', values: ['25Nm', '2Nm'] } });
+    expect(invented.error.message).toMatch(/Refer to the part drawing or the spec instead/);
+    expect(db.draft).toBeUndefined();
+    const spaced = await draftSopChangeBody({ ...base, newText: 'Tighten both bolts to 25 ± 2 N·m and check the reading.' }, { accountId: 'a' }, deps);
+    expect(spaced).toMatchObject({ ok: false, error: { code: 'UNSOURCED_NUMBER' } });
+
+    // Referring to the drawing is fine, and so is a figure from the cited evidence (the spike rate).
+    const ok = await draftSopChangeBody({ ...base, newText: 'Run the nutrunner on both bolts until the torque shown on the controller matches the part drawing.' }, { accountId: 'a' }, deps);
+    expect(ok).toMatchObject({ saved: true, status: 'DRAFT' });
+    const capa = await db.getCapa('CAPA-7');
+    const spike = ((100 * capa.spikeX) / capa.spikeN).toFixed(2);
+    const quoted = await draftSopChangeBody({ ...base, newText: `Check the torque on the controller for every part until the rate is back under ${spike}%.` }, { accountId: 'a' }, deps);
+    expect(quoted).toMatchObject({ saved: true });
   });
 
   it('create-training-tasks refuses until the SOP change is approved', async () => {

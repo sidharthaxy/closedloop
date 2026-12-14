@@ -1,11 +1,14 @@
 // draft-sop-change: saves a DRAFT change to one SOP step, for a person to approve or reject on the
-// CAPA (M6). Rejected if any evidence id does not resolve to stored data. Never publishes: the SOP
-// page in Confluence is only read (its current version is recorded as the base the draft came from).
+// CAPA (M6). Rejected if any evidence id does not resolve to stored data, or if the new step states a
+// number with a unit that is not in the current SOP or the cited evidence (the agent never invents a
+// spec value). Never publishes: the SOP page in Confluence is only read (its current version is
+// recorded as the base the draft came from).
 
 import { randomUUID } from 'node:crypto';
 import * as sqlDb from '../db/agentQueries.js';
 import { parseEvidenceList } from '../engine/evidence.js';
-import { mentionsOperatorId } from '../engine/rootCause.js';
+import { INTERNAL_REF_MESSAGE, internalReference, mentionsOperatorId } from '../engine/rootCause.js';
+import { unsourcedQuantities } from '../engine/quantities.js';
 import { action, fail, workingDate } from './common.js';
 import { capaKeyFrom } from './views.js';
 import { findCapa } from './capaData.js';
@@ -55,6 +58,33 @@ export async function unresolvedEvidence(ids, { db, page, sop, capa }) {
   return bad;
 }
 
+const ENTITIES = { nbsp: ' ', plusmn: '±', deg: '°', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '–', mdash: '—', middot: '·', micro: 'µ' };
+
+/** Plain text of a Confluence storage page (tags dropped, common entities decoded). */
+export function storageText(storage) {
+  return String(storage ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCodePoint(Number.parseInt(n, 16)))
+    .replace(/&([a-z]+);/gi, (m, n) => ENTITIES[n.toLowerCase()] ?? m);
+}
+
+/** The figures a cited CAPA id stands for, as text the quantity check can read ("2.75%", …). */
+async function evidenceFigures(ids, { db, capa }) {
+  const out = [];
+  const pct = (x, n) => (n ? [1, 2, 3].map((d) => `${((100 * x) / n).toFixed(d)}%`).join(' ') : '');
+  for (const e of ids) {
+    if (e.kind !== 'capa' && e.kind !== 'shifts') continue;
+    const c = e.key === capa.issueKey ? capa : await db.getCapa(e.key);
+    if (!c) continue;
+    out.push(pct(c.x0, c.n0), pct(c.spikeX, c.spikeN));
+  }
+  return out;
+}
+
+export const UNSOURCED_MESSAGE = 'Do not invent values. Refer to the part drawing or the spec instead (for example "tighten to the torque on the part drawing"), '
+  + 'or quote a value that is in the current SOP or in the evidence you cite.';
+
 export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   const db = deps.db ?? sqlDb;
   const when = deps.when ?? workingDate;
@@ -70,6 +100,8 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   if (newText.length > 1500 || reason.length > 2000) return fail('TOO_LONG', 'Keep the step under 1,500 characters and the reason under 2,000.');
   if (reason.length < 10) return fail('NO_REASON', 'Give the reason for the change, with the numbers behind it.');
   if (mentionsOperatorId(newText) || mentionsOperatorId(reason)) return fail('NAMES_A_PERSON', 'An SOP change names stations and steps, never operators.');
+  const ref = internalReference(newText) ?? internalReference(reason);
+  if (ref) return fail('INTERNAL_REFERENCE', `The change says "${ref}". ${INTERNAL_REF_MESSAGE}`);
 
   const ids = parseEvidenceList(payload.evidenceIds);
   if (!ids.length) return fail('NO_EVIDENCE', 'Pass the evidence ids returned by get-capa-evidence, get-open-signals, get-verdict, rank-stations or get-sop-steps.');
@@ -85,6 +117,12 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   const bad = await unresolvedEvidence(ids, { db, page, sop, capa });
   if (bad.length) {
     return fail('UNKNOWN_EVIDENCE', `These evidence ids do not exist: ${bad.map((b) => b.id).join(', ')}. Use only ids the actions returned.`, { unknown: bad });
+  }
+
+  // A value with a unit (25 Nm, 3 mm, 40 °C, 5 s, 95 %) must come from the current SOP or the cited evidence.
+  const invented = unsourcedQuantities(newText, [storageText(page.storage), ...sop.steps.flatMap((x) => [x.instruction, x.keyPoint, x.reason]), ...(await evidenceFigures(ids, { db, capa }))]);
+  if (invented.length) {
+    return fail('UNSOURCED_NUMBER', `The new step states ${invented.map((q) => `"${q}"`).join(', ')}, which is not in the current SOP or in the evidence cited. ${UNSOURCED_MESSAGE}`, { values: invented });
   }
 
   const id = randomUUID();
