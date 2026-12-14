@@ -22,6 +22,190 @@ modules:
         entityPropertyExists:
           entity: issue
           propertyKey: closedloop
+  # M5: the ClosedLoop Rovo agent. Its actions read precomputed data and return JSON; none of
+  # them closes a CAPA, approves an SOP change or publishes a page.
+  rovo:agent:
+    - key: closedloop-agent
+      name: ClosedLoop Quality Agent
+      description: Investigates defect spikes on the line, proposes a systemic root cause, drafts SOP fixes, and checks whether CAPAs held.
+      icon: resource:dashboard;icon.svg
+      prompt: resource:agent-prompt;agent.md
+      conversationStarters:
+        - What is driving defects on Line 2 this month?
+        - Investigate the newest CAPA and propose a root cause.
+        - Which past CAPAs did not hold, and why?
+      actions:
+        - get-open-signals
+        - rank-stations
+        - get-capa-evidence
+        - get-sop-steps
+        - propose-root-cause
+        - draft-sop-change
+        - create-training-tasks
+        - draft-shift-brief
+        - get-verdict
+        - get-scorecard
+  action:
+    - key: get-open-signals
+      name: Get open signals
+      function: act-open-signals
+      actionVerb: GET
+      description: "Open defect signals from the last 8 weeks: station, shift, defect code, week, detection rule, rate per 100 parts vs normal, and the CAPA opened for it (or WATCH). Use it to find the newest CAPA."
+      inputs:
+        line:
+          title: Line
+          type: string
+          required: false
+          description: Optional line code such as L2 or "Line 2". Leave empty for every line.
+    - key: rank-stations
+      name: Rank stations
+      function: act-rank-stations
+      actionVerb: GET
+      description: "Ranks a line's stations over recent weeks: by ML SHAP share when ML scores are loaded (with model MCC, rows scored, training range), else by plain failure rate per 100 parts. The method field says which."
+      inputs:
+        line:
+          title: Line
+          type: string
+          required: true
+          description: The line code, such as L2 or "Line 2".
+        weeks:
+          title: Weeks
+          type: integer
+          required: false
+          description: How many recent weeks of line data to rank on (1 to 26). Default 4, about a month.
+    - key: get-capa-evidence
+      name: Get CAPA evidence
+      function: act-capa-evidence
+      actionVerb: GET
+      description: "Evidence for a CAPA: defect code and verdict basis, normal/spike/after-fix rates per 100 parts, rate by shift, SOP version in force, training coverage per shift, causes tried, past CAPAs. With evidence ids."
+      inputs:
+        capaKey:
+          title: CAPA key
+          type: string
+          required: true
+          description: The Jira key of the CAPA, such as CAPA-12.
+    - key: get-sop-steps
+      name: Get SOP steps
+      function: act-sop-steps
+      actionVerb: GET
+      description: "Reads the SOP of a CAPA's station (or a Confluence page id) and returns its steps as numbered rows: instruction, key point, reason, each with an evidence id."
+      inputs:
+        capaKey:
+          title: CAPA key
+          type: string
+          required: false
+          description: The CAPA whose station SOP to read, such as CAPA-12.
+        pageId:
+          title: Page id
+          type: string
+          required: false
+          description: A Confluence page id of an SOP in the QMS space, used instead of capaKey.
+    - key: propose-root-cause
+      name: Propose root cause
+      function: act-root-cause
+      actionVerb: UPDATE
+      description: "Saves a proposed root cause for people to review and comments it on the CAPA. Rejected for operator or human error without a systemic cause, blame-only causes, causes tried before a reopen, or training proposed twice."
+      inputs:
+        capaKey:
+          title: CAPA key
+          type: string
+          required: true
+          description: The Jira key of the CAPA, such as CAPA-12.
+        category:
+          title: Category
+          type: string
+          required: true
+          description: One of METHOD, TRAINING, EQUIPMENT, DESIGN, MATERIAL, MEASUREMENT, ENVIRONMENT, ORGANISATIONAL.
+        systemicCause:
+          title: Systemic cause
+          type: string
+          required: true
+          description: What in the SOP, training, equipment, design or organisation let the defect happen. Name the station, shift and step, never a person.
+        reasoning:
+          title: Reasoning
+          type: string
+          required: true
+          description: Why, with the numbers from the actions and where each came from.
+    - key: draft-sop-change
+      name: Draft SOP change
+      function: act-draft-sop
+      actionVerb: CREATE
+      description: "Saves a draft change to one step of the CAPA's station SOP for a person to approve. Does not change the SOP page. Rejected if any evidence id does not exist."
+      inputs:
+        capaKey:
+          title: CAPA key
+          type: string
+          required: true
+          description: The Jira key of the CAPA, such as CAPA-12.
+        stepNo:
+          title: Step number
+          type: integer
+          required: true
+          description: The SOP step to change (from get-sop-steps), or the next number to add a step.
+        newText:
+          title: New step text
+          type: string
+          required: true
+          description: The full new wording of the step's instruction.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: Why the step changes, with the numbers behind it.
+        evidenceIds:
+          title: Evidence ids
+          type: string
+          required: true
+          description: Comma-separated evidence ids returned by the other actions, such as capa:CAPA-12:spike, training:CAPA-12:B, sop-step:123:4.
+    - key: create-training-tasks
+      name: Create training tasks
+      function: act-training-tasks
+      actionVerb: CREATE
+      description: "Creates one Jira training task per shift for operators not yet trained on an APPROVED SOP change (operator ids only). Refuses while the change is a draft. Repeats return the existing tasks."
+      inputs:
+        capaKey:
+          title: CAPA key
+          type: string
+          required: true
+          description: The Jira key of the CAPA, such as CAPA-12.
+    - key: draft-shift-brief
+      name: Draft shift brief
+      function: act-shift-brief
+      actionVerb: CREATE
+      description: "Writes the shift brief for the CAPA's latest SOP change as an unpublished Confluence draft (English or Hindi): what changed, why with numbers, which step, who to train, sign-off table."
+      inputs:
+        capaKey:
+          title: CAPA key
+          type: string
+          required: true
+          description: The Jira key of the CAPA, such as CAPA-12.
+        language:
+          title: Language
+          type: string
+          required: true
+          description: en for English or hi for Hindi.
+    - key: get-verdict
+      name: Get verdict
+      function: act-verdict
+      actionVerb: GET
+      description: "A CAPA's latest day 30/60/90 verdict: n1, x1, rate p1 and 95% upper bound per 100 parts, p-value, when the clock started, next check date, and the simulated date if set."
+      inputs:
+        capaKey:
+          title: CAPA key
+          type: string
+          required: true
+          description: The Jira key of the CAPA, such as CAPA-12.
+    - key: get-scorecard
+      name: Get scorecard
+      function: act-scorecard
+      actionVerb: GET
+      description: "How many CAPAs held and how many came back, by root-cause category, with the keys of those that came back."
+      inputs:
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Leave empty. Every CAPA ClosedLoop tracks is included.
   consumer:
     - key: jobs-consumer
       queue: closedloop-jobs
@@ -52,11 +236,33 @@ modules:
     - key: daily
       handler: index.onDaily
       timeoutSeconds: 120
+    - key: act-open-signals
+      handler: index.getOpenSignals
+    - key: act-rank-stations
+      handler: index.rankStations
+    - key: act-capa-evidence
+      handler: index.getCapaEvidence
+    - key: act-sop-steps
+      handler: index.getSopSteps
+    - key: act-root-cause
+      handler: index.proposeRootCause
+    - key: act-draft-sop
+      handler: index.draftSopChange
+    - key: act-training-tasks
+      handler: index.createTrainingTasks
+    - key: act-shift-brief
+      handler: index.draftShiftBrief
+    - key: act-verdict
+      handler: index.getVerdict
+    - key: act-scorecard
+      handler: index.getScorecard
 resources:
   - key: dashboard
     path: static/dashboard/build
   - key: capa-panel
     path: static/capa-panel/build
+  - key: agent-prompt
+    path: prompts
 permissions:
   scopes:
     # Jira setup (M3): read projects, issue types, permissions; create project, issue types, scheme.
@@ -69,6 +275,8 @@ permissions:
     - read:space:confluence
     - read:page:confluence
     - write:page:confluence
+    # Dev fixture (M5) only: Undo deletes the test SOP page the fixture created, nothing else.
+    - delete:page:confluence
   # Atlassian Design System components inject their CSS at runtime; Custom UI's content security policy
   # blocks that unless inline styles are allowed. Not an OAuth scope.
   content:
