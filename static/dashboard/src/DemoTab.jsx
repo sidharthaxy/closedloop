@@ -44,6 +44,56 @@ function Steps({ steps }) {
   );
 }
 
+const ACTIVE = new Set(['QUEUED', 'RUNNING', 'REMOVING']);
+const FACTORY_POLLS = 240; // 10 minutes at 2.5 s
+
+/** The demo factory's phases while it loads, and what the last load or removal did. */
+function FactoryProgress({ factory, isDev }) {
+  if (!factory || factory.status === 'REMOVED' && !factory.message) return null;
+  if (factory.status === 'REMOVING') {
+    return <Row gap="sm"><Spinner size="small" /><Small>Removing demo data: Jira issues, rows and pages…</Small></Row>;
+  }
+  const loading = factory.status === 'QUEUED' || factory.status === 'RUNNING';
+  const failed = factory.status === 'FAILED' || factory.status === 'REMOVE_FAILED';
+  return (
+    <Stack gap="sm">
+      {(loading || failed) && factory.steps?.length > 0 && (
+        <Stack gap="xs">
+          {factory.steps.map((s) => (
+            <Row key={s.id} gap="sm" top>
+              <span style={{ width: 16, flex: '0 0 16px', paddingTop: 2 }}>
+                {s.status === 'DONE' ? <Icon name="check" size={14} stroke={3} />
+                  : s.status === 'RUNNING' ? <Spinner size="small" />
+                    : s.status === 'FAILED' ? <Icon name="alert" size={14} /> : <span className="cl-faint">·</span>}
+              </span>
+              <Stack gap="0">
+                <Small>{s.label}</Small>
+                {s.detail && (s.status === 'FAILED' || isDev) && <Small faint>{s.detail}</Small>}
+              </Stack>
+            </Row>
+          ))}
+        </Stack>
+      )}
+      {!loading && factory.message && (
+        <Notice tone={failed ? 'danger' : factory.warnings?.length ? 'warn' : 'success'}>
+          <Stack gap="xs">
+            <P>{factory.message}</P>
+            {factory.warnings?.length > 0 && <P>{factory.warnings.join(' ')}</P>}
+            {factory.pageErrors?.length > 0 && <P>Pages not deleted: {factory.pageErrors.join('; ')}</P>}
+            {factory.pagesInTrash > 0 && <P>{factory.pagesInTrash} page(s) are in the QMS space's trash: ClosedLoop could not purge them. Empty the trash before loading the demo again.</P>}
+          </Stack>
+        </Notice>
+      )}
+      {isDev && !loading && factory.sqlTotal > 0 && factory.status === 'DONE' && (
+        <Small faint>SQL requests for this load: {factory.sqlTotal} ({Object.entries(factory.sql ?? {}).map(([k, v]) => `${k} ${v}`).join(', ')}).</Small>
+      )}
+      {isDev && factory.status === 'REMOVED' && factory.removeSql > 0 && (
+        <Small faint>SQL requests for the removal: {factory.removeSql + (factory.removeResolverSql ?? 0)}.</Small>
+      )}
+    </Stack>
+  );
+}
+
 function RunNotice({ run }) {
   if (!run) return null;
   const actions = { CLOSE_FIXED: ' → closed', REOPEN: ' → reopened', ESCALATE: ' → sent to a manager' };
@@ -73,6 +123,7 @@ export default function DemoTab({ appState, refreshAppState }) {
   const [wait, setWait] = useState(null); // { runId, polls } or { fixture: true, prevAt, polls }
   const [error, setError] = useState(null);
   const [stats, setStats] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const timer = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -87,20 +138,27 @@ export default function DemoTab({ appState, refreshAppState }) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const run = state?.run ?? null;
+  const factory = state?.factory ?? null;
+  // A load or removal started elsewhere (or before this tab opened) is followed too.
+  useEffect(() => {
+    if (factory && ACTIVE.has(factory.status) && !wait) setWait({ factory: true, polls: 0 });
+  }, [factory, wait]);
   const done = wait && (
-    wait.agent
+    wait.factory
+      ? factory && !ACTIVE.has(factory.status)
+      : wait.agent
       ? state?.agentFixture && state.agentFixture.at !== wait.prevAt && !['QUEUED', 'RUNNING'].includes(state.agentFixture.status)
-      : wait.fixture
+      : wait.m7
       ? state?.fixture && state.fixture.at !== wait.prevAt && state.fixture.status !== 'RUNNING'
         && (!run || run.status !== 'RUNNING' || run.reason !== 'fixture')
       : run && run.runId === wait.runId && run.status !== 'RUNNING'
   );
   useEffect(() => {
     if (!wait) return undefined;
-    if (done || wait.polls >= MAX_POLLS) {
-      if (!done) setError('The checks are taking longer than usual. Open this tab again in a minute.');
+    if (done || wait.polls >= (wait.factory ? FACTORY_POLLS : MAX_POLLS)) {
+      if (!done) setError(wait.factory ? 'The demo factory is still working. Open this tab again in a few minutes.' : 'The checks are taking longer than usual. Open this tab again in a minute.');
       setWait(null);
-      if (wait.fixture || wait.agent) refreshAppState();
+      if (wait.factory || wait.m7 || wait.agent) refreshAppState();
       return undefined;
     }
     const t = setTimeout(async () => {
@@ -149,7 +207,34 @@ export default function DemoTab({ appState, refreshAppState }) {
       const r = await invoke('loadM7Fixture');
       if (r.error) return setError(r.error);
       if (r.needsSetup) return setError('The database is being updated first; try again in a minute.');
-      setWait({ fixture: true, prevAt: state?.fixture?.at ?? null, polls: 0 });
+      setWait({ m7: true, prevAt: state?.fixture?.at ?? null, polls: 0 });
+    } catch (e) {
+      setError(errorText(e));
+    }
+    return null;
+  };
+
+  const loadFactory = async () => {
+    setError(null);
+    try {
+      const r = await invoke('loadDemoFactory');
+      if (r.error) return setError(r.error);
+      if (r.needsSetup) return setError('The database is being updated first; try again in a minute.');
+      await refresh();
+      setWait({ factory: true, polls: 0 });
+    } catch (e) {
+      setError(errorText(e));
+    }
+    return null;
+  };
+  const removeFactory = async () => {
+    setError(null);
+    setConfirmRemove(false);
+    try {
+      const r = await invoke('removeDemoData');
+      if (r.error) return setError(r.error);
+      await refresh();
+      setWait({ factory: true, polls: 0 });
     } catch (e) {
       setError(errorText(e));
     }
@@ -174,6 +259,9 @@ export default function DemoTab({ appState, refreshAppState }) {
   if (!state) return <Spinner label="Loading" />;
   if (state.pending?.length) return <Notice tone="warn">Open the Setup tab and run setup first.</Notice>;
   const noFix = origin === today && !state.cards.some((c) => c.effectiveDate);
+  const factoryActive = Boolean(factory && ACTIVE.has(factory.status));
+  const factoryLoaded = Boolean(factory && ['QUEUED', 'RUNNING', 'DONE', 'FAILED', 'REMOVING', 'REMOVE_FAILED'].includes(factory.status));
+  const canRemove = Boolean(factory && ['DONE', 'FAILED', 'REMOVE_FAILED'].includes(factory.status));
   const pos = (d) => `${((d - minDay) / (maxDay - minDay)) * 100}%`;
   const doneCount = state.steps.filter((s) => s.done).length;
 
@@ -188,11 +276,38 @@ export default function DemoTab({ appState, refreshAppState }) {
             </Stack>
             <Steps steps={state.steps} />
             <Stack gap="sm">
-              <Row gap="sm" wrap>
-                <Button disabled>{state.steps[0]?.done ? 'Reload demo factory' : 'Load demo factory'}</Button>
-                <Button appearance="subtle" disabled>Remove demo data</Button>
-              </Row>
-              <Small faint>The demo factory comes with milestone 8.</Small>
+              {confirmRemove ? (
+                <Notice tone="warn" title="Remove the demo data?">
+                  <Stack gap="sm">
+                    <P>
+                      This deletes the demo&apos;s CAPA and training issues in Jira, its SOP pages and shift briefs in Confluence,
+                      every demo row, and the supervisors the demo set. The time slider goes back to today. Your own data stays.
+                    </P>
+                    <Row gap="sm">
+                      <Button appearance="danger" onClick={removeFactory}>Remove demo data</Button>
+                      <Button appearance="subtle" onClick={() => setConfirmRemove(false)}>Cancel</Button>
+                    </Row>
+                  </Stack>
+                </Notice>
+              ) : (
+                <Row gap="sm" wrap>
+                  <Button
+                    appearance="primary" loading={Boolean(wait?.factory) && factoryActive && factory?.status !== 'REMOVING'}
+                    disabled={busy || factoryLoaded} onClick={loadFactory}
+                  >
+                    Load demo factory
+                  </Button>
+                  <Button appearance="subtle" loading={factory?.status === 'REMOVING'} disabled={busy || !canRemove} onClick={() => setConfirmRemove(true)}>
+                    Remove demo data
+                  </Button>
+                </Row>
+              )}
+              <FactoryProgress factory={factory} isDev={appState?.isDev} />
+              <Small faint>
+                Synthetic line data shaped like the Outside production line sample (L<i>n</i>_S<i>n</i> stations, a few defects per thousand
+                parts), with roster, training, SOP pages and 10 past CAPAs. It goes through the real import, detection and verification
+                code, and everything it adds is tagged demo.
+              </Small>
             </Stack>
           </Stack>
         </Card>
@@ -205,7 +320,7 @@ export default function DemoTab({ appState, refreshAppState }) {
                 day 30 and 60 and be fixed at day 90; L9_S2, closed earlier as “operator error”, should be unclear at day 30 and
                 not fixed at day 60. Remove it with Undo on the Data tab.
               </Small>
-              <div><Button loading={Boolean(wait?.fixture)} disabled={busy} onClick={loadFixture}>Load test fixture</Button></div>
+              <div><Button loading={Boolean(wait?.m7)} disabled={busy} onClick={loadFixture}>Load test fixture</Button></div>
               {state.fixture && <Small faint>{state.fixture.message || state.fixture.status}</Small>}
             </Stack>
           </Card>
@@ -261,7 +376,7 @@ export default function DemoTab({ appState, refreshAppState }) {
                   ))}
                   <span style={{ left: '100%', transform: 'translateX(-100%)', top: 4 }}><Small faint>Day {maxDay}</Small></span>
                 </div>
-                {busy && !wait?.fixture && !wait?.agent && <Row gap="sm"><Spinner size="small" /><Small>Running the checks as of this date…</Small></Row>}
+                {busy && !wait?.factory && !wait?.m7 && !wait?.agent && <Row gap="sm"><Spinner size="small" /><Small>Running the checks as of this date…</Small></Row>}
               </Stack>
             )}
             {error && <Notice tone="danger">{error}</Notice>}
