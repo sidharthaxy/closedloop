@@ -9,6 +9,10 @@ import { RULE_TEXT } from '../jira/capaText.js';
 import { getSimDate, todayUtc } from '../lib/asOf.js';
 import { loadVerdictCfg, RUN_KEY } from '../jobs/verify.js';
 import { getSetting } from '../db/queries.js';
+import { proposalsOf } from '../db/agentQueries.js';
+import { approvedChange, readSupervisors, supervisorKey } from '../capa/approval.js';
+import { versionInForce } from '../actions/views.js';
+import { sopCodeForStation } from '../confluence/sopTable.js';
 import {
   addDays, blameNote, capaPanel, daysBetween, demoCards, demoSteps, headline, overview, problemStage, rateChart,
   sliderOrigin, verdictBadge, verdictSentence,
@@ -132,14 +136,32 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
     ]);
     const verdicts = all.filter((v) => v.capaKey === key).reverse();
     const sopChanges = changes.filter((c) => c.capaKey === key);
-    const change = sopChanges[sopChanges.length - 1] ?? null;
-    let coverage = [];
-    if (change?.sopCode) {
-      const trained = new Set((await vdb.trainingFor(change.sopCode, asOf)).filter((t) => t.version >= change.newVersion).map((t) => t.operatorId));
-      coverage = [...roster.entries()].sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([shift, ops]) => ({ shift, active: ops.length, trained: ops.filter((o) => trained.has(o)).length }));
-    }
-    const view = capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules: rules.map((r) => RULE_TEXT[r] ?? r) });
+    const proposals = await proposalsOf(key);
+    // Coverage on the new version once a person approved a change; before that, on the version in force.
+    const approved = approvedChange(sopChanges, capa);
+    const stationKeys = new Set((await vdb.loadCapas()).filter((c) => c.stationId === capa.stationId).map((c) => c.issueKey));
+    const atStation = changes.filter((c) => stationKeys.has(c.capaKey) && c.sopCode);
+    const sopCode = approved?.sopCode ?? atStation[atStation.length - 1]?.sopCode ?? sopCodeForStation(capa.stationCode ?? '');
+    const training = await vdb.trainingFor(sopCode, asOf);
+    const version = approved?.newVersion
+      ?? versionInForce({ approved: atStation.filter((c) => c.sopCode === sopCode && c.status === 'APPROVED'), training, asOf }).version;
+    const trained = new Set(training.filter((t) => version !== null && t.version >= version).map((t) => t.operatorId));
+    const supervisors = await readSupervisors(getSetting);
+    const caller = context?.accountId ?? null;
+    const coverage = [...roster.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([shift, ops]) => {
+      const sup = supervisors[supervisorKey(capa.stationCode, shift)] ?? null;
+      return {
+        shift, active: ops.length, trained: ops.filter((o) => trained.has(o)).length,
+        // Operator ids only, to mark training; never names.
+        toTrain: approved ? ops.filter((o) => !trained.has(o)).sort() : [],
+        supervisor: sup?.displayName ?? null, canMark: !sup || sup.accountId === caller,
+      };
+    });
+    const view = capaPanel({
+      capa, verdicts, sopChanges, coverage, cfg, rules: rules.map((r) => RULE_TEXT[r] ?? r),
+      proposal: proposals[proposals.length - 1] ?? null,
+      coverageOf: version !== null ? { sopCode, version, isNew: Boolean(approved) } : null,
+    });
     return { ...view, asOf, simulated: Boolean(await getSimDate()) };
   });
 }

@@ -75,14 +75,28 @@ export async function recentVerdicts(limit = 30) {
 /** Every SOP change, any status: [{ capaKey, status, stepNo, sopCode, newVersion, publishedOn, ... }]. */
 export async function allSopChanges() {
   const r = await run(
-    `SELECT capa_key, status, step_no, sop_code, new_version, published_on, page_id, before_text, after_text, reason
+    `SELECT id, capa_key, status, step_no, sop_code, new_version, published_on, page_id, before_text, after_text, reason,
+            base_version, decided_by, decided_at, reject_reason, published_version, brief_page_id, follow_up_json, drafted_at
      FROM sop_changes ORDER BY COALESCE(published_on, DATE(drafted_at)), drafted_at`,
   );
-  return r.rows.map((x) => ({
-    capaKey: x.capa_key, status: x.status, stepNo: x.step_no === null ? null : Number(x.step_no), sopCode: x.sop_code,
-    newVersion: x.new_version === null ? null : Number(x.new_version), publishedOn: date(x.published_on), pageId: x.page_id,
+  return r.rows.map(sopChangeRow);
+}
+
+const num = (v) => (v === null || v === undefined ? null : Number(v));
+const json = (v) => {
+  try { return v ? JSON.parse(v) : null; } catch (e) { return null; }
+};
+
+/** One sop_changes row as the app uses it. */
+export function sopChangeRow(x) {
+  return {
+    id: x.id ?? null, capaKey: x.capa_key, status: x.status, stepNo: num(x.step_no), sopCode: x.sop_code,
+    newVersion: num(x.new_version), publishedOn: date(x.published_on), pageId: x.page_id,
     beforeText: x.before_text, afterText: x.after_text, reason: x.reason,
-  }));
+    baseVersion: num(x.base_version), decidedBy: x.decided_by ?? null, decidedAt: x.decided_at ? String(x.decided_at) : null,
+    rejectReason: x.reject_reason ?? null, publishedVersion: num(x.published_version), briefPageId: x.brief_page_id ?? null,
+    followUp: json(x.follow_up_json), draftedAt: x.drafted_at ? String(x.drafted_at) : null,
+  };
 }
 
 /** Active operators per shift at a station: Map(shift -> [operatorId]). */

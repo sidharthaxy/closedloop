@@ -290,8 +290,11 @@ permissions:
     - read:space:confluence
     - read:page:confluence
     - write:page:confluence
-    # Dev fixture (M5) only: Undo deletes the test SOP page the fixture created, nothing else.
+    # Undo deletes only pages ClosedLoop created: the dev fixture's SOP page and shift briefs of an undone import.
     - delete:page:confluence
+    # M6, as the user: the approver's name in the SOP version message (/myself) and picking shift
+    # supervisors (/user/assignable/search). Classic scope, granted by the installing user; no admin.
+    - read:jira-user
   # Atlassian Design System components inject their CSS at runtime; Custom UI's content security policy
   # blocks that unless inline styles are allowed. Not an OAuth scope.
   content:

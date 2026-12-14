@@ -103,6 +103,7 @@ const capaRow = (x) => ({
   outcome: x.outcome ?? null,
   closedOn: date(x.closed_on),
   batchId: x.batch_id ?? null,
+  demo: x.demo === true || Number(x.demo) === 1,
   sopVersionAtE: num(x.sop_version_at_e),
   rootCauseCategory: x.root_cause_category ?? null,
   escalated: x.escalated === true || Number(x.escalated) === 1,
@@ -111,7 +112,7 @@ const capaRow = (x) => ({
 
 const CAPA_COLUMNS = `issue_key, station_id, station_code, defect_code, shift, stage, baseline_start, baseline_end, n0, x0,
   spike_start, spike_end, spike_n, spike_x, ps, effective_date, reopen_count, last_reopen_on, e_reason, outcome,
-  closed_on, batch_id, sop_version_at_e, root_cause_category, escalated, systemic_cause`;
+  closed_on, batch_id, demo, sop_version_at_e, root_cause_category, escalated, systemic_cause`;
 
 /** Every CAPA (open and closed: closed ones still keep their windows out of baselines). */
 export async function loadCapas() {

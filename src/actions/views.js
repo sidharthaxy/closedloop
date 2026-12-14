@@ -278,7 +278,12 @@ export function capaEvidence({
     byShiftDuringNormal: baselineShifts.length ? { weeks: { from: capa.baselineStart, to: capa.baselineEnd }, shifts: baselineShifts } : null,
     sop: {
       code: sop.code, codeSource: sop.codeSource, versionInForce: sop.version, versionSource: sop.versionSource,
-      changes: sopChanges.map((c) => ({ status: c.status, stepNo: c.stepNo, newVersion: c.newVersion, publishedOn: c.publishedOn })),
+      changes: sopChanges.map((c) => ({
+        status: c.status, stepNo: c.stepNo, newVersion: c.newVersion, publishedOn: c.publishedOn,
+        ...(c.status === 'REJECTED' ? { rejectReason: c.rejectReason ?? null, meaning: 'A person rejected this draft for the reason given: redraft with it in mind.' } : {}),
+        ...(c.status === 'STALE' ? { meaning: 'The SOP page changed in Confluence after this was drafted, so it was not published: read the steps again and redraft.' } : {}),
+        ...(c.status === 'APPROVED' ? { meaning: 'A person approved this change and it was published in Confluence.' } : {}),
+      })),
     },
     trainingCoverage: {
       sop: sop.code && sop.version !== null ? `${sop.code} v${sop.version}` : sop.code,

@@ -2,8 +2,11 @@
 // and the Demo tab run with a user present (CLAUDE.md). Scopes (checked with get-api-required-scopes):
 //   read:page:confluence     GET /wiki/api/v2/spaces/{id}/pages, GET /wiki/api/v2/pages/{id}
 //   write:page:confluence    POST /wiki/api/v2/pages (status current, or draft for a shift brief)
-//   delete:page:confluence   DELETE /wiki/api/v2/pages/{id} (only the dev fixture's own SOP page)
-// Nothing here publishes a new version of an existing SOP: that is the Approve button (M6).
+//   write:page:confluence    PUT /wiki/api/v2/pages/{id} (Approve and publish, M6: a person's click)
+//   read:page:confluence     GET /wiki/api/v2/pages?space-id&title (find a shift brief by title)
+//   delete:page:confluence   DELETE /wiki/api/v2/pages/{id} (only pages ClosedLoop created: the dev
+//                            fixture's SOP page and shift briefs of an undone import)
+// updatePage is called only from the CAPA panel's Approve button, never by the agent.
 
 import api, { route } from '@forge/api';
 import { ApiError } from '../lib/apiError.js';
@@ -79,6 +82,26 @@ export const sopClient = {
       },
     });
     return { id: String(p.id), title: p.title, webui: p._links?.webui ?? null, base: p._links?.base ?? null };
+  },
+
+  /**
+   * Publishes a new version of a page. version must be the current version + 1: Confluence answers
+   * 409 when someone saved the page in between (the caller treats that as stale).
+   */
+  async updatePage({ id, title, storage, version, message }) {
+    const p = await call(route`/wiki/api/v2/pages/${String(id)}`, {
+      method: 'PUT',
+      what: 'publish SOP version',
+      body: { id: String(id), status: 'current', title, body: { representation: 'storage', value: storage }, version: { number: version, message } },
+    });
+    return { id: String(p.id), version: p.version?.number ?? version, webui: p._links?.webui ?? null, base: p._links?.base ?? null };
+  },
+
+  /** The current page in a space with exactly this title, or null. */
+  async findPageByTitle(spaceId, title) {
+    const r = await call(route`/wiki/api/v2/pages?space-id=${String(spaceId)}&title=${title}&status=${'current'}&limit=${5}`, { what: 'find page by title' });
+    const hit = (r.results ?? []).find((p) => p.title === title);
+    return hit ? { id: String(hit.id), title: hit.title, webui: hit._links?.webui ?? null } : null;
   },
 
   async deletePage(id) {

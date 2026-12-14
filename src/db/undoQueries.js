@@ -30,10 +30,16 @@ export async function batchStationIds(batchId) {
   return [...ids];
 }
 
+/** Shift brief pages ClosedLoop published for this batch's SOP changes (deleted with the batch). */
+export async function briefPagesOfBatch(batchId) {
+  const r = await run('SELECT brief_page_id FROM sop_changes WHERE batch_id = ? AND brief_page_id IS NOT NULL', [batchId]);
+  return r.rows.map((x) => x.brief_page_id);
+}
+
 /** Deletes every row tagged with the batch. Returns counts per table. */
 export async function deleteBatchRows(batchId) {
   const out = {};
-  for (const table of ['production_weekly', 'defects_weekly', 'roster', 'sop_training', 'sop_changes']) {
+  for (const table of ['production_weekly', 'defects_weekly', 'roster', 'sop_training', 'sop_changes', 'training', 'root_cause_proposals']) {
     out[table] = affected(await run(`DELETE FROM ${table} WHERE batch_id = ?`, [batchId]));
   }
   return out;

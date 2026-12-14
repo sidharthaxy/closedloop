@@ -17,9 +17,10 @@ import { getSimDate, isIsoDate, setSimDate, todayUtc } from '../lib/asOf.js';
 import { RUN_KEY, runVerification } from '../jobs/verify.js';
 import { loadCapas } from '../db/detectionQueries.js';
 import { recentVerdicts } from '../db/verificationQueries.js';
-import { importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
+import { briefPagesOfBatch, importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
 import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js';
 import { definePageResolvers } from './pages.js';
+import { defineCapaResolvers } from './capaActions.js';
 import { sliderOrigin } from '../lib/present.js';
 import { qmsSpace, sopClient } from '../confluence/sop.js';
 import { AGENT_FIXTURE_KEY } from '../jobs/loadAgentFixture.js';
@@ -258,8 +259,14 @@ resolver.define('undoImport', async ({ payload }) => {
     return { error: 'An import of this batch is still running: wait for it to finish.' };
   }
   if (imports.every((i) => i.status === 'UNDONE')) return { error: 'This import was already undone.' };
+  // Shift briefs ClosedLoop published for this batch's CAPAs go with it (read before the job deletes the rows).
+  const briefIds = await briefPagesOfBatch(batchId);
   await setBatchStatus(batchId, 'UNDOING');
   const jobId = await enqueueJob('undoImport', { batchId });
+  let briefs = 0;
+  for (const id of briefIds) {
+    try { if (await sopClient.deletePage(id)) briefs += 1; } catch (e) { console.warn(`[undo] brief page ${id} not deleted: ${e.message}`); }
+  }
   // The agent fixture's test SOP page goes with its batch. Deleted here, as the user who created it.
   const fixture = await readJson(AGENT_FIXTURE_KEY);
   let sopPage = null;
@@ -271,7 +278,7 @@ resolver.define('undoImport', async ({ payload }) => {
       sopPage = `not deleted: ${e.message}`;
     }
   }
-  return { queued: true, jobId, sopPage };
+  return { queued: true, jobId, sopPage, briefsDeleted: briefs };
 });
 
 /**
@@ -357,5 +364,6 @@ resolver.define('runSetupStep', async ({ payload, context }) => {
 });
 
 definePageResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
+defineCapaResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 
 export const uiResolver = resolver.getDefinitions();

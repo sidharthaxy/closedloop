@@ -41,7 +41,10 @@ const T = {
  */
 export function briefStorage(c, language = 'en') {
   const t = T[language] ?? T.en;
-  const signRows = Array.from({ length: Math.min(12, Math.max(4, ...c.coverage.map((x) => x.activeOperators - x.trained))) }, () => ['', '', '', '']);
+  // Approved briefs list the operator ids still to train (ids assign training; never names).
+  const signRows = c.signOff?.length
+    ? c.signOff.map((o) => [o.shift ? `${o.operatorId} (${o.shift})` : o.operatorId, '', '', ''])
+    : Array.from({ length: Math.min(12, Math.max(4, ...c.coverage.map((x) => x.activeOperators - x.trained))) }, () => ['', '', '', '']);
   return {
     title: t.title(c),
     storage: [
@@ -59,5 +62,19 @@ export function briefStorage(c, language = 'en') {
       table(t.signHead, signRows),
       p(t.footer),
     ].join(''),
+  };
+}
+
+/**
+ * The published brief after a person approved the change: English, then Hindi, on one page under
+ * "Shift briefs". c as for briefStorage, plus version (the new SOP version) and signOff [{ shift, operatorId }].
+ */
+export function bilingualBrief(c) {
+  const sop = c.version ? `${c.sopCode} v${c.version}` : c.sopCode;
+  const en = briefStorage({ ...c, sopCode: sop, status: 'APPROVED' }, 'en');
+  const hi = briefStorage({ ...c, sopCode: sop, status: 'APPROVED' }, 'hi');
+  return {
+    title: `Shift brief · ${c.capaKey} · ${sop} step ${c.stepNo}`,
+    storage: `${h(1, 'English')}${en.storage}<hr />${h(1, 'हिन्दी')}${hi.storage}`,
   };
 }

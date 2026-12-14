@@ -74,3 +74,61 @@ export function readSop(storage) {
 
 /** "L2_S35" -> "SOP-L2-S35" (the naming the SOP template asks for). */
 export const sopCodeForStation = (stationCode) => `SOP-${String(stationCode).replace(/_/g, '-')}`;
+
+// ---------- editing (M6: Approve and publish) ----------
+
+const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const CELL = /<(td|th)([^>]*)>([\s\S]*?)<\/\1>/gi;
+
+/** Replaces the content of cell i of a <tr> (keeps the cell's tag and attributes). */
+function setCell(tr, i, html) {
+  let n = -1;
+  return tr.replace(CELL, (m, tag, attrs) => {
+    n += 1;
+    return n === i ? `<${tag}${attrs}>${html}</${tag}>` : m;
+  });
+}
+
+/**
+ * The SOP page with one step changed: the Instruction cell of the step's row, nothing else on the
+ * page. A step one past the last is added as a new row. Returns { storage } or { error }.
+ */
+export function replaceStep(storage, stepNo, newText) {
+  const doc = String(storage ?? '');
+  for (const t of doc.match(/<table[\s\S]*?<\/table>/gi) ?? []) {
+    const rows = t.match(/<tr[\s\S]*?<\/tr>/gi) ?? [];
+    const head = [...(rows[0] ?? '').matchAll(CELL)].map((m) => norm(cellText(m[3])));
+    const iStep = head.indexOf('step');
+    const iInstr = head.indexOf('instruction');
+    if (iStep < 0 || iInstr < 0) continue;
+    const cellsOf = (tr) => [...tr.matchAll(CELL)].map((m) => cellText(m[3]));
+    const hit = rows.slice(1).find((tr) => Number.parseInt(cellsOf(tr)[iStep], 10) === stepNo);
+    if (hit) {
+      const table = t.replace(hit, () => setCell(hit, iInstr, `<p>${escHtml(newText)}</p>`));
+      return { storage: doc.replace(t, () => table), added: false };
+    }
+    const numbers = rows.slice(1).map((tr) => Number.parseInt(cellsOf(tr)[iStep], 10)).filter(Number.isInteger);
+    const last = numbers.length ? Math.max(...numbers) : 0;
+    if (stepNo !== last + 1) return { error: `The SOP has steps 1 to ${last}; step ${stepNo} is not one of them.` };
+    const cells = head.map((_, i) => `<td><p>${i === iStep ? stepNo : i === iInstr ? escHtml(newText) : ''}</p></td>`).join('');
+    const table = t.replace(/(<\/tbody>)?\s*<\/table>$/i, (m, tbody) => `<tr>${cells}</tr>${tbody ?? ''}</table>`);
+    return { storage: doc.replace(t, () => table), added: true };
+  }
+  return { error: 'The SOP page has no step table with Step and Instruction columns.' };
+}
+
+/** Sets the details table's Version row to n (the SOP version, not Confluence's page version). */
+export function setSopVersion(storage, n) {
+  const doc = String(storage ?? '');
+  for (const t of doc.match(/<table[\s\S]*?<\/table>/gi) ?? []) {
+    for (const tr of t.match(/<tr[\s\S]*?<\/tr>/gi) ?? []) {
+      const cells = [...tr.matchAll(CELL)];
+      if (cells.length < 2) continue;
+      const k = norm(cellText(cells[0][3]));
+      if (k === 'version' || k === 'sopversion') {
+        return { storage: doc.replace(t, () => t.replace(tr, () => setCell(tr, 1, `<p>${n}</p>`))), found: true };
+      }
+    }
+  }
+  return { storage: doc, found: false };
+}

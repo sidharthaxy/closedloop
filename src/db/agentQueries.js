@@ -165,9 +165,10 @@ export async function latestProposalCategories() {
 
 export async function insertProposal(p) {
   await run(
-    `INSERT INTO root_cause_proposals (id, capa_key, round, category, systemic_cause, reasoning, evidence_json, proposed_by, demo, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [p.id, p.capaKey, p.round, p.category, p.systemicCause, p.reasoning ?? null, JSON.stringify(p.evidence ?? []), p.proposedBy ?? null, p.demo ? 1 : 0, nowUtc()],
+    `INSERT INTO root_cause_proposals (id, capa_key, round, category, systemic_cause, reasoning, evidence_json, proposed_by, batch_id, demo, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [p.id, p.capaKey, p.round, p.category, p.systemicCause, p.reasoning ?? null, JSON.stringify(p.evidence ?? []), p.proposedBy ?? null,
+      p.batchId ?? null, p.demo ? 1 : 0, nowUtc()],
   );
 }
 
@@ -181,10 +182,10 @@ export async function supersedeDrafts(capaKey) {
 export async function insertDraftSopChange(c) {
   await run(
     `INSERT INTO sop_changes (id, capa_key, page_id, base_version, step_no, before_text, after_text, reason, evidence_json, status,
-                              sop_code, drafted_by, drafted_at, demo)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?)`,
+                              sop_code, drafted_by, drafted_at, batch_id, demo)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)`,
     [c.id, c.capaKey, c.pageId, c.baseVersion, c.stepNo, c.beforeText, c.afterText, c.reason, JSON.stringify(c.evidence ?? []),
-      c.sopCode, c.draftedBy ?? null, nowUtc(), c.demo ? 1 : 0],
+      c.sopCode, c.draftedBy ?? null, nowUtc(), c.batchId ?? null, c.demo ? 1 : 0],
   );
 }
 
@@ -195,12 +196,12 @@ export async function trainingTasksOf(capaKey) {
   return r.rows.map((x) => ({ operatorId: x.operator_id, shift: x.shift, taskKey: x.task_key, status: x.status }));
 }
 
-export async function insertTrainingRows(capaKey, shift, taskKey, operatorIds) {
+export async function insertTrainingRows(capaKey, shift, taskKey, operatorIds, { batchId = null, demo = false } = {}) {
   for (const op of operatorIds) {
     await run(
-      `INSERT INTO training (capa_key, operator_id, shift, task_key, status, demo) VALUES (?, ?, ?, ?, 'OPEN', FALSE)
-       ON DUPLICATE KEY UPDATE task_key = VALUES(task_key), shift = VALUES(shift)`,
-      [capaKey, op, shift, taskKey],
+      `INSERT INTO training (capa_key, operator_id, shift, task_key, status, batch_id, demo) VALUES (?, ?, ?, ?, 'OPEN', ?, ?)
+       ON DUPLICATE KEY UPDATE task_key = VALUES(task_key), shift = VALUES(shift), status = 'OPEN', completed_at = NULL`,
+      [capaKey, op, shift, taskKey, batchId, demo ? 1 : 0],
     );
   }
 }

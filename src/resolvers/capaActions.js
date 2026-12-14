@@ -1,0 +1,75 @@
+// Resolvers for the CAPA panel's decisions (M6) and the shift supervisors on the Setup tab. Each runs
+// as the user who clicked: the issue comes from the invocation context (the ticket the panel is
+// open on) and the caller from context.accountId, never from the payload. The work itself is in
+// src/capa/approval.js.
+
+import {
+  approveSopChange, followUpApproval, markTrained, readSupervisors, rejectSopChange, SUPERVISORS_KEY,
+} from '../capa/approval.js';
+import { approvalDeps } from '../capa/approvalDeps.js';
+import { rosterShifts } from '../db/approvalQueries.js';
+import { getSetting, setSetting } from '../db/queries.js';
+import { loadConfig } from '../jobs/detect.js';
+import { agentJira } from '../jira/agentJira.js';
+
+const issueOf = (context) => context?.extension?.issue?.key ?? null;
+
+/** Runs a panel decision: checks the panel's context, turns a throw into { ok: false, message }. */
+function decision(name, pendingMigrations, fn) {
+  return async ({ payload, context }) => {
+    const capaKey = issueOf(context);
+    if (!capaKey) return { ok: false, code: 'NO_ISSUE', message: 'Open this from a CAPA ticket.' };
+    if (!context?.accountId) return { ok: false, code: 'NO_USER', message: 'Sign in to Jira to decide on a change.' };
+    if ((await pendingMigrations()).length) return { ok: false, code: 'NEEDS_SETUP', message: 'ClosedLoop needs its setup run first.' };
+    try {
+      return await fn({ capaKey, accountId: context.accountId, payload: payload ?? {} });
+    } catch (e) {
+      console.error(`[panel] ${name} on ${capaKey}: ${e.message}`);
+      return { ok: false, code: 'ERROR', message: `ClosedLoop could not ${name}: ${e.message}` };
+    }
+  };
+}
+
+export function defineCapaResolvers(resolver, { pendingMigrations }) {
+  resolver.define('approveSopChange', decision('approve the change', pendingMigrations, ({ capaKey, accountId, payload }) => (
+    approveSopChange({ capaKey, accountId, changeId: payload.changeId }, approvalDeps()))));
+
+  resolver.define('rejectSopChange', decision('reject the change', pendingMigrations, ({ capaKey, accountId, payload }) => (
+    rejectSopChange({ capaKey, accountId, changeId: payload.changeId, reason: payload.reason }, approvalDeps()))));
+
+  resolver.define('retryFollowUp', decision('finish the training tasks and brief', pendingMigrations, ({ capaKey, accountId, payload }) => (
+    followUpApproval({ capaKey, accountId, changeId: payload.changeId }, approvalDeps()))));
+
+  resolver.define('markTrained', decision('mark training', pendingMigrations, ({ capaKey, accountId, payload }) => (
+    markTrained({ capaKey, accountId, shift: String(payload.shift ?? ''), operatorIds: payload.operatorIds }, approvalDeps()))));
+
+  // ---------- shift supervisors (Setup tab) ----------
+
+  resolver.define('getSupervisors', async () => {
+    if ((await pendingMigrations()).length) return { pending: true, rows: [] };
+    const [shifts, set] = await Promise.all([rosterShifts(), readSupervisors(getSetting)]);
+    return { rows: shifts.map((s) => ({ ...s, key: `${s.line}|${s.shift}`, supervisor: set[`${s.line}|${s.shift}`] ?? null })) };
+  });
+
+  resolver.define('searchUsers', async ({ payload }) => {
+    const q = String(payload?.query ?? '').trim().slice(0, 80);
+    if (q.length < 2) return { users: [] };
+    const { projectKey } = await loadConfig();
+    if (!projectKey) return { users: [], error: 'Run Setup first: supervisors are people who can be assigned CAPA project issues.' };
+    try {
+      return { users: await agentJira.assignableUsers(projectKey, q) };
+    } catch (e) {
+      return { users: [], error: e.message };
+    }
+  });
+
+  resolver.define('setSupervisor', async ({ payload }) => {
+    const key = String(payload?.key ?? '');
+    if (!/^[A-Z0-9]+\|[A-Za-z0-9]+$/.test(key)) return { error: 'Unknown line or shift.' };
+    const set = await readSupervisors(getSetting);
+    if (payload?.accountId) set[key] = { accountId: String(payload.accountId), displayName: String(payload.displayName ?? '').slice(0, 120) || null };
+    else delete set[key];
+    await setSetting(SUPERVISORS_KEY, JSON.stringify(set));
+    return { ok: true, supervisor: set[key] ?? null };
+  });
+}

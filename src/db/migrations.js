@@ -369,6 +369,17 @@ export const MIGRATIONS = [
   // Who drafted an SOP change (the caller's accountId from the invocation context) and when.
   ['v054_sop_changes_add_drafted_by', 'ALTER TABLE sop_changes ADD COLUMN drafted_by VARCHAR(128) NULL'],
   ['v055_sop_changes_add_drafted_at', 'ALTER TABLE sop_changes ADD COLUMN drafted_at DATETIME NULL'],
+  // ---- M6: approval, training, shift brief ----
+  // The Confluence page version the approval published, the bilingual shift brief page, and what the
+  // follow-up after approval did (training tasks, brief, errors), so a retry finishes only what is missing.
+  ['v056_sop_changes_add_published_version', 'ALTER TABLE sop_changes ADD COLUMN published_version INT NULL'],
+  ['v057_sop_changes_add_brief_page_id', 'ALTER TABLE sop_changes ADD COLUMN brief_page_id VARCHAR(64) NULL'],
+  ['v058_sop_changes_add_follow_up', 'ALTER TABLE sop_changes ADD COLUMN follow_up_json TEXT NULL'],
+  // Training tasks and proposals go with their CAPA's import batch, so "Undo import" removes them too.
+  ['v059_training_add_batch', 'ALTER TABLE training ADD COLUMN batch_id VARCHAR(64) NULL'],
+  ['v060_proposals_add_batch', 'ALTER TABLE root_cause_proposals ADD COLUMN batch_id VARCHAR(64) NULL'],
+  // Who marked an operator trained on the CAPA panel (null for training.csv rows).
+  ['v061_sop_training_add_marked_by', 'ALTER TABLE sop_training ADD COLUMN marked_by VARCHAR(128) NULL'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */

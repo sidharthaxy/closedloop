@@ -66,15 +66,18 @@ export const STAGES = Object.freeze([
  * Where a CAPA stands, in the words of the pages. sopChanges: this CAPA's SOP changes (any status).
  * Returns a STAGES id, or null for CAPAs that no longer count (import undone, deleted in Jira).
  */
-export function problemStage(capa, sopChanges = []) {
+export function problemStage(capa, sopChanges = [], proposed = false) {
   if (capa.stage === 'UNDONE' || capa.stage === 'DELETED') return null;
   if (capa.stage === 'ESCALATED' || capa.escalated) return 'MANAGER';
   if (capa.stage === 'CLOSED') return 'CLOSED';
   if (capa.effectiveDate || capa.stage === 'VERIFY' || capa.stage === 'WAIT') return 'PROVING';
-  const newer = sopChanges.filter((c) => !capa.lastReopenOn || !c.publishedOn || c.publishedOn > capa.lastReopenOn);
-  if (newer.length) return 'FIXING';
+  // Fixing: a person approved and published an SOP change since the last reopen. A draft, a rejected
+  // or stale draft, or the agent's proposal is still investigating.
+  const approved = sopChanges.filter((c) => c.status === 'APPROVED' && (!capa.lastReopenOn || !c.publishedOn || c.publishedOn > capa.lastReopenOn));
+  if (approved.length) return 'FIXING';
   if (capa.stage === 'CLOSED_MANUAL') return 'PROVING';
-  if (capa.rootCauseCategory || capa.reopenCount > 0) return 'INVESTIGATING';
+  const working = sopChanges.some((c) => ['DRAFT', 'PENDING', 'PUBLISHING', 'REJECTED', 'STALE'].includes(c.status));
+  if (capa.rootCauseCategory || capa.reopenCount > 0 || working || proposed) return 'INVESTIGATING';
   return 'DETECTED';
 }
 
@@ -298,13 +301,14 @@ export function sliderOrigin(capas, verdicts, today) {
  * @param coverage   [{ shift, active, trained }] at the CAPA's station for the SOP version in use
  * @param cfg        verdict settings { minExpected, margin, alpha, alphaEarly }
  */
-export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [] }) {
-  const stage = problemStage(capa, sopChanges) ?? 'CLOSED';
+export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [], proposal = null, coverageOf = null }) {
+  const stage = problemStage(capa, sopChanges, Boolean(proposal)) ?? 'CLOSED';
   const p0 = capa.n0 ? capa.x0 / capa.n0 : null;
   const clock = verdicts.filter((v) => capa.effectiveDate && v.effectiveDate === capa.effectiveDate);
   const latest = verdicts[verdicts.length - 1] ?? null;
   const last = clock[clock.length - 1] ?? null;
-  const change = sopChanges[sopChanges.length - 1] ?? null;
+  const shownChanges = sopChanges.filter((c) => c.status !== 'SUPERSEDED');
+  const change = shownChanges[shownChanges.length - 1] ?? null;
   const spikeWeeks = capa.spikeStart
     ? (capa.spikeEnd && capa.spikeEnd !== capa.spikeStart ? `Weeks ${isoWeek(capa.spikeStart)} to ${isoWeek(capa.spikeEnd)}` : `Week ${isoWeek(capa.spikeStart)}`)
     : null;
@@ -333,6 +337,18 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
 
   const coverageRows = coverage.map((c) => ({ ...c, pct: c.active ? Math.round((100 * c.trained) / c.active) : null }));
   const own = coverageRows.find((c) => c.shift === capa.shift);
+  const approved = change?.status === 'APPROVED' && !(capa.lastReopenOn && change.publishedOn && change.publishedOn <= capa.lastReopenOn) ? change : null;
+  const need = own ? Math.ceil((own.active * 90) / 100) : null;
+  const sopName = coverageOf?.sopCode ? `${coverageOf.sopCode}${coverageOf.version ? ` v${coverageOf.version}` : ''}` : null;
+  let trainingClock = null;
+  if (approved && own) {
+    trainingClock = capa.effectiveDate
+      ? { started: true, text: `Shift ${own.shift} reached 90% on ${sopName}. The proof clock started on ${longDate(capa.effectiveDate)}.` }
+      : own.trained >= need
+        ? { started: false, text: `Shift ${own.shift} reached 90% on ${sopName}. ClosedLoop is setting the effective date: refresh in a moment.` }
+        : { started: false, text: `Shift ${own.shift}: ${own.trained} of ${own.active} trained on ${sopName}. ${need} needed (90%) to start the proof clock.` };
+  }
+  const agentCause = !capa.rootCauseCategory && proposal ? proposal : null;
 
   return {
     key: capa.issueKey,
@@ -346,20 +362,38 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
         : { value: null, sub: capa.effectiveDate ? 'First check at day 30' : 'Starts when fix is live' },
     },
     cause: {
-      text: capa.systemicCause ?? null,
+      text: capa.systemicCause ?? agentCause?.systemicCause ?? null,
       proposedBy: capa.rootCauseCategory
         ? (ROOT_CAUSE[capa.rootCauseCategory]
           ? `Closed by hand as “${ROOT_CAUSE[capa.rootCauseCategory]}”`
           : `Cause recorded as “${capa.rootCauseCategory.toLowerCase().replace(/_/g, ' ')}”`)
-        : null,
+        : agentCause
+          ? `Proposed by the ClosedLoop agent · ${agentCause.category.toLowerCase().replace(/_/g, ' ')}${ROOT_CAUSE[agentCause.category] ? '' : ', not “operator error”'}`
+          : null,
       coverage: coverageRows,
-      coverageNote: change ? `Trained on ${change.sopCode} v${change.newVersion}, from the training records.` : null,
+      coverageNote: sopName
+        ? `Trained on ${sopName}${coverageOf.isNew ? ', the new version' : ''}, from the training records.`
+        : (coverageRows.length ? 'No training records for this station’s SOP yet.' : null),
       ownShift: own ?? null,
+      // After approval: training is marked here, per shift, on the new version.
+      training: approved ? {
+        sop: sopName, required: need, threshold: 90, clock: trainingClock,
+        shifts: coverageRows.map((r) => ({
+          shift: r.shift, active: r.active, trained: r.trained, pct: r.pct, toTrain: r.toTrain ?? [],
+          supervisor: r.supervisor ?? null, canMark: r.canMark !== false,
+        })),
+      } : null,
     },
     change: change ? {
+      id: change.id ?? null,
       stepNo: change.stepNo, before: change.beforeText ?? null, after: change.afterText, reason: change.reason,
       status: change.status, sopCode: change.sopCode, version: change.newVersion, publishedOn: change.publishedOn,
       pageId: change.pageId && change.pageId !== 'fixture' ? change.pageId : null,
+      rejectReason: change.status === 'REJECTED' ? change.rejectReason ?? null : null,
+      staleText: change.status === 'STALE' ? 'The SOP changed since this was drafted. Ask the agent to redraft.' : null,
+      tasks: (change.followUp?.tasks ?? []).filter((x) => x.key).map((x) => ({ key: x.key, shift: x.shift, operators: x.operators, assignee: x.assignee ?? null, note: x.note ?? null })),
+      brief: change.followUp?.brief ?? (change.briefPageId ? { id: change.briefPageId, title: 'Shift brief' } : null),
+      followUpErrors: change.followUp?.errors ?? [],
       // A change published before the last reopen is the fix that did not hold.
       failed: Boolean(capa.lastReopenOn && change.publishedOn && change.publishedOn <= capa.lastReopenOn),
     } : null,

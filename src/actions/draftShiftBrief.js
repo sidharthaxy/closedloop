@@ -25,6 +25,13 @@ export async function draftShiftBriefBody(payload, _ctx, deps = {}) {
   const sop = await sopOf(db, capa, asOf);
   const change = [...sop.own].reverse().find((c) => c.status === 'APPROVED' || c.status === 'DRAFT');
   if (!change) return fail('NO_SOP_CHANGE', `${capa.issueKey} has no SOP change yet. A brief explains a change: draft one with draft-sop-change first.`);
+  if (change.status === 'APPROVED' && change.briefPageId) {
+    return {
+      saved: false, status: 'PUBLISHED', pageId: change.briefPageId, language: 'en+hi',
+      forChange: { stepNo: change.stepNo, status: change.status, version: change.newVersion },
+      note: 'The approval already published the shift brief in English and Hindi under Shift briefs. Nothing new was written.',
+    };
+  }
   const space = await (deps.space ?? qmsSpace)();
   if (!space?.briefsPageId) return fail('NO_QMS_SPACE', 'The "Shift briefs" page is not set up: run Setup on the ClosedLoop page.');
 

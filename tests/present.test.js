@@ -40,7 +40,10 @@ describe('problemStage', () => {
   it('walks the stages', () => {
     expect(problemStage(capa())).toBe('DETECTED');
     expect(problemStage(capa({ rootCauseCategory: 'TRAINING_GAP' }))).toBe('INVESTIGATING');
-    expect(problemStage(capa(), [{ status: 'PENDING' }])).toBe('FIXING');
+    expect(problemStage(capa(), [{ status: 'DRAFT' }])).toBe('INVESTIGATING');
+    expect(problemStage(capa(), [], true)).toBe('INVESTIGATING'); // the agent proposed a cause
+    expect(problemStage(capa(), [{ status: 'REJECTED' }])).toBe('INVESTIGATING');
+    expect(problemStage(capa(), [{ status: 'APPROVED', publishedOn: '2026-12-14' }])).toBe('FIXING');
     expect(problemStage(capa({ effectiveDate: '2027-01-04' }))).toBe('PROVING');
     expect(problemStage(capa({ stage: 'CLOSED', outcome: 'FIXED' }))).toBe('CLOSED');
     expect(problemStage(capa({ stage: 'ESCALATED' }))).toBe('MANAGER');
@@ -49,7 +52,8 @@ describe('problemStage', () => {
   it('a reopened CAPA with only its old SOP change is investigating again', () => {
     const reopened = capa({ reopenCount: 1, lastReopenOn: '2027-02-10', rootCauseCategory: 'OPERATOR_ERROR' });
     expect(problemStage(reopened, [{ status: 'APPROVED', publishedOn: '2026-12-20' }])).toBe('INVESTIGATING');
-    expect(problemStage(reopened, [{ status: 'PENDING', publishedOn: null }])).toBe('FIXING');
+    expect(problemStage(reopened, [{ status: 'DRAFT', publishedOn: null }])).toBe('INVESTIGATING');
+    expect(problemStage(reopened, [{ status: 'APPROVED', publishedOn: '2027-02-20' }])).toBe('FIXING');
   });
 });
 
@@ -90,7 +94,8 @@ describe('overview', () => {
 
   it('counts stages without undone CAPAs', () => {
     const counts = Object.fromEntries(view.stages.map((s) => [s.id, s.count]));
-    expect(counts).toEqual({ DETECTED: 0, INVESTIGATING: 1, FIXING: 1, PROVING: 0, CLOSED: 1, MANAGER: 0 });
+    // CAPA-1 has a change waiting for approval: still investigating until a person approves it (M6).
+    expect(counts).toEqual({ DETECTED: 0, INVESTIGATING: 2, FIXING: 0, PROVING: 0, CLOSED: 1, MANAGER: 0 });
   });
   it('orders attention: reopened, then approvals', () => {
     expect(view.attention.map((a) => a.kind)).toEqual(['REOPENED', 'APPROVAL']);

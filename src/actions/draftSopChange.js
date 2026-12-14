@@ -92,7 +92,7 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   await db.insertDraftSopChange({
     id, capaKey: capa.issueKey, pageId: page.id, baseVersion: page.version, stepNo,
     beforeText: before ? before.instruction : null, afterText: newText, reason,
-    evidence: ids.map((e) => e.raw), sopCode: r.sopCode, draftedBy: accountId,
+    evidence: ids.map((e) => e.raw), sopCode: r.sopCode, draftedBy: accountId, batchId: capa.batchId ?? null, demo: Boolean(capa.demo),
   });
   return {
     saved: true,

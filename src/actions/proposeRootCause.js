@@ -79,7 +79,7 @@ export async function proposeRootCauseBody(payload, { accountId }, db = sqlDb, j
 
   const round = Number(capa.reopenCount ?? 0);
   const id = randomUUID();
-  await db.insertProposal({ id, capaKey: capa.issueKey, round, category: checked.category, systemicCause, reasoning, proposedBy: accountId });
+  await db.insertProposal({ id, capaKey: capa.issueKey, round, category: checked.category, systemicCause, reasoning, proposedBy: accountId, batchId: capa.batchId ?? null, demo: Boolean(capa.demo) });
   let commented = false;
   try {
     commented = await jira.addComment(capa.issueKey, proposalComment({ capa, category: checked.category, systemicCause, reasoning }));
