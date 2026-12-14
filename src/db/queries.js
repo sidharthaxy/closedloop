@@ -30,3 +30,7 @@ export async function insertSettingIfMissing(key, value) {
     .bindParams(key, value)
     .execute();
 }
+
+export async function deleteSetting(key) {
+  await sql.prepare('DELETE FROM settings WHERE k = ?').bindParams(key).execute();
+}

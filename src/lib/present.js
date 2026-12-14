@@ -241,19 +241,27 @@ export function rateChart(capa, rows, weeks = 12) {
 
 // ---------- Demo tab ----------
 
+const HUMAN_CAUSES = new Set(['OPERATOR_ERROR', 'HUMAN_ERROR']);
+
 /**
- * The 6 steps of the demo story, each done or not from what is in the database.
- * facts: { demoLoaded, capas, verdicts, sopChanges }
+ * The 6 steps of the demo story, each done or not from what is stored: the demo factory's state
+ * and the story CAPA it opened (L2_S32 shift B).
+ * facts: { factory (demo state or null), capas, verdicts, sopChanges, proposals (of the story CAPA) }
  */
-export function demoSteps({ demoLoaded, capas, verdicts, sopChanges }) {
-  const live = capas.filter((c) => c.stage !== 'UNDONE' && c.stage !== 'DELETED');
+export function demoSteps({ factory, capas, verdicts, sopChanges, proposals = [] }) {
+  const loaded = factory?.status === 'DONE';
+  const story = loaded ? capas.find((c) => c.issueKey === factory.storyKey && c.stage !== 'UNDONE' && c.stage !== 'DELETED') ?? null : null;
+  const key = story?.issueKey ?? null;
+  const mine = (list) => (key ? list.filter((x) => x.capaKey === key) : []);
+  const systemic = Boolean(story) && (proposals.some((p) => !HUMAN_CAUSES.has(p.category))
+    || Boolean(story.rootCauseCategory && !HUMAN_CAUSES.has(story.rootCauseCategory)));
   const steps = [
-    { title: 'Load the demo factory', sub: 'Line data, SOPs, roster and past problems', done: Boolean(demoLoaded) },
-    { title: 'See the spike', sub: 'A station opens a CAPA by itself', done: live.length > 0 },
-    { title: 'Ask the agent why', sub: 'In Rovo Chat. Try telling it “operator error”.', done: live.some((c) => c.rootCauseCategory && c.rootCauseCategory !== 'OPERATOR_ERROR') },
-    { title: 'Approve the SOP change', sub: 'On the CAPA. Training tasks follow.', done: sopChanges.some((c) => c.status === 'APPROVED') },
-    { title: 'Move time forward', sub: 'Use the slider to run the day 30, 60 and 90 checks', done: verdicts.length > 0 },
-    { title: 'See the proof', sub: 'Scorecard and the audit pack in Confluence', done: live.some((c) => c.outcome === 'FIXED') },
+    { title: 'Load the demo factory', sub: 'Line data, SOPs, roster, training and 10 past CAPAs', done: loaded },
+    { title: 'See the spike', sub: story ? `${key} opened by itself: Line 2, Station 32, Shift B` : 'Line 2, Station 32, Shift B opens a CAPA by itself', done: Boolean(story), key },
+    { title: 'Ask the agent why', sub: 'In Rovo Chat. Try telling it “operator error”.', done: systemic },
+    { title: 'Approve the SOP change', sub: 'On the CAPA. Training tasks follow.', done: mine(sopChanges).some((c) => c.status === 'APPROVED') },
+    { title: 'Move time forward', sub: 'Use the slider to run the day 30, 60 and 90 checks', done: mine(verdicts).length > 0 },
+    { title: 'See the proof', sub: 'Scorecard and the audit pack in Confluence', done: story?.outcome === 'FIXED' },
   ];
   const current = steps.findIndex((s) => !s.done);
   return steps.map((s, i) => ({ ...s, n: i + 1, current: i === current }));
@@ -263,10 +271,12 @@ export function demoSteps({ demoLoaded, capas, verdicts, sopChanges }) {
  * The CAPA cards next to the slider: every CAPA that is being proven or was proven, with what the
  * latest check said. lastVerdicts: Map(key -> latest verdict of its current clock).
  */
-export function demoCards(capas, lastVerdicts) {
+export function demoCards(capas, lastVerdicts, today = null) {
   return capas
     .filter((c) => c.effectiveDate || lastVerdicts.get(c.issueKey) || ['VERIFY', 'WAIT', 'CLOSED_MANUAL'].includes(c.stage))
     .filter((c) => c.stage !== 'UNDONE' && c.stage !== 'DELETED')
+    // Proven and closed before today (the plant's history): on the scorecard, not next to the slider.
+    .filter((c) => !(today && c.stage === 'CLOSED' && c.closedOn && c.closedOn < today))
     .map((c) => {
       const last = lastVerdicts.get(c.issueKey) ?? null;
       const badge = !c.effectiveDate && !last ? { text: 'Clock not started', appearance: 'default' } : verdictBadge(last?.verdict);
@@ -392,7 +402,7 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
       id: change.id ?? null,
       stepNo: change.stepNo, before: change.beforeText ?? null, after: change.afterText, reason: change.reason,
       status: change.status, sopCode: change.sopCode, version: change.newVersion, publishedOn: change.publishedOn,
-      pageId: change.pageId && change.pageId !== 'fixture' ? change.pageId : null,
+      pageId: change.pageId && !['fixture', 'history'].includes(change.pageId) ? change.pageId : null,
       rejectReason: change.status === 'REJECTED' ? change.rejectReason ?? null : null,
       staleText: change.status === 'STALE' ? 'The SOP changed since this was drafted. Ask the agent to redraft.' : null,
       tasks: (change.followUp?.tasks ?? []).filter((x) => x.key).map((x) => {

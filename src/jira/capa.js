@@ -5,6 +5,7 @@
 //   read:jira-work   GET /rest/api/3/issue/{key}, GET /rest/api/3/search/jql,
 //                    GET /rest/api/3/issue/{key}/transitions, GET /rest/api/3/issue/{key}/properties/{p}
 //   write:jira-work  POST /rest/api/3/issue/{key}/transitions, PUT /rest/api/3/issue/{key}/properties/{p}
+//   write:jira-work  DELETE /rest/api/3/issue/{key} (Remove demo data: only issues ClosedLoop created for the demo)
 
 import api, { route } from '@forge/api';
 import { ApiError } from '../lib/apiError.js';
@@ -29,6 +30,15 @@ async function call(path, { method = 'GET', body, what, allow404 = false } = {})
 }
 
 export const capaJiraClient = {
+  /**
+   * Deletes an issue ClosedLoop created for the demo factory. Returns 'deleted' or 'missing'; throws
+   * (ApiError with the status) if Jira refuses, for example without the Delete issues permission.
+   */
+  async deleteIssue(issueKey) {
+    const r = await call(route`/rest/api/3/issue/${issueKey}?deleteSubtasks=${'true'}`, { method: 'DELETE', what: 'delete demo issue', allow404: true });
+    return r === null ? 'missing' : 'deleted';
+  },
+
   /** Creates a CAPA issue with its `closedloop` property in the same request. Returns { id, key }. */
   async createIssue({ projectKey, issueTypeId, summary, description, property }) {
     const r = await call(route`/rest/api/3/issue`, {

@@ -108,4 +108,19 @@ export const sopClient = {
     const r = await call(route`/wiki/api/v2/pages/${String(id)}`, { method: 'DELETE', what: 'delete page', allow404: true });
     return r !== null;
   },
+
+  /**
+   * Remove demo data: trash the page, then purge it from the trash so loading the demo again can
+   * reuse its title. Purging needs the space's manage/content permission; without it the page stays
+   * in the trash. Returns 'purged', 'trashed' or 'missing'.
+   */
+  async deleteDemoPage(id) {
+    const trashed = await call(route`/wiki/api/v2/pages/${String(id)}`, { method: 'DELETE', what: 'delete page', allow404: true });
+    try {
+      await call(route`/wiki/api/v2/pages/${String(id)}?purge=${'true'}`, { method: 'DELETE', what: 'purge page', allow404: true });
+      return 'purged';
+    } catch (e) {
+      return trashed === null ? 'missing' : 'trashed';
+    }
+  },
 };

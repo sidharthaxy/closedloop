@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import * as importDb from '../db/importQueries.js';
 import { setSetting } from '../db/queries.js';
-import { splitLines } from '../engine/csv.js';
+import { chunkLines, splitLines } from '../engine/csv.js';
 import { finishImport } from './importCsv.js';
 import { detectJob, loadConfig } from './detect.js';
 import { AGENT_FIXTURE_STATIONS, buildAgentFixture } from '../demo/agentFixture.js';
@@ -26,13 +26,19 @@ const defaultDeps = () => ({
   save: (r) => setSetting(AGENT_FIXTURE_KEY, JSON.stringify(r)),
 });
 
-/** One file through the import code: create, stage as one chunk, check and write. Returns the imports row. */
-export async function importText(db, { kind, fileName, text }, { batchId, id = randomUUID(), today }) {
+const CHUNK_BYTES = 64_000; // the Data tab's chunk size, well under Forge SQL's 1 MiB request limit
+
+/**
+ * One file through the import code: create, stage in chunks as the Data tab does, check and write.
+ * demo: the demo factory's files (every row, line and station written is tagged demo). Returns the imports row.
+ */
+export async function importText(db, { kind, fileName, text }, { batchId, id = randomUUID(), today, demo = false, createdBy = null }) {
   const [header, ...rows] = splitLines(text).filter((l) => l.length);
+  const chunks = chunkLines(rows, 2, CHUNK_BYTES);
   await db.createImport({
-    id, kind, fileName, header, totalChunks: 1, createdBy: null, runDetection: false, batchId, status: 'RECEIVING',
+    id, kind, fileName, header, totalChunks: chunks.length, createdBy, runDetection: false, batchId, status: 'RECEIVING', demo,
   });
-  await db.putChunk(id, 0, 2, rows.join('\n'));
+  for (const [seq, c] of chunks.entries()) await db.putChunk(id, seq, c.firstLine, c.text);
   const imp = await db.getImport(id);
   await finishImport(imp, db, today);
   return db.getImport(id);

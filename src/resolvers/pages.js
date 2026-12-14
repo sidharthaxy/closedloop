@@ -13,6 +13,8 @@ import { proposalsOf } from '../db/agentQueries.js';
 import { approvedChange, readSupervisors, supervisorKey } from '../capa/approval.js';
 import { versionInForce } from '../actions/views.js';
 import { sopCodeForStation } from '../confluence/sopTable.js';
+import { readDemoState } from '../jobs/demoFactory.js';
+import { publicDemoState } from './demo.js';
 import {
   addDays, blameNote, capaPanel, daysBetween, demoCards, demoSteps, headline, overview, problemStage, rateChart,
   sliderOrigin, verdictBadge, verdictSentence,
@@ -103,15 +105,17 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
     if (pending.length) return { pending, steps: [], cards: [] };
     const today = todayUtc();
     const simDate = await getSimDate();
-    const [capas, verdicts, sopChanges, loaded] = await Promise.all([
-      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), vdb.demoLoaded(),
+    const [capas, verdicts, sopChanges, factory] = await Promise.all([
+      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), readDemoState(getSetting),
     ]);
+    const proposals = factory?.storyKey ? await proposalsOf(factory.storyKey) : [];
     const origin = sliderOrigin(capas, verdicts, today);
     return {
       pending: [], today, simDate, asOf: simDate ?? today, origin,
       day: daysBetween(origin, simDate ?? today),
-      steps: demoSteps({ demoLoaded: loaded, capas, verdicts, sopChanges }),
-      cards: demoCards(capas, lastVerdicts(capas, verdicts)),
+      steps: demoSteps({ factory, capas, verdicts, sopChanges, proposals }),
+      factory: publicDemoState(factory),
+      cards: demoCards(capas, lastVerdicts(capas, verdicts), today),
       verdicts: verdicts.slice(0, 20),
       run: await readJson(RUN_KEY),
       fixture: await readJson('fixture.lastRun'),

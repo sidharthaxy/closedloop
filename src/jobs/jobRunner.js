@@ -9,6 +9,7 @@ import { verifyBatchJob } from './verify.js';
 import { undoImportJob } from './undoImport.js';
 import { loadM7FixtureJob } from './loadM7Fixture.js';
 import { loadAgentFixtureJob } from './loadAgentFixture.js';
+import { demoLoadJob, demoRemoveJob } from './demoFactory.js';
 
 export const JOB_QUEUE_KEY = 'closedloop-jobs';
 
@@ -30,6 +31,8 @@ const JOBS = {
   undoImport: (body) => undoImportJob(body),
   loadM7Fixture: (body) => loadM7FixtureJob(body),
   loadAgentFixture: (body) => loadAgentFixtureJob(body),
+  demoLoad: (body) => demoLoadJob(body),
+  demoRemove: (body) => demoRemoveJob(body),
 };
 
 // Every job that changes the database runs one at a time per installation, under one concurrency

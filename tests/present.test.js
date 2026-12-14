@@ -123,9 +123,39 @@ describe('rateChart', () => {
 
 describe('demo', () => {
   it('steps are done from the data, the first open one is current', () => {
-    const steps = demoSteps({ demoLoaded: false, capas: [capa()], verdicts: [], sopChanges: [] });
-    expect(steps.map((s) => s.done)).toEqual([false, true, false, false, false, false]);
+    const steps = demoSteps({ factory: null, capas: [capa()], verdicts: [], sopChanges: [] });
+    expect(steps.map((s) => s.done)).toEqual([false, false, false, false, false, false]);
     expect(steps.findIndex((s) => s.current)).toBe(0);
+  });
+  it('steps follow the story CAPA the demo factory opened, not the past CAPAs', () => {
+    const story = capa({ issueKey: 'CAPA-7' });
+    const past = capa({ issueKey: 'CAPA-2', stage: 'CLOSED', outcome: 'FIXED', rootCauseCategory: 'METHOD' });
+    const factory = { status: 'DONE', storyKey: 'CAPA-7' };
+    const pastVerdict = verdict({ capaKey: 'CAPA-2' });
+    const base = { factory, capas: [story, past], verdicts: [pastVerdict], sopChanges: [{ capaKey: 'CAPA-2', status: 'APPROVED' }] };
+    expect(demoSteps(base).map((s) => s.done)).toEqual([true, true, false, false, false, false]);
+    expect(demoSteps(base)[1].sub).toContain('CAPA-7');
+    // An "operator error" proposal does not count; a systemic one does.
+    expect(demoSteps({ ...base, proposals: [{ category: 'OPERATOR_ERROR' }] })[2].done).toBe(false);
+    expect(demoSteps({ ...base, proposals: [{ category: 'METHOD' }] })[2].done).toBe(true);
+    const later = {
+      ...base,
+      capas: [{ ...story, outcome: 'FIXED', stage: 'CLOSED' }, past],
+      sopChanges: [...base.sopChanges, { capaKey: 'CAPA-7', status: 'APPROVED' }],
+      verdicts: [pastVerdict, verdict({ capaKey: 'CAPA-7' })],
+      proposals: [{ category: 'METHOD' }],
+    };
+    expect(demoSteps(later).map((s) => s.done)).toEqual([true, true, true, true, true, true]);
+    expect(demoSteps({ ...base, factory: { status: 'RUNNING', storyKey: null } })[0].done).toBe(false);
+  });
+  it('cards leave out CAPAs proven and closed before today', () => {
+    const capas = [
+      capa({ issueKey: 'CAPA-2', effectiveDate: '2026-06-01', stage: 'CLOSED', outcome: 'FIXED', closedOn: '2026-08-30' }),
+      capa({ issueKey: 'CAPA-3', effectiveDate: '2026-12-14', stage: 'CLOSED', outcome: 'FIXED', closedOn: '2027-03-14' }),
+    ];
+    const v = new Map([['CAPA-2', verdict({ capaKey: 'CAPA-2', verdict: 'FIXED' })], ['CAPA-3', verdict({ capaKey: 'CAPA-3', verdict: 'FIXED' })]]);
+    expect(demoCards(capas, v, '2026-12-14').map((c) => c.key)).toEqual(['CAPA-3']);
+    expect(demoCards(capas, v).map((c) => c.key)).toEqual(['CAPA-2', 'CAPA-3']);
   });
   it('cards show only CAPAs on a clock', () => {
     const capas = [capa(), capa({ issueKey: 'CAPA-2', effectiveDate: '2027-01-04', stage: 'VERIFY' })];

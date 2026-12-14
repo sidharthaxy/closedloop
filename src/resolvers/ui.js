@@ -21,6 +21,7 @@ import { briefPagesOfBatch, importsOfBatch, setBatchStatus } from '../db/undoQue
 import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js';
 import { definePageResolvers } from './pages.js';
 import { defineCapaResolvers } from './capaActions.js';
+import { defineDemoResolvers } from './demo.js';
 import { sliderOrigin } from '../lib/present.js';
 import { qmsSpace, sopClient } from '../confluence/sop.js';
 import { AGENT_FIXTURE_KEY } from '../jobs/loadAgentFixture.js';
@@ -259,6 +260,7 @@ resolver.define('undoImport', async ({ payload }) => {
     return { error: 'An import of this batch is still running: wait for it to finish.' };
   }
   if (imports.every((i) => i.status === 'UNDONE')) return { error: 'This import was already undone.' };
+  if (imports.some((i) => i.demo)) return { error: 'This is the demo factory: remove it with "Remove demo data" on the Demo tab, which also removes its CAPAs and SOP pages.' };
   // Shift briefs ClosedLoop published for this batch's CAPAs go with it (read before the job deletes the rows).
   const briefIds = await briefPagesOfBatch(batchId);
   await setBatchStatus(batchId, 'UNDOING');
@@ -365,5 +367,6 @@ resolver.define('runSetupStep', async ({ payload, context }) => {
 
 definePageResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 defineCapaResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
+defineDemoResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 
 export const uiResolver = resolver.getDefinitions();
