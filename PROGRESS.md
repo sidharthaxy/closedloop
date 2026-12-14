@@ -678,6 +678,141 @@ Known issues
 - The quantity check knows CAPA rates from cited evidence, not training percentages: a step quoting a coverage
   figure would be refused (unlikely in an SOP step).
 
+## M8 — demo factory: Load demo factory and Remove demo data (6.3.0, 14 Dec 2026)
+
+**Built**
+- **Data** (`src/demo/factory.js`, pure, built around the real date of the load):
+  - Synthetic, shaped like the Outside line sample (L<n>_S<n> stations, a few defects per thousand parts). No Outside
+    rows are bundled (guide part 12 open item); the Demo tab says so.
+  - 3 lines, 25 stations, shifts A and B, 44 past weeks up to the last full week, plus 20 future weeks from the
+    Monday after the load. The future weeks stay hidden until the slider reaches them.
+  - Weekly counts repeat an 8-week wiggle whose mean is the normal rate, so nothing signals by chance.
+  - L2_S32 shift B TORQUE_LOW: 10 per 2,000 normally, then 52 and 58 in the last two full weeks. Future weeks run
+    7 per 2,000. SOP-L2-S32 v4: shift A 10 of 10 trained, shift B 4 of 7 (57%).
+  - L2_S18 shift A MISSING_CLIP: spike 6 weeks ago, closed as "operator error" 9 days before the load with a
+    refresher on SOP-L2-S18 v2 (re-issued unchanged). 9 of 10 operators trained by the load day, so its clock
+    starts that day. Future weeks run 10, then 12 per 2,000, against 8 before.
+  - 9 past CAPAs, one per station and defect code, with spikes 34 to 18 weeks back. Each has a systemic fix (method,
+    equipment, material, measurement, environment, organisation, design) published 2 weeks after its spike, the
+    shift trained the next Monday, and 30% fewer defects after.
+  - Roster: every shift of every station, operator ids only (OP-<line><station><shift><n>). Training records for
+    every SOP version.
+  - 3 SOP pages as step tables: SOP-L2-S32 (step 4 "until it clicks", no torque), SOP-L2-S18 and SOP-L2-S27.
+- **Part spec**: SOP-L2-S32 carries a "Part specification" table: hinge bolt torque 25 ± 2 N·m, drawing DRW-L2-4471
+  rev C, note 6.
+  - `readSop` returns `specs`; get-sop-steps returns them with `sop-spec:<pageId>:<row>` evidence ids, which
+    draft-sop-change resolves.
+  - The agent prompt (rule 11) says to quote a spec row exactly, name the drawing and cite its id. The quantity check
+    already reads the whole page, so "25 ± 2 N·m" passes there and nowhere else.
+- **Load** (resolver `loadDemoFactory`, as the user; job `demoLoad`, as the app, one queue event per phase):
+  - Checks first:
+    - Setup must be done (CAPA project and QMS space).
+    - The time slider must be on today.
+    - The `demo.lock` setting is claimed atomically (insert-if-missing, then read back), so a second load is refused.
+    - No demo rows may be left from an earlier load.
+    - None of the 25 station codes may hold imported data, and none of the 3 SOP codes may already have a page.
+      ClosedLoop refuses with the names and never writes over either.
+  - pages: the 3 SOP pages, under SOPs in the QMS space, as the user.
+  - import: the 4 CSV files through `importText`, which now stages 64 KB chunks like the Data tab. These go through
+    the same parse, cross-row and stored-data checks, as one batch marked demo.
+  - detect: the real detection job, first as of week 8 (the first scan only records where to start), then as of
+    today, which evaluates every week since. It opens 11 CAPAs: 9 past, L2_S18 and L2_S32 shift B. This stands in for
+    the daily trigger having run every week.
+  - history: the plant's past decisions on those CAPAs:
+    - root cause and systemic cause;
+    - the published SOP change, as a history row (`page_id` 'history', or the demo page for L2_S18 and L2_S27);
+    - a "Plant history (demo factory)" comment;
+    - for L2_S18, the manual close (CLOSED_MANUAL, Jira Done).
+    These are the only rows not made by the live flow: the pages and approvals they describe predate ClosedLoop.
+  - verify: real verification as of today. Each past fix gets day 30 HOLDING, day 60 HOLDING, day 90 FIXED from the
+    line data and closes. L2_S18's clock starts today.
+  - finish:
+    - Supervisors: the person who loaded becomes supervisor of every line shift that has none, marked `demo` so
+      Remove clears only those.
+    - ML scores load from `src/demo/mlStationScores.js` (`npm run ml:bundle` from `ml/ml_station_scores.csv`). It is
+      empty today, so the agent ranks by plain failure rate.
+  - Any phase that fails stops the load with its reason. Remove, then Load, starts over.
+- **Demo tags**:
+  - Migration v062 adds `stations.batch_id`; v063 indexes `capas.batch_id`.
+  - An import marked demo tags its rows, lines and stations.
+  - Detection gives a CAPA and its signals the station's demo tag and batch.
+  - Verdicts, training tasks, proposals and SOP changes inherit the CAPA's tag.
+  - Undo on the Data tab refuses demo imports and points to Remove.
+- **Remove** (resolver `removeDemoData`, as the user; job `demoRemove`, as the app):
+  - Deletes the demo SOP pages, with the versions Approve published, and the demo shift briefs: trashed, then purged
+    when the user may purge.
+  - Deletes the demo CAPA and training-task issues. ClosedLoop created all of them for the demo. If Jira refuses a
+    delete, the issue is closed with a comment instead.
+  - Deletes every row with the batch id or demo = TRUE, the demo supervisors, the last verification run and the
+    lock, and resets the simulated date.
+  - Refused while a load is moving (unless it has been stuck for 30 minutes).
+- **Demo tab**:
+  - Load demo factory and Remove demo data (with a confirm) show the phases as they run, polling up to 10 minutes.
+  - The 6 steps follow the story CAPA:
+    1. load done;
+    2. its CAPA exists;
+    3. the agent proposed a cause that is not operator error;
+    4. its change is approved;
+    5. it has a verdict;
+    6. it is FIXED.
+  - Cards next to the slider leave out CAPAs proven and closed before today.
+  - Dev only: the SQL request count of the load and of the removal.
+  - "Update the database" applies pending migrations from the tab. A minor version does not fire the upgrade trigger.
+
+**Checked**
+- `tests/demoFactory.test.js` (11 tests) runs the whole load offline through the real import, detection and
+  verification code, on three load days (Saturday, Monday, Sunday, so the weeks line up differently):
+  - 25 stations, 11 CAPAs, every row tagged with the one batch;
+  - 9 past CAPAs HOLDING, HOLDING, FIXED and closed;
+  - L2_S18 CLOSED_MANUAL with its clock on the load day;
+  - the story CAPA open on L2_S32 shift B at 110 of 4,000.
+  Then approve and train, and the slider:
+  - day 30: story HOLDING, L2_S18 INCONCLUSIVE;
+  - day 60: story HOLDING, L2_S18 NOT_FIXED, reopened, Jira In Progress;
+  - day 90: story FIXED, closed, Jira Done;
+  - the past fixes untouched.
+  Remove: 10 issues deleted, one refused delete closed instead, every demo row gone, simDate reset, a non-demo
+  supervisor kept.
+- The data stays within the import rules. The L2_S32 step 4 has no value. The drafted step "25 ± 2 N·m (drawing
+  DRW-L2-4471)" passes the quantity check against the L2_S32 page and fails against L2_S18.
+- `npm test` 246 pass (19 files). `forge lint`: no issues. Both Vite builds pass. Deployed 6.3.0 to development.
+- **SQL requests per load (offline count, each in-memory call mapped to its query)**:
+
+  | Part of the load | SQL requests |
+  |---|---|
+  | import | 128 |
+  | detect | 156 |
+  | history | 25 |
+  | verify | 151 |
+  | finish | 5 |
+  | resolver (checks, lock, state) | about 15 |
+  | **Total** | **about 480** |
+
+  The live load reports the exact count in its phase log lines (`[demo] <phase>: … (N SQL requests)`) and on the Demo
+  tab (dev only).
+
+**Not checked yet (needs Sidhartha's dev site with WARP on)**
+- Remove then Load on the site, the full story, and Remove back to no ClosedLoop data.
+- Deleting issues as the app: needs the Delete issues permission in the CAPA project. Without it, the issues are
+  closed with a comment instead, and the Demo tab says so.
+- Purging trashed pages: needs space admin. Without it, pages stay in the trash and the tab says to empty it,
+  because a trashed title may block the next load.
+- The Hindi section of a newly published brief should be collapsed (expand macro). The CAPA-6 brief predates that
+  change.
+
+**Before the live check**
+- The site still has non-demo data on demo station codes (L2_S32 from earlier tests) and the dev fixtures (L2_S35 to
+  L2_S37, maybe L9). Load refuses while any demo station code holds imported data.
+- Undo those imports on the Data tab first. Undo closes their CAPAs in Jira; it never deletes them.
+- Rename or move any page titled SOP-L2-S32, SOP-L2-S18 or SOP-L2-S27 in the QMS space.
+
+**Known issues**
+- The verdict comments on past CAPAs are posted at load time, dated with their own checkpoint dates.
+- Detection evaluates the 35 weeks after week 8 in one run as of today, not one run per week. For this data that
+  opens the same 11 CAPAs; the offline test checks exactly those.
+- If the daily trigger fires while the slider is past day 56, detection may see L2_S18's eighth week in a row above
+  normal before day 60 reopens it, and open a second CAPA there. Day 60 still reopens the first one.
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -726,13 +861,18 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-6.2.0 deployed. With Cloudflare WARP on, Sidhartha checks:
-1. CAPA-6 panel → "Some follow-up steps did not finish" → Retry. Either the status moves to In Progress, or the
-   panel says why ("Jira status couldn't be moved to In Progress: …").
-2. Setup tab → Run setup: the new workflow line is Done, or names the missing transition.
-3. CAPA-6 panel: "No supervisor for Shift A. Set one in Setup…" → the link opens Setup. Setting a Line 2 · Shift A
-   supervisor assigns CAPA-7.
-4. The ClosedLoop icon in the sidebar and on the issue view.
-5. Optional: a fresh agent draft no longer says "Rule 9" and does not invent a value.
-Then undo the fixture before recording the video (M8). Still to do on the site: clear L2_S32. No M7/M8 work until
-Sidhartha says so.
+6.3.0 deployed. With Cloudflare WARP on, Sidhartha:
+1. Demo tab → **Update the database** if it asks (2 new migrations).
+2. Data tab → Undo every earlier import that touches L2_S32 and the fixtures (L2_S35 to L2_S37, L9). Remove or
+   rename any SOP-L2-S32 / SOP-L2-S18 / SOP-L2-S27 page in the QMS space.
+3. Demo tab → **Load demo factory**. Watch the six phases. Note the SQL count line and any warnings.
+4. Run the story:
+   - the new L2_S32 CAPA → ask the agent;
+   - try "operator error";
+   - approve the drafted step 4 change (it should quote 25 ± 2 N·m from drawing DRW-L2-4471);
+   - mark shift B trained;
+   - slider to day 30, 60 and 90: the story CAPA is Fixed and Done, and L2_S18 reopens at day 60;
+   - check the Hindi section is collapsed in the new brief.
+5. **Remove demo data**: the CAPA project and QMS space should hold no demo issues or pages, and the Overview and
+   Data tabs should show no data.
+No M9 work until Sidhartha says so.

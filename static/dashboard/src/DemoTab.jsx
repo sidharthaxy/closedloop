@@ -144,7 +144,9 @@ export default function DemoTab({ appState, refreshAppState }) {
     if (factory && ACTIVE.has(factory.status) && !wait) setWait({ factory: true, polls: 0 });
   }, [factory, wait]);
   const done = wait && (
-    wait.factory
+    wait.setup
+      ? state && !state.pending?.length
+      : wait.factory
       ? factory && !ACTIVE.has(factory.status)
       : wait.agent
       ? state?.agentFixture && state.agentFixture.at !== wait.prevAt && !['QUEUED', 'RUNNING'].includes(state.agentFixture.status)
@@ -214,6 +216,16 @@ export default function DemoTab({ appState, refreshAppState }) {
     return null;
   };
 
+  const updateDatabase = async () => {
+    setError(null);
+    try {
+      await invoke('runSetup');
+      setWait({ setup: true, polls: 0 });
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   const loadFactory = async () => {
     setError(null);
     try {
@@ -257,7 +269,17 @@ export default function DemoTab({ appState, refreshAppState }) {
 
   if (loadError) return <Notice tone="danger" title="Could not load the Demo tab">{loadError}</Notice>;
   if (!state) return <Spinner label="Loading" />;
-  if (state.pending?.length) return <Notice tone="warn">Open the Setup tab and run setup first.</Notice>;
+  if (state.pending?.length) {
+    return (
+      <Notice tone="warn" title="ClosedLoop's database needs an update">
+        <Stack gap="sm">
+          <P>{state.pending.length} change{state.pending.length === 1 ? '' : 's'} to apply (this version added {state.pending.join(', ')}). It takes about a minute.</P>
+          {error && <P>{error}</P>}
+          <div><Button appearance="primary" loading={Boolean(wait?.setup)} disabled={busy} onClick={updateDatabase}>Update the database</Button></div>
+        </Stack>
+      </Notice>
+    );
+  }
   const noFix = origin === today && !state.cards.some((c) => c.effectiveDate);
   const factoryActive = Boolean(factory && ACTIVE.has(factory.status));
   const factoryLoaded = Boolean(factory && ['QUEUED', 'RUNNING', 'DONE', 'FAILED', 'REMOVING', 'REMOVE_FAILED'].includes(factory.status));
