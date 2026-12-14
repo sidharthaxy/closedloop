@@ -399,6 +399,76 @@ How it was checked
 - Local screenshots now served under a Forge-like policy (`style-src 'self'`). Strict and inline modes, light and
   dark, page and panel.
 
+## M5 — Rovo agent and its 10 actions (5.0.0, 14 Dec 2026)
+What was built
+- `rovo:agent` closedloop-agent, "ClosedLoop Quality Agent" (25 characters), prompt from `prompts/agent.md`
+  (guide 6.5 outline, in the UI's voice) as a resource, and the guide's three conversation starters.
+- Ten `action` modules (guide 6.5 table), one handler file each in `src/actions/`, one function each
+  (`act-*`; function keys at most 23 characters, per forge lint). Shared code: `common.js`
+  (caller, error objects, 25 s budget, not-set-up check), `views.js` (pure results), `capaData.js`.
+- The caller comes from the handler's second argument, `context.principal.accountId` (Forge "Function
+  arguments" page; the action page says the context carries the accountId). It is never read from the payload.
+  A CAPA key missing from the inputs falls back to `payload.context.jira.issueKey` when chatting on an issue.
+- Results: compact JSON with units ("bad parts per 100 parts made"), evidence ids on every number,
+  a `source` list, `asOf` and `simulatedDate`. A failure is `{ ok: false, error: { code, message } }`, never a throw.
+  - get-capa-evidence: defect code, PER_CODE or TOTAL verdict basis, normal / spike / after-fix per 100, rate by
+    shift in the spike and normal weeks, SOP code and version in force, and training coverage per shift
+    (trained / not trained / unknown).
+    - Version in force: the latest approved change published by the working date, else the highest version
+      in sop_training.
+    - SOP code: from an SOP change at the station, else SOP-<line>-<station>.
+  - get-verdict: latest verdict with n1, x1, p1, upper 95%, p-value, the next check date and the simulated date.
+  - rank-stations: ML_SHAP with MCC, rows scored and training range when ml_station_scores has rows for the
+    line, else FAILURE_RATE with a note saying no ML scores are loaded.
+- Guardrails in code (`src/engine/rootCause.js`, `src/actions/*`):
+  - propose-root-cause rejects:
+    - operator or human error without a systemic cause;
+    - blame-only causes, for any category;
+    - after a reopen, a cause already tried (a CAPA closed as operator error counts as training tried);
+    - training alone proposed twice;
+    - operator ids in any text.
+  - draft-sop-change resolves every evidence id against the database (and the SOP page it read) and rejects
+    unknown ones.
+  - create-training-tasks refuses until the change is APPROVED.
+  - No action transitions an issue, approves a change or publishes a page; the shift brief is a Confluence draft.
+- Writes happen as the user: proposal comment, training tasks, SOP page read, brief draft. Proposals go to a new table
+  `root_cause_proposals` (v053). The CAPA's own cause is not changed: people decide. sop_changes gained
+  `drafted_by` and `drafted_at` (v054, v055).
+- get-sop-steps reads the current SOP page in Confluence as the user (one GET): the SOP lives there, and a
+  draft must record the page version it came from (guide 6.3).
+- Dev agent fixture (Demo tab, "Load agent fixture"): four CSV files sent through the real import code
+  (`finishImport`: same checks and write plan as the Data tab) as one batch, then real detection.
+  - Line 2: L2_S35, L2_S36, L2_S37, 12 weeks.
+  - L2_S35 shift B: TORQUE_LOW 52 and 58 of 2,000 against a normal 0.50 per 100, which opens one CAPA.
+  - Shift B is 4 of 7 trained on SOP-L2-S35 v4 (57%).
+  - A test SOP page "SOP-L2-S35 Door hinge bolting (agent test fixture)" is created as the user. One Undo on the
+    Data tab removes the batch and deletes that page.
+- New scope `delete:page:confluence`: used only to delete that fixture page; no admin consent. This made 5.0.0 a
+  major version; the dev install was upgraded and the upgrade trigger applied v053–v055.
+
+How it was checked
+- `npm test` 212 pass. New: tests/agent.test.js, 24 tests covering:
+  - each guardrail;
+  - evidence ids;
+  - the SOP reader;
+  - the fixture through import and detection: exactly one CAPA, L2_S35 B TORQUE_LOW, and coverage
+    B 4/7 = 57%, A 10/10;
+  - rank-stations in both modes;
+  - open signals, verdict, scorecard, brief (no operator ids);
+  - the caller taken from context, not payload;
+  - errors as objects and the timeout;
+  - draft-sop-change rejecting unknown evidence;
+  - training tasks refused before approval.
+- `forge lint` clean (one approval: the major version). Both Vite builds. Deployed 5.0.0; `forge install --upgrade`.
+- Not yet checked live in Rovo Chat: needs Sidhartha to load the fixture and run the test script.
+
+Known issues
+- Rovo decides when to call actions. The prompt and the guardrails keep it to returned numbers, but only a
+  live chat shows how it phrases them.
+- get-sop-steps needs an SOP page whose title starts with the SOP code in the QMS space. Without one, it
+  and draft-sop-change return NO_SOP_PAGE with the fix.
+- Approve / Reject of a draft is M6, so create-training-tasks can only be seen refusing for now.
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -447,6 +517,6 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-UI redesign deployed (4.5.0): Sidhartha reviews the screenshots and the live page (Apps → ClosedLoop) and the
-panel on a CAPA ticket. Still to do on the site: clear L2_S32 by re-importing both m4 pairs and undoing the two
-new imports. No M5 or M8 work until Sidhartha says so.
+M5 deployed (5.0.0). Sidhartha: Demo tab → "Load agent fixture", then run the 6-message test script in Rovo Chat
+(ClosedLoop Quality Agent), then Undo the fixture import on the Data tab. Still to do on the site: clear L2_S32
+(re-import both m4 pairs and undo the new imports). No M6 work until Sidhartha says so.
