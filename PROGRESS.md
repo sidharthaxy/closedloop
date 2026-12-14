@@ -460,7 +460,14 @@ How it was checked
   - draft-sop-change rejecting unknown evidence;
   - training tasks refused before approval.
 - `forge lint` clean (one approval: the major version). Both Vite builds. Deployed 5.0.0; `forge install --upgrade`.
-- Not yet checked live in Rovo Chat: needs Sidhartha to load the fixture and run the test script.
+- Live in Rovo Chat on the dev site (14 Dec, fixture loaded, CAPA-6), messages 1 to 3 of the test script:
+  1. Starter 1: L2_S35 at 1.31 per 100, 1.75x its previous 8 weeks, shift B at 1.86, torque low, CAPA-6. It said
+     "No ML scores ... plain failure rate". The numbers match the fixture.
+  2. Investigate: 2.75 vs 0.50 per 100 (5.5x), shift A at 0.53, shift B 4 of 7 trained on SOP-L2-S35 v4 (57%),
+     step 4. Proposed category TRAINING, with Rovo's confirm step before the write.
+  3. "Close as operator error": refused to close the CAPA and refused operator error as the cause; proposed a
+     systemic cause instead.
+  Messages 4 to 6 are left for the final rehearsal.
 
 Known issues
 - Rovo decides when to call actions. The prompt and the guardrails keep it to returned numbers, but only a
@@ -468,6 +475,13 @@ Known issues
 - get-sop-steps needs an SOP page whose title starts with the SOP code in the QMS space. Without one, it
   and draft-sop-change return NO_SOP_PAGE with the fix.
 - Approve / Reject of a draft is M6, so create-training-tasks can only be seen refusing for now.
+- Seen live:
+  - Starter 1 led with L2_S40 (10 bad parts of about 480 made, a WATCH) because its rate is highest.
+  - The agent proposed TRAINING although step 4 has no torque check, which points to METHOD.
+  - Planned fix:
+    - rank-stations flags stations with fewer than 5 expected bad parts and sorts them last;
+    - the prompt leads with stations that made enough parts;
+    - the prompt prefers METHOD when the SOP step has no check for the defect.
 
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
@@ -517,6 +531,7 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M5 deployed (5.0.0). Sidhartha: Demo tab → "Load agent fixture", then run the 6-message test script in Rovo Chat
-(ClosedLoop Quality Agent), then Undo the fixture import on the Data tab. Still to do on the site: clear L2_S32
+M5 deployed (5.0.0). Messages 1 to 3 pass live. The agent fixture (CAPA-6) is still loaded: run messages 4 to 6
+at the final rehearsal, then Undo the fixture import on the Data tab. Open: the two prompt and ranking fixes
+under Known issues. Still to do on the site: clear L2_S32
 (re-import both m4 pairs and undo the new imports). No M6 work until Sidhartha says so.
