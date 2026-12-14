@@ -111,6 +111,7 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
       verdicts: verdicts.slice(0, 20),
       run: await readJson(RUN_KEY),
       fixture: await readJson('fixture.lastRun'),
+      agentFixture: await readJson('fixture.agent'),
     };
   });
 

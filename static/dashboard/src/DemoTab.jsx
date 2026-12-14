@@ -88,7 +88,9 @@ export default function DemoTab({ appState, refreshAppState }) {
 
   const run = state?.run ?? null;
   const done = wait && (
-    wait.fixture
+    wait.agent
+      ? state?.agentFixture && state.agentFixture.at !== wait.prevAt && !['QUEUED', 'RUNNING'].includes(state.agentFixture.status)
+      : wait.fixture
       ? state?.fixture && state.fixture.at !== wait.prevAt && state.fixture.status !== 'RUNNING'
         && (!run || run.status !== 'RUNNING' || run.reason !== 'fixture')
       : run && run.runId === wait.runId && run.status !== 'RUNNING'
@@ -98,7 +100,7 @@ export default function DemoTab({ appState, refreshAppState }) {
     if (done || wait.polls >= MAX_POLLS) {
       if (!done) setError('The checks are taking longer than usual. Open this tab again in a minute.');
       setWait(null);
-      if (wait.fixture) refreshAppState();
+      if (wait.fixture || wait.agent) refreshAppState();
       return undefined;
     }
     const t = setTimeout(async () => {
@@ -154,6 +156,20 @@ export default function DemoTab({ appState, refreshAppState }) {
     return null;
   };
 
+  const loadAgentFixture = async () => {
+    setError(null);
+    try {
+      const r = await invoke('loadAgentFixture');
+      if (r.error) return setError(r.error);
+      if (r.needsSetup) return setError('The database is being updated first; try again in a minute.');
+      await refresh();
+      setWait({ agent: true, prevAt: null, polls: 0 });
+    } catch (e) {
+      setError(errorText(e));
+    }
+    return null;
+  };
+
   if (loadError) return <Notice tone="danger" title="Could not load the Demo tab">{loadError}</Notice>;
   if (!state) return <Spinner label="Loading" />;
   if (state.pending?.length) return <Notice tone="warn">Open the Setup tab and run setup first.</Notice>;
@@ -194,6 +210,20 @@ export default function DemoTab({ appState, refreshAppState }) {
             </Stack>
           </Card>
         )}
+        {appState?.isDev && (
+          <Card look="sunken" tight>
+            <Stack gap="sm">
+              <Row gap="sm"><Lozenge appearance="new">Dev only</Lozenge><H3>Agent fixture</H3></Row>
+              <Small>
+                Line 2, stations L2_S35 to L2_S37, 12 weeks up to last week, through the real import and detection. Shift B at
+                L2_S35 spikes on torque low and is 4 of 7 trained on SOP-L2-S35 v4; a test SOP page is added under SOPs.
+                Remove it all with one Undo on the Data tab.
+              </Small>
+              <div><Button loading={Boolean(wait?.agent)} disabled={busy} onClick={loadAgentFixture}>Load agent fixture</Button></div>
+              {state.agentFixture && <Small faint>{state.agentFixture.message || state.agentFixture.status}</Small>}
+            </Stack>
+          </Card>
+        )}
       </Stack>
 
       <Stack gap="lg">
@@ -231,7 +261,7 @@ export default function DemoTab({ appState, refreshAppState }) {
                   ))}
                   <span style={{ left: '100%', transform: 'translateX(-100%)', top: 4 }}><Small faint>Day {maxDay}</Small></span>
                 </div>
-                {busy && !wait?.fixture && <Row gap="sm"><Spinner size="small" /><Small>Running the checks as of this date…</Small></Row>}
+                {busy && !wait?.fixture && !wait?.agent && <Row gap="sm"><Spinner size="small" /><Small>Running the checks as of this date…</Small></Row>}
               </Stack>
             )}
             {error && <Notice tone="danger">{error}</Notice>}

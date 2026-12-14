@@ -21,6 +21,10 @@ import { importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
 import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js';
 import { definePageResolvers } from './pages.js';
 import { sliderOrigin } from '../lib/present.js';
+import { qmsSpace, sopClient } from '../confluence/sop.js';
+import { AGENT_FIXTURE_KEY } from '../jobs/loadAgentFixture.js';
+import { AGENT_FIXTURE_STATIONS, FIXTURE_SOP_TITLE, fixtureSopStorage } from '../demo/agentFixture.js';
+import { loadStations as loadStationsForFixture } from '../db/importQueries.js';
 
 const resolver = new Resolver();
 
@@ -239,7 +243,7 @@ resolver.define('getVerificationState', async () => {
   }).sort((a, b) => (a.key < b.key ? 1 : -1));
   return {
     pending, simDate, asOf, run: await readJson(RUN_KEY), capas: rows, verdicts: verdicts.slice(0, 30),
-    fixture: await readJson('fixture.lastRun'), undo: await readJson('undo.lastRun'),
+    fixture: await readJson('fixture.lastRun'), agentFixture: await readJson(AGENT_FIXTURE_KEY), undo: await readJson('undo.lastRun'),
   };
 });
 
@@ -256,7 +260,42 @@ resolver.define('undoImport', async ({ payload }) => {
   if (imports.every((i) => i.status === 'UNDONE')) return { error: 'This import was already undone.' };
   await setBatchStatus(batchId, 'UNDOING');
   const jobId = await enqueueJob('undoImport', { batchId });
-  return { queued: true, jobId };
+  // The agent fixture's test SOP page goes with its batch. Deleted here, as the user who created it.
+  const fixture = await readJson(AGENT_FIXTURE_KEY);
+  let sopPage = null;
+  if (fixture?.batchId === batchId && fixture.sopPageId) {
+    try {
+      sopPage = (await sopClient.deletePage(fixture.sopPageId)) ? 'deleted' : 'already gone';
+      await setSetting(AGENT_FIXTURE_KEY, JSON.stringify({ ...fixture, sopPageId: null, status: 'UNDONE', message: `Undone; test SOP page ${sopPage}.` }));
+    } catch (e) {
+      sopPage = `not deleted: ${e.message}`;
+    }
+  }
+  return { queued: true, jobId, sopPage };
+});
+
+/**
+ * Dev only: the M5 agent fixture (line L2, stations L2_S35..37). Creates the test SOP page in the
+ * QMS space as the user, then queues the import of the four files. Refused outside development.
+ */
+resolver.define('loadAgentFixture', async () => {
+  if (!isDev()) return { error: 'The test fixture exists only in the development environment.' };
+  const pending = pendingMigrations(await appliedMigrationNames());
+  if (pending.length) {
+    await enqueueJob('setup', { reason: 'fixture' });
+    return { needsSetup: true, pending };
+  }
+  if (await getSimDate()) return { error: 'Go back to today first: the fixture is built around today.' };
+  const space = await qmsSpace();
+  if (!space?.sopsPageId) return { error: 'Run Setup first: the fixture adds a test SOP page under SOPs in the QMS space.' };
+  const taken = (await loadStationsForFixture()).filter((st) => AGENT_FIXTURE_STATIONS.includes(st.code)).map((st) => st.code);
+  if (taken.length) return { error: `${taken.join(', ')} already exist: undo the earlier agent fixture import on the Data tab first.` };
+  const existing = await sopClient.findSopPage(space.spaceId, 'SOP-L2-S35');
+  if (existing) return { error: `"${existing.title}" already exists in ${space.spaceKey}. Undo the earlier agent fixture (or remove that page) first.` };
+  const page = await sopClient.createPage({ spaceId: space.spaceId, parentId: space.sopsPageId, title: FIXTURE_SOP_TITLE, storage: fixtureSopStorage() });
+  await setSetting(AGENT_FIXTURE_KEY, JSON.stringify({ at: new Date().toISOString(), status: 'QUEUED', sopPageId: page.id, message: 'Importing…' }));
+  const jobId = await enqueueJob('loadAgentFixture', { sopPageId: page.id });
+  return { queued: true, jobId, sopPageId: page.id };
 });
 
 /** Dev only: the M7 verification fixture (line L9). Refused outside the development environment. */
