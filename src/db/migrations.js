@@ -346,6 +346,29 @@ export const MIGRATIONS = [
   // detection found after each import ("1 new problem", "Nothing unusual"), for Past imports.
   ['v051_imports_add_check_only', 'ALTER TABLE imports ADD COLUMN check_only BOOLEAN NOT NULL DEFAULT FALSE'],
   ['v052_imports_add_found', 'ALTER TABLE imports ADD COLUMN found VARCHAR(255) NULL'],
+  // ---- M5: Rovo agent ----
+  // Root causes the agent proposed (people decide; the CAPA's own cause is not changed). round is
+  // the CAPA's reopen count when proposed, so a cause tried before a reopen is known.
+  [
+    'v053_create_root_cause_proposals',
+    `CREATE TABLE IF NOT EXISTS root_cause_proposals (
+      id VARCHAR(64) NOT NULL,
+      capa_key VARCHAR(64) NOT NULL,
+      round INT NOT NULL DEFAULT 0,
+      category VARCHAR(32) NOT NULL,
+      systemic_cause TEXT NOT NULL,
+      reasoning TEXT NULL,
+      evidence_json TEXT NULL,
+      proposed_by VARCHAR(128) NULL,
+      demo BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at DATETIME NOT NULL,
+      PRIMARY KEY (id),
+      KEY idx_rcp_capa (capa_key, created_at)
+    )`,
+  ],
+  // Who drafted an SOP change (the caller's accountId from the invocation context) and when.
+  ['v054_sop_changes_add_drafted_by', 'ALTER TABLE sop_changes ADD COLUMN drafted_by VARCHAR(128) NULL'],
+  ['v055_sop_changes_add_drafted_at', 'ALTER TABLE sop_changes ADD COLUMN drafted_at DATETIME NULL'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */
@@ -358,7 +381,7 @@ export function pendingMigrations(appliedNames) {
 export const EXPECTED_TABLES = [
   'lines', 'stations', 'production_weekly', 'signals', 'capas', 'sop_changes', 'roster',
   'training', 'verdicts', 'field_complaints', 'ml_station_scores', 'ml_part_scores', 'settings',
-  'defects_weekly', 'sop_training', 'imports', 'import_chunks',
+  'defects_weekly', 'sop_training', 'imports', 'import_chunks', 'root_cause_proposals',
 ];
 
 // Default settings from guide part 4 / 6.4. Inserted only if missing, so a user's change survives

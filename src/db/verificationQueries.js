@@ -76,7 +76,7 @@ export async function recentVerdicts(limit = 30) {
 export async function allSopChanges() {
   const r = await run(
     `SELECT capa_key, status, step_no, sop_code, new_version, published_on, page_id, before_text, after_text, reason
-     FROM sop_changes ORDER BY published_on`,
+     FROM sop_changes ORDER BY COALESCE(published_on, DATE(drafted_at)), drafted_at`,
   );
   return r.rows.map((x) => ({
     capaKey: x.capa_key, status: x.status, stepNo: x.step_no === null ? null : Number(x.step_no), sopCode: x.sop_code,
