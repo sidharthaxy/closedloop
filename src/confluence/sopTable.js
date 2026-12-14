@@ -35,15 +35,28 @@ export function tables(storage) {
 const norm = (s) => s.toLowerCase().replace(/[^a-z]/g, '');
 
 /**
- * { details: { sopCode, station, operation, owner, version }, steps: [{ stepNo, instruction, keyPoint, reason }] }.
- * steps is empty if no table has the Step / Instruction header.
+ * { details: { sopCode, station, operation, owner, version }, steps: [{ stepNo, instruction, keyPoint, reason }],
+ *   specs: [{ row, characteristic, specification, source }] }.
+ * steps is empty if no table has the Step / Instruction header. specs come from a part specification
+ * table (Characteristic, Specification, Source), such as values taken from the part drawing.
  */
 export function readSop(storage) {
   const all = tables(storage);
   const details = {};
   const steps = [];
+  const specs = [];
   for (const rows of all) {
     const head = (rows[0] ?? []).map(norm);
+    const iChar = head.indexOf('characteristic');
+    const iSpec = head.findIndex((h) => h === 'specification' || h === 'value' || h === 'nominal');
+    if (iChar >= 0 && iSpec >= 0) {
+      const iSource = head.findIndex((h) => h === 'source' || h === 'drawing' || h === 'reference');
+      rows.slice(1).forEach((r) => {
+        if (!r[iChar] && !r[iSpec]) return;
+        specs.push({ row: specs.length + 1, characteristic: r[iChar] ?? '', specification: r[iSpec] ?? '', source: iSource >= 0 ? r[iSource] ?? '' : '' });
+      });
+      continue;
+    }
     const iStep = head.indexOf('step');
     const iInstr = head.indexOf('instruction');
     if (iStep >= 0 && iInstr >= 0) {
@@ -69,7 +82,7 @@ export function readSop(storage) {
       }
     }
   }
-  return { details, steps };
+  return { details, steps, specs };
 }
 
 /** "L2_S35" -> "SOP-L2-S35" (the naming the SOP template asks for). */

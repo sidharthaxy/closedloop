@@ -98,7 +98,7 @@ modules:
       name: Get SOP steps
       function: act-sop-steps
       actionVerb: GET
-      description: "Reads the SOP of a CAPA's station (or a Confluence page id) and returns its steps as numbered rows: instruction, key point, reason, each with an evidence id."
+      description: "Reads the SOP of a CAPA's station (or a Confluence page id) and returns its steps as numbered rows (instruction, key point, reason) and its part specification rows (characteristic, specification, source drawing), each with an evidence id."
       inputs:
         capaKey:
           title: CAPA key

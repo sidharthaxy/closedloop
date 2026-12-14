@@ -51,6 +51,7 @@ export async function unresolvedEvidence(ids, { db, page, sop, capa }) {
         break;
       }
       case 'sop-step': ok = e.pageId === page.id && sop.steps.some((s) => s.stepNo === e.stepNo); break;
+      case 'sop-spec': ok = e.pageId === page.id && (sop.specs ?? []).some((s) => s.row === e.row); break;
       default: ok = false;
     }
     if (!ok) bad.push({ id: e.raw, why: 'not found in ClosedLoop\'s data' });

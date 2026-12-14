@@ -53,6 +53,8 @@ export async function getSopStepsBody(payload, _ctx, deps = {}) {
     sopCode: r.sopCode,
     details: r.sop.details,
     steps: r.sop.steps.map((s) => ({ ...s, evidenceId: evidenceId.sopStep(r.page.id, s.stepNo) })),
+    // Values from the part drawing or specification, on the same page: the only source for a number in a new step.
+    specs: (r.sop.specs ?? []).map((s) => ({ ...s, evidenceId: evidenceId.sopSpec(r.page.id, s.row) })),
     defectCheck: capa ? stepCheck(r.sop.steps, capa.defectCode) : null,
     source: ['Confluence page (current version, read as you)'],
   };

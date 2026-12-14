@@ -11,8 +11,9 @@
 //   station-rate:<STATION>:<from>:<to>        a station's failure rate over a window (rank-stations)
 //   ml:<STATION>                              a station's ML score (ml_station_scores)
 //   sop-step:<pageId>:<stepNo>                a step of an SOP page in Confluence
+//   sop-spec:<pageId>:<row>                   a row of the SOP page's part specification table
 
-export const EVIDENCE_KINDS = Object.freeze(['signal', 'verdict', 'capa', 'shifts', 'training', 'proposal', 'station-rate', 'ml', 'sop-step']);
+export const EVIDENCE_KINDS = Object.freeze(['signal', 'verdict', 'capa', 'shifts', 'training', 'proposal', 'station-rate', 'ml', 'sop-step', 'sop-spec']);
 
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,6 +30,7 @@ export const evidenceId = {
   stationRate: (code, from, to) => `station-rate:${code}:${from}:${to}`,
   ml: (code) => `ml:${code}`,
   sopStep: (pageId, stepNo) => `sop-step:${pageId}:${stepNo}`,
+  sopSpec: (pageId, row) => `sop-spec:${pageId}:${row}`,
 };
 
 /** One id -> { kind, ...fields } or { invalid: reason }. */
@@ -57,6 +59,9 @@ export function parseEvidenceId(raw) {
     case 'sop-step':
       return rest.length === 2 && /^\d{1,20}$/.test(rest[0]) && /^\d{1,3}$/.test(rest[1])
         ? { raw: id, kind, pageId: rest[0], stepNo: Number(rest[1]) } : bad('expected sop-step:<pageId>:<stepNo>');
+    case 'sop-spec':
+      return rest.length === 2 && /^\d{1,20}$/.test(rest[0]) && /^\d{1,3}$/.test(rest[1])
+        ? { raw: id, kind, pageId: rest[0], row: Number(rest[1]) } : bad('expected sop-spec:<pageId>:<row>');
     default:
       return bad(`unknown kind "${kind}"`);
   }
