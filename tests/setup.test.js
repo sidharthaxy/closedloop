@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError, runStep } from '../src/setup/steps.js';
 import { MARK, STEP_IDS, candidateKey, candidateTypeName, sopTemplateStorage } from '../src/setup/content.js';
+import { checkWorkflow, noTransitionReason } from '../src/jira/workflowCheck.js';
+
+// The shape POST /rest/api/3/workflows returns: statuses with a category, transitions GLOBAL (from
+// any status), DIRECTED (links from a status) or INITIAL.
+const STATUSES = [
+  { statusReference: '10001', name: 'To Do', statusCategory: 'TODO' },
+  { statusReference: '10002', name: 'In Progress', statusCategory: 'IN_PROGRESS' },
+  { statusReference: '10003', name: 'Done', statusCategory: 'DONE' },
+];
+const transition = (id, name, to, from = null) => ({
+  id, name, toStatusReference: to, type: from ? 'DIRECTED' : 'GLOBAL', links: from ? from.map((f) => ({ fromStatusReference: f })) : [],
+});
+function workflowResponse(transitions = [transition('11', 'To Do', '10001'), transition('21', 'In Progress', '10002'), transition('31', 'Done', '10003')]) {
+  return {
+    statuses: STATUSES,
+    workflows: [{
+      name: 'Task management workflow', statuses: STATUSES.map((x) => ({ statusReference: x.statusReference })),
+      transitions: [{ id: '1', name: 'Create', toStatusReference: '10001', type: 'INITIAL', links: [] }, ...transitions],
+    }],
+  };
+}
 
 // An in-memory Atlassian site with Atlassian's seeded demo data: a CAPA project, a QMS space and a
 // "CAPA" issue type that ClosedLoop did not create. Every write is logged so tests can prove what
@@ -68,7 +89,10 @@ function fakeSite({ admin = true, canCreateSpace = true, hiddenSpaceKeys = [] } 
       site.projectScheme[pid] = sid;
       writes.push(['assignIssueTypeScheme', sid, pid]);
     },
+    // Read only (POST /rest/api/3/workflows bulk get). The default: a simplified business workflow.
+    readWorkflows: async () => site.workflowResponse,
   };
+  site.workflowResponse = workflowResponse();
   const visible = (s) => !s.hidden;
   const confluence = {
     getSpace: async (sid) => site.spaces.filter(visible).find((s) => s.id === String(sid)) ?? null,
@@ -146,7 +170,7 @@ describe('setup on a site with seeded demo data', () => {
     expect(store.saves).toBe(0);
     expect(out[0]).toMatchObject({ status: 'todo' });
     expect(out[0].detail).toContain('CAPA2');
-    expect(out[4].detail).toContain('QMS2');
+    expect(out.find((r) => r.id === 'space').detail).toContain('QMS2');
   });
 
   it('creates everything with free keys and names and leaves seeded objects alone', async () => {
@@ -209,6 +233,38 @@ describe('setup on a site with seeded demo data', () => {
     const r = await runStep('space', { apply: true }, deps);
     expect(r.status).toBe('done');
     expect((await store.load()).space.key).toBe('QMS3');
+  });
+});
+
+describe('the CAPA workflow check', () => {
+  it('finds To Do → In Progress → Done through global or directed transitions', () => {
+    const w = (t) => checkWorkflow(workflowResponse(t).workflows[0], STATUSES);
+    expect(w(undefined)).toMatchObject({ ok: true, missing: [] });
+    expect(w([transition('41', 'Start', '10002', ['10001']), transition('51', 'Finish', '10003', ['10002'])]).ok).toBe(true);
+    // Only "Done" from To Do: nothing reaches In Progress.
+    expect(w([transition('31', 'Done', '10003'), transition('41', 'Start', '10002', ['10003'])])).toMatchObject({ ok: false, missing: ['To Do → In Progress'] });
+    expect(w([transition('41', 'Start', '10002', ['10001'])])).toMatchObject({ ok: false, missing: ['In Progress → Done'] });
+    const noDoing = workflowResponse([transition('31', 'Done', '10003')]);
+    noDoing.workflows[0].statuses = noDoing.workflows[0].statuses.filter((x) => x.statusReference !== '10002');
+    expect(checkWorkflow(noDoing.workflows[0], STATUSES).missing).toEqual(['an In Progress status']);
+  });
+
+  it('reports a workflow that cannot move a CAPA to In Progress, and changes nothing', async () => {
+    const { site, deps, writes } = fakeSite();
+    await runAll(deps);
+    site.workflowResponse = workflowResponse([transition('31', 'Done', '10003')]);
+    const before = writes.length;
+    const r = await runStep('workflow', { apply: true }, deps);
+    expect(r).toMatchObject({ id: 'workflow', status: 'attention' });
+    expect(r.detail).toMatch(/"Task management workflow" has no To Do → In Progress/);
+    expect(r.detail).toMatch(/ClosedLoop does not change workflows/);
+    expect(writes.length).toBe(before);
+  });
+
+  it('says why a move found no transition, with what Jira offered', () => {
+    expect(noTransitionReason('To Do', 'indeterminate', [{ name: 'Done', to: { name: 'Done' } }]))
+      .toBe('the workflow has no move from "To Do" to an In Progress status that you can take (Jira offers: Done)');
+    expect(noTransitionReason('Closed', 'indeterminate', [])).toMatch(/Jira offers no moves from there/);
   });
 });
 

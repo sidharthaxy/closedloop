@@ -16,6 +16,7 @@
 // setup state in settings.
 
 import { ApiError } from '../lib/apiError.js';
+import { checkWorkflows } from '../jira/workflowCheck.js';
 import {
   BASE, DESCRIPTIONS, PAGES, STEPS, candidateKey, candidateName, candidateTypeName, isOurs,
 } from './content.js';
@@ -29,6 +30,7 @@ const done = (detail, extra = {}) => ({ status: 'done', detail, ...extra });
 const todo = (detail) => ({ status: 'todo', detail });
 const blocked = (detail) => ({ status: 'blocked', detail });
 const waiting = (detail) => ({ status: 'waiting', detail });
+const attention = (detail) => ({ status: 'attention', detail });
 
 const ADMIN_NEEDED = 'Needs the Jira administrator permission (Administer Jira). Ask a Jira admin to open this tab and click "Set up ClosedLoop".';
 
@@ -225,6 +227,34 @@ async function stepIssueTypeScheme(state, apply, { jira, now }) {
   return done(`Project ${project.key} now uses "${state.scheme.name}" (${capa.name}, ${training.name})`, { created: true });
 }
 
+/**
+ * Read only: approval moves a CAPA To Do -> In Progress, a proved fix In Progress -> Done, a trained
+ * shift its task to Done. ClosedLoop never edits a workflow (the project's workflow can be shared
+ * with other projects), so a missing transition is reported with what a Jira admin should add.
+ */
+async function stepWorkflow(state, apply, { jira }) {
+  const project = state.project;
+  const capa = state.issueTypes?.capa;
+  const training = state.issueTypes?.training;
+  const waits = [!project?.id && 'the project', !capa?.id && 'issue type CAPA', !training?.id && 'issue type Training task'].filter(Boolean);
+  if (waits.length) return waiting(`Waits for ${waits.join(', ')}.`);
+  let response;
+  try {
+    response = await jira.readWorkflows(project.id, [capa.id, training.id]);
+  } catch (e) {
+    if (e instanceof ApiError && [401, 403].includes(e.status)) {
+      return blocked('Reading the project workflow needs Administer projects or Administer Jira. ClosedLoop still works; the CAPA panel says when it cannot move a CAPA.');
+    }
+    throw e;
+  }
+  const { ok, results } = checkWorkflows(response);
+  if (!results.length) return attention(`Jira returned no workflow for project ${project.key}. Run Setup again; if this stays, check Project settings → Workflows.`);
+  const names = [...new Set(results.map((r) => `"${r.name}"`))].join(', ');
+  if (ok) return done(`${names}: To Do → In Progress → Done`);
+  const bad = results.filter((r) => !r.ok).map((r) => `"${r.name}" has no ${r.missing.join(' and no ')}`);
+  return attention(`${[...new Set(bad)].join('; ')}. ClosedLoop does not change workflows: a Jira admin can add the transition in Project settings (${project.key}) → Workflows. Until then the CAPA panel says when a CAPA's status could not be moved.`);
+}
+
 // ---------- Confluence ----------
 
 const spaceLink = (key) => `/wiki/spaces/${key}`;
@@ -313,6 +343,7 @@ const STEP_FNS = {
   issueTypeCapa: (s, a, d) => stepIssueType('capa', s, a, d),
   issueTypeTraining: (s, a, d) => stepIssueType('training', s, a, d),
   issueTypeScheme: stepIssueTypeScheme,
+  workflow: stepWorkflow,
   space: stepSpace,
   pageSops: (s, a, d) => stepPage('pageSops', s, a, d),
   pageShiftBriefs: (s, a, d) => stepPage('pageShiftBriefs', s, a, d),
@@ -323,7 +354,8 @@ const STEP_FNS = {
 /**
  * Runs one step. apply=false only checks; apply=true creates what is missing. The setup state is
  * saved only if the step changed it. Returns { id, label, status, detail, created?, link? } where
- * status is done | todo | waiting (on an earlier step) | blocked (needs a permission) | error.
+ * status is done | todo | waiting (on an earlier step) | blocked (needs a permission) | attention (a
+ * Jira admin should change something ClosedLoop will not) | error.
  */
 export async function runStep(stepId, { apply }, deps) {
   const fn = STEP_FNS[stepId];

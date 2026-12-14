@@ -12,6 +12,7 @@ const ICON = {
   waiting: { mark: '…', color: colors.subtle, bg: colors.surface, text: 'Waiting' },
   blocked: { mark: '!', color: colors.danger, bg: colors.dangerBg, text: 'Needs permission' },
   error: { mark: '✕', color: colors.danger, bg: colors.dangerBg, text: 'Failed' },
+  attention: { mark: '!', color: token('color.text.warning'), bg: colors.warnBg, text: 'Needs a Jira admin' },
   running: { mark: '…', color: colors.brand, bg: token('color.background.selected'), text: 'Working' },
 };
 
@@ -120,7 +121,7 @@ export default function SetupChecklist() {
       <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {steps.map((s) => {
           const r = results[s.id] ?? { status: phase === 'loading' ? 'running' : 'todo' };
-          const problem = r.status === 'blocked' || r.status === 'error';
+          const problem = r.status === 'blocked' || r.status === 'error' || r.status === 'attention';
           return (
             <li key={s.id} style={{ display: 'flex', gap: 10, padding: '8px 0', borderBottom: `1px solid ${colors.border}` }}>
               <StatusIcon status={r.status} />

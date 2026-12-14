@@ -4,7 +4,8 @@
 //                             GET mypermissions, GET issuetype, GET issuetype/{id}
 //   manage:jira-configuration POST project, POST issuetype, GET/POST issuetypescheme,
 //                             GET issuetypescheme/mapping, GET/PUT issuetypescheme/project,
-//                             PUT issuetypescheme/{id}/issuetype
+//                             PUT issuetypescheme/{id}/issuetype,
+//                             POST workflows (bulk get: the project's workflows, read only)
 
 import api, { route } from '@forge/api';
 import { ApiError } from '../lib/apiError.js';
@@ -41,6 +42,15 @@ export const jiraSetupClient = {
   async isProjectNameTaken(name) {
     const r = await call(route`/rest/api/3/project/search?query=${name}&maxResults=${50}`, { what: 'search projects' });
     return (r?.values ?? []).some((p) => p.name.toLowerCase() === name.toLowerCase());
+  },
+
+  /** The workflows (with statuses and transitions) the project's issue types use. Read only. */
+  async readWorkflows(projectId, issueTypeIds) {
+    return call(route`/rest/api/3/workflows`, {
+      method: 'POST',
+      what: 'read the CAPA project workflow',
+      body: { projectAndIssueTypes: issueTypeIds.map((issueTypeId) => ({ projectId: String(projectId), issueTypeId: String(issueTypeId) })) },
+    });
   },
 
   async isAdmin() {

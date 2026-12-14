@@ -53,6 +53,11 @@ export async function loadVerdictCfg(get = getSetting) {
   return { minExpected: await n('minExpected'), margin: await n('margin'), alpha: await n('alpha'), alphaEarly: await n('alphaEarly') };
 }
 
+/** The verdict stands either way; a status Jira would not move is logged, not silent. */
+function warnIfStuck(issueKey, to, result) {
+  if (result === 'no-transition') console.warn(`[verify] ${issueKey}: Jira status couldn't be moved to ${to}: the workflow has no transition there. Check Setup.`);
+}
+
 /** Lists the CAPAs to verify and queues them in batches. Returns the run record. */
 export async function runVerification(asOf, { reason = 'button' } = {}, deps = defaultDeps()) {
   const capas = (await deps.db.loadCapas()).filter((c) => VERIFIABLE.has(c.stage))
@@ -224,14 +229,14 @@ async function verifyCapa(capa, ctx, { db, jira }) {
 
     const fields = { stage, reopenCount: d.reopenCount };
     if (d.action === 'CLOSE_FIXED') {
-      await jira.transitionToCategory(capa.issueKey, 'done');
+      warnIfStuck(capa.issueKey, 'Done', await jira.transitionToCategory(capa.issueKey, 'done'));
       Object.assign(fields, { outcome: 'FIXED', closedOn: ev.to });
     } else if (d.action === 'REOPEN') {
-      await jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new');
+      warnIfStuck(capa.issueKey, 'In Progress', await jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new'));
       // The reopen comment says why the clock stopped, so the next run has nothing new to post.
       Object.assign(fields, { lastReopenOn: ev.to, effectiveDate: null, eReason: reopenReason(ev.to), outcome: null, closedOn: null });
     } else if (d.action === 'ESCALATE') {
-      await jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new');
+      warnIfStuck(capa.issueKey, 'In Progress', await jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new'));
       Object.assign(fields, { escalated: true, ...(d.reopened ? { lastReopenOn: ev.to } : {}) });
     }
     await db.updateCapa(capa.issueKey, fields);
