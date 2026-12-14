@@ -227,3 +227,11 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
   position: absolute; top: 0; pointer-events: none; white-space: nowrap; font-size: 12px; line-height: 16px;
   background: var(--ds-background-neutral-bold, #292A2E); color: var(--ds-text-inverse, #FFFFFF); padding: 4px 8px; border-radius: 6px;
 }
+
+/* M6: reject reason and the "Mark trained" list on the CAPA panel. */
+.cl-input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: var(--cl-radius-sm); font-size: 14px; line-height: 20px;
+  color: var(--ds-text, #172B4D); background: var(--ds-background-input, #FFFFFF); border: 1px solid var(--ds-border-input, #8590A2); resize: vertical; }
+.cl-input:focus { outline: 2px solid var(--ds-border-focused, #388BFF); outline-offset: -1px; }
+.cl-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px 12px; }
+.cl-checks label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ds-text, #172B4D); cursor: pointer; }
+.cl-checks input { accent-color: var(--ds-background-brand-bold, #0C66E4); width: 16px; height: 16px; }

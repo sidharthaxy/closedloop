@@ -8,7 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { invoke, router } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import {
-  Button, Card, Columns, Eyebrow, H2, H3, LinkButton, Lozenge, Notice, P, Row, Small, Stack, dateText, errorText,
+  Button, Card, Columns, Eyebrow, H2, H3, IssueLink, LinkButton, Lozenge, Notice, P, Row, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
 const STEPS = ['Detected', 'Investigating', 'Fixing', 'Proving', 'Closed'];
@@ -62,31 +62,199 @@ function ShiftBars({ rows, own }) {
   );
 }
 
-function ChangeBox({ change }) {
+const wikiPage = (id) => `/wiki/pages/viewpage.action?pageId=${id}`;
+
+/** The result of a decision, shown under the buttons until the panel reloads. */
+function Outcome({ result }) {
+  if (!result) return null;
+  if (result.stale) return <Notice tone="warn" title="Not published">{result.message}</Notice>;
+  if (result.ok === false) return <Notice tone="danger">{result.message}</Notice>;
+  return result.message ? <Notice tone="success">{result.message}</Notice> : null;
+}
+
+function FollowUp({ change, onChanged }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const retry = async () => {
+    setBusy(true);
+    try {
+      const r = await invoke('retryFollowUp', { changeId: change.id });
+      setResult(r.ok === false ? r : null);
+      await onChanged();
+    } catch (e) {
+      setResult({ ok: false, message: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Stack gap="sm">
+      {change.tasks.length > 0 && (
+        <Stack gap="xs">
+          {change.tasks.map((x) => (
+            <Small key={x.key}>
+              Training task <IssueLink issueKey={x.key} /> · Shift {x.shift} · {x.operators} operator{x.operators === 1 ? '' : 's'}
+              {x.assignee ? ` · assigned to ${x.assignee}` : ''}{x.note ? ` · ${x.note}` : ''}
+            </Small>
+          ))}
+        </Stack>
+      )}
+      {change.brief?.id && (
+        <div><LinkButton onClick={() => router.open(wikiPage(change.brief.id))}>Shift brief in English and Hindi</LinkButton></div>
+      )}
+      {change.followUpErrors.length > 0 && (
+        <Notice tone="warn" title="Some follow-up steps did not finish" actions={[]}>
+          <Stack gap="xs">
+            {change.followUpErrors.map((e) => <Small key={e}>{e}</Small>)}
+            <div><Button onClick={retry} loading={busy}>Retry</Button></div>
+          </Stack>
+        </Notice>
+      )}
+      <Outcome result={result} />
+    </Stack>
+  );
+}
+
+function ChangeBox({ change, onChanged }) {
+  const [busy, setBusy] = useState(null);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  const [result, setResult] = useState(null);
   const pending = change.status === 'PENDING' || change.status === 'DRAFT';
-  const title = pending ? `Proposed change to SOP step ${change.stepNo}`
+  const title = pending || change.status === 'STALE' || change.status === 'REJECTED' ? `Proposed change to SOP step ${change.stepNo}`
     : change.failed ? `Last change to SOP step ${change.stepNo}, which did not hold` : `Change to SOP step ${change.stepNo}`;
+
+  const decide = async (kind, payload) => {
+    setBusy(kind);
+    setResult(null);
+    try {
+      const r = await invoke(kind === 'approve' ? 'approveSopChange' : 'rejectSopChange', { changeId: change.id, ...payload });
+      setResult(r);
+      if (r.ok !== false) {
+        setRejecting(false);
+        await onChanged();
+      }
+    } catch (e) {
+      setResult({ ok: false, message: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <Card>
       <Stack gap="md">
         <Row between gap="md">
           <H3>{title}</H3>
-          {change.pageId && <LinkButton onClick={() => router.open(`/wiki/pages/viewpage.action?pageId=${change.pageId}`)}>Open SOP in Confluence</LinkButton>}
+          {change.pageId && <LinkButton onClick={() => router.open(wikiPage(change.pageId))}>Open SOP in Confluence</LinkButton>}
         </Row>
         {change.before && <div className="cl-diff now"><b className="cl-danger">NOW</b><span>{change.before}</span></div>}
         <div className="cl-diff new"><b className="cl-success">NEW</b>{change.after}</div>
         {change.reason && <Small>Why: {change.reason}</Small>}
-        {pending ? (
+
+        {pending && !rejecting && (
           <Stack gap="sm">
             <Row gap="sm">
-              <Button appearance="primary" disabled>Approve and publish</Button>
-              <Button disabled>Reject with a reason</Button>
+              <Button appearance="primary" loading={busy === 'approve'} disabled={Boolean(busy)} onClick={() => decide('approve', {})}>Approve and publish</Button>
+              <Button disabled={Boolean(busy)} onClick={() => { setRejecting(true); setResult(null); }}>Reject with a reason</Button>
             </Row>
-            <Small faint>Approving publishes the new SOP version and sends the training tasks. It comes with milestone 6.</Small>
+            <Small faint>Approving publishes step {change.stepNo} as a new version of {change.sopCode} in Confluence under your name, then creates the training tasks and the shift brief.</Small>
           </Stack>
-        ) : change.status === 'APPROVED' ? (
-          <Small><span className={change.failed ? 'cl-muted' : 'cl-success cl-strong'}>Published as {change.sopCode} v{change.version}</span>{change.publishedOn ? ` on ${dateText(change.publishedOn)}` : ''}.</Small>
-        ) : <Small>Rejected.</Small>}
+        )}
+        {pending && rejecting && (
+          <Stack gap="sm">
+            <label className="cl-small cl-strong" htmlFor="cl-reject">Why is this change wrong? The agent reads this when it redrafts.</label>
+            <textarea id="cl-reject" className="cl-input" rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)}
+              placeholder="For example: 24 Nm is the spec for M8 bolts; these hinges use M10 at 45 Nm." />
+            <Row gap="sm">
+              <Button appearance="danger" loading={busy === 'reject'} disabled={Boolean(busy) || reason.trim().length < 10} onClick={() => decide('reject', { reason })}>Reject</Button>
+              <Button appearance="subtle" disabled={Boolean(busy)} onClick={() => setRejecting(false)}>Cancel</Button>
+            </Row>
+          </Stack>
+        )}
+        {change.status === 'PUBLISHING' && <Small>Being published in Confluence. Refresh in a moment.</Small>}
+        {change.status === 'STALE' && <Notice tone="warn" title="Not published">{change.staleText}</Notice>}
+        {change.status === 'REJECTED' && (
+          <Small><span className="cl-strong" style={{ color: 'var(--cl-text)' }}>Rejected:</span> {change.rejectReason ?? 'no reason recorded'}. The CAPA is back to Investigating; the agent reads this reason when it redrafts.</Small>
+        )}
+        {change.status === 'APPROVED' && (
+          <Stack gap="sm">
+            <Small><span className={change.failed ? 'cl-muted' : 'cl-success cl-strong'}>Published as {change.sopCode} v{change.version}</span>{change.publishedOn ? ` on ${dateText(change.publishedOn)}` : ''}.</Small>
+            {!change.failed && <FollowUp change={change} onChanged={onChanged} />}
+          </Stack>
+        )}
+        <Outcome result={result?.approved ? null : result} />
+      </Stack>
+    </Card>
+  );
+}
+
+/** Training on the new SOP version, per shift, with "Mark trained" for each shift's supervisor. */
+function TrainingCard({ training, own, onChanged }) {
+  const [open, setOpen] = useState(null);
+  const [picked, setPicked] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const shift = training.shifts.find((x) => x.shift === open) ?? null;
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await invoke('markTrained', { shift: open, operatorIds: picked });
+      setResult(r);
+      if (r.ok !== false) {
+        setOpen(null);
+        setPicked([]);
+        await onChanged();
+      }
+    } catch (e) {
+      setResult({ ok: false, message: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <Stack gap="md">
+        <Row between gap="md">
+          <H3>Training on {training.sop}</H3>
+          <Small faint>90% of shift {own} starts the clock</Small>
+        </Row>
+        <ShiftBars rows={training.shifts} own={own} />
+        {training.clock && (training.clock.started
+          ? <Notice tone="success">{training.clock.text}</Notice>
+          : <Small>{training.clock.text}</Small>)}
+        <Row gap="sm" wrap>
+          {training.shifts.filter((x) => x.toTrain.length > 0).map((x) => (
+            <Button key={x.shift} appearance={open === x.shift ? 'primary' : 'default'} disabled={!x.canMark}
+              onClick={() => { setOpen(open === x.shift ? null : x.shift); setPicked([]); setResult(null); }}>
+              Mark shift {x.shift} trained
+            </Button>
+          ))}
+        </Row>
+        {training.shifts.filter((x) => x.toTrain.length > 0 && !x.canMark).map((x) => (
+          <Small key={x.shift} faint>Only shift {x.shift}’s supervisor ({x.supervisor}) can mark training for that shift.</Small>
+        ))}
+        {shift && (
+          <Card look="sunken" tight>
+            <Stack gap="sm">
+              <Row between>
+                <Small>Shift {shift.shift}: {shift.toTrain.length} still to train on {training.sop}. Tick who was trained today.</Small>
+                <LinkButton onClick={() => setPicked(picked.length === shift.toTrain.length ? [] : [...shift.toTrain])}>
+                  {picked.length === shift.toTrain.length ? 'Clear' : 'Select all'}
+                </LinkButton>
+              </Row>
+              <div className="cl-checks">
+                {shift.toTrain.map((id) => (
+                  <label key={id}><input type="checkbox" checked={picked.includes(id)} onChange={() => toggle(id)} /> {id}</label>
+                ))}
+              </div>
+              <div><Button appearance="primary" loading={busy} disabled={!picked.length} onClick={save}>Mark {picked.length || ''} trained</Button></div>
+            </Stack>
+          </Card>
+        )}
+        <Outcome result={result} />
+        <Small faint>Operator ids only. Marking writes the training records for {training.sop}, the same records the effective date reads.</Small>
       </Stack>
     </Card>
   );
@@ -96,9 +264,16 @@ export default function CapaPanel() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
+  const load = async () => {
+    try {
+      setData(await invoke('getCapaPanel'));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
   useEffect(() => {
     document.documentElement.classList.add('cl-in-panel');
-    invoke('getCapaPanel').then(setData).catch((e) => setError(errorText(e)));
+    load();
   }, []);
 
   if (error) return <Notice tone="danger" title="Could not load ClosedLoop">{error}</Notice>;
@@ -138,7 +313,7 @@ export default function CapaPanel() {
           <P muted>Not found yet. Ask the ClosedLoop agent in Rovo Chat why this station’s bad parts went up.</P>
         )}
         {cause.proposedBy && <Small>{cause.proposedBy}</Small>}
-        {cause.coverage.length > 0 && (
+        {!cause.training && cause.coverage.length > 0 && (
           <Card tight>
             <Stack gap="sm">
               <ShiftBars rows={cause.coverage} own={cause.ownShift?.shift} />
@@ -148,7 +323,7 @@ export default function CapaPanel() {
         )}
       </Stack>
 
-      {change ? <ChangeBox change={change} /> : (
+      {change ? <ChangeBox change={change} onChanged={load} /> : (
         <Card look="dashed" tight>
           <Stack gap="xs">
             <H3>SOP change</H3>
@@ -156,6 +331,8 @@ export default function CapaPanel() {
           </Stack>
         </Card>
       )}
+
+      {cause.training && <TrainingCard training={cause.training} own={cause.ownShift?.shift} onChanged={load} />}
 
       <Stack gap="md">
         <H3>Proof that the fix held</H3>
