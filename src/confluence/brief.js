@@ -1,0 +1,63 @@
+// The shift brief (guide 6.3): one printable page, in English or Hindi. What changed, why (with the
+// numbers), which step, who must be trained (counts per shift, never names), and a sign-off table.
+// Pure: returns Confluence storage format. The SOP wording is quoted as approved (not translated).
+
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const p = (s) => `<p>${esc(s)}</p>`;
+const h = (n, s) => `<h${n}>${esc(s)}</h${n}>`;
+const row = (cells, head = false) => `<tr>${cells.map((c) => (head ? `<th><p>${esc(c)}</p></th>` : `<td><p>${esc(c)}</p></td>`)).join('')}</tr>`;
+const table = (head, rows) => `<table><tbody>${row(head, true)}${rows.map((r) => row(r)).join('')}</tbody></table>`;
+
+export const BRIEF_LANGUAGES = Object.freeze(['en', 'hi']);
+
+const T = {
+  en: {
+    title: (c) => `Shift brief · ${c.capaKey} · ${c.sopCode} step ${c.stepNo}`,
+    draftNote: (s) => (s === 'APPROVED' ? 'This change is approved.' : 'Draft: this SOP change is waiting for approval. Do not use it on the line yet.'),
+    what: 'What changed', why: 'Why', step: 'Which step', who: 'Who must be trained', sign: 'Sign-off',
+    before: 'Before', after: 'After', newStep: '(new step)',
+    whyText: (c) => `${c.where}, shift ${c.shift}: ${c.spike} bad parts per 100 parts made in weeks ${c.spikeWeeks}, against a normal ${c.normal} per 100 (${c.times}).`,
+    reason: 'Reason for the change',
+    whoHead: ['Shift', 'Operators on the roster', 'Trained on this version', 'Still to train'],
+    signHead: ['Operator ID', 'Trained on (date)', 'Trainer', 'Supervisor initials'],
+    footer: 'Prepared by the ClosedLoop agent. A person approves the SOP change; ClosedLoop checks the defect data at day 30, 60 and 90.',
+  },
+  hi: {
+    title: (c) => `शिफ्ट ब्रीफ · ${c.capaKey} · ${c.sopCode} चरण ${c.stepNo}`,
+    draftNote: (s) => (s === 'APPROVED' ? 'यह बदलाव स्वीकृत है।' : 'ड्राफ्ट: यह SOP बदलाव अभी स्वीकृति की प्रतीक्षा में है। इसे अभी लाइन पर लागू न करें।'),
+    what: 'क्या बदला', why: 'क्यों', step: 'कौन सा चरण', who: 'किसे प्रशिक्षण चाहिए', sign: 'हस्ताक्षर',
+    before: 'पहले', after: 'अब', newStep: '(नया चरण)',
+    whyText: (c) => `${c.where}, शिफ्ट ${c.shift}: सप्ताह ${c.spikeWeeks} में हर 100 बने पार्ट्स में ${c.spike} खराब पार्ट्स, जबकि सामान्य दर 100 में ${c.normal} है (${c.times})।`,
+    reason: 'बदलाव का कारण',
+    whoHead: ['शिफ्ट', 'रोस्टर पर ऑपरेटर', 'इस संस्करण पर प्रशिक्षित', 'प्रशिक्षण बाकी'],
+    signHead: ['ऑपरेटर ID', 'प्रशिक्षण की तारीख', 'प्रशिक्षक', 'सुपरवाइज़र के आद्याक्षर'],
+    footer: 'ClosedLoop एजेंट द्वारा तैयार। SOP बदलाव को एक व्यक्ति स्वीकृत करता है; ClosedLoop दिन 30, 60 और 90 पर दोष डेटा की जाँच करता है। (SOP का पाठ स्वीकृत अंग्रेज़ी रूप में है।)',
+  },
+};
+
+/**
+ * @param c { capaKey, sopCode, stepNo, status, where, shift, spike, normal, times, spikeWeeks,
+ *            before, after, reason, coverage: [{ shift, activeOperators, trained }] }
+ */
+export function briefStorage(c, language = 'en') {
+  const t = T[language] ?? T.en;
+  const signRows = Array.from({ length: Math.min(12, Math.max(4, ...c.coverage.map((x) => x.activeOperators - x.trained))) }, () => ['', '', '', '']);
+  return {
+    title: t.title(c),
+    storage: [
+      p(t.draftNote(c.status)),
+      h(2, t.what),
+      table([t.before, t.after], [[c.before ?? t.newStep, c.after]]),
+      h(2, t.why),
+      p(t.whyText(c)),
+      p(`${t.reason}: ${c.reason}`),
+      h(2, t.step),
+      p(`${c.sopCode}, ${language === 'hi' ? 'चरण' : 'step'} ${c.stepNo}`),
+      h(2, t.who),
+      table(t.whoHead, c.coverage.map((x) => [x.shift, String(x.activeOperators), String(x.trained), String(Math.max(0, x.activeOperators - x.trained))])),
+      h(2, t.sign),
+      table(t.signHead, signRows),
+      p(t.footer),
+    ].join(''),
+  };
+}
