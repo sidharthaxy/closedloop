@@ -1,15 +1,18 @@
 // Jira calls made as the user who is present (api.asUser, CLAUDE.md): the agent's actions and the
 // CAPA panel's buttons (M6). Scopes (checked with get-api-required-scopes):
 //   write:jira-work  POST /rest/api/3/issue, POST /rest/api/3/issue/{key}/comment, POST /rest/api/3/issueLink,
-//                    POST /rest/api/3/issue/{key}/transitions, PUT /rest/api/3/issue/{key}/properties/{p}
+//                    POST /rest/api/3/issue/{key}/transitions, PUT /rest/api/3/issue/{key}/properties/{p},
+//                    PUT /rest/api/3/issue/{key}/assignee (a training task, when its shift supervisor is set)
 //   read:jira-work   GET /rest/api/3/issue/{key}, GET .../transitions, GET .../properties/{p}
 //   read:jira-user   GET /rest/api/3/myself (the approver's display name for the SOP version message),
 //                    GET /rest/api/3/user/assignable/search (picking shift supervisors on Setup)
-// The agent's actions use addComment and createIssue only; they never transition an issue.
+// The agent's actions use addComment, createIssue and linkIssues only; they never transition or assign
+// an issue (create-training-tasks runs the follow-up without moveStatus).
 
 import api, { route } from '@forge/api';
 import { ApiError } from '../lib/apiError.js';
 import { PROPERTY_KEY } from './capaText.js';
+import { noTransitionReason } from './workflowCheck.js';
 
 async function call(path, { method = 'GET', body, what, allow404 = false } = {}) {
   const res = await api.asUser().requestJira(path, {
@@ -68,16 +71,29 @@ export const agentJira = {
     return (Array.isArray(r) ? r : []).filter((u) => u.accountType === 'atlassian' || !u.accountType).map(user);
   },
 
-  /** Moves the issue to a status in the category ('new' | 'indeterminate' | 'done') unless it is there. */
-  async transitionToCategory(issueKey, category) {
+  /**
+   * Moves the issue to a status in the category ('new' | 'indeterminate' | 'done') unless it is there.
+   * Returns 'moved' | 'already' | 'missing' | 'moved-on' (with onlyFrom,
+   * when the issue is in another category than onlyFrom). No transition the user can take is an error that names
+   * the issue's status and what Jira offered, so the panel can say why.
+   */
+  async transitionToCategory(issueKey, category, { onlyFrom = null } = {}) {
     const issue = await call(route`/rest/api/3/issue/${issueKey}?fields=${'status'}`, { what: 'read issue status', allow404: true });
     if (!issue) return 'missing';
-    if (issue.fields?.status?.statusCategory?.key === category) return 'already';
+    const now = issue.fields?.status?.statusCategory?.key;
+    if (now === category) return 'already';
+    if (onlyFrom && now !== onlyFrom) return 'moved-on'; // e.g. a CAPA closed since: never pull it back
     const r = await call(route`/rest/api/3/issue/${issueKey}/transitions`, { what: 'read issue transitions' });
     const pick = (r.transitions ?? []).find((t) => t.to?.statusCategory?.key === category);
-    if (!pick) return 'no-transition';
+    if (!pick) throw new Error(noTransitionReason(issue.fields?.status?.name, category, r.transitions));
     await call(route`/rest/api/3/issue/${issueKey}/transitions`, { method: 'POST', what: 'move issue', body: { transition: { id: pick.id } } });
     return 'moved';
+  },
+
+  /** Assigns the issue (a training task) to the account. */
+  async assignIssue(issueKey, accountId) {
+    await call(route`/rest/api/3/issue/${issueKey}/assignee`, { method: 'PUT', what: 'assign the training task', body: { accountId } });
+    return true;
   },
 
   /** Merges fields into the CAPA's `closedloop` property. */

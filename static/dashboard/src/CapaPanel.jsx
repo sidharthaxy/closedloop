@@ -4,7 +4,7 @@
 // The ticket comes from the invocation context; nothing here is invented: empty parts say what is
 // still to come.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { invoke, router } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import {
@@ -64,13 +64,27 @@ function ShiftBars({ rows, own }) {
 
 const wikiPage = (id) => `/wiki/pages/viewpage.action?pageId=${id}`;
 
-/** The result of a decision, shown under the buttons until the panel reloads. */
+/**
+ * What a click left to say that the reloaded panel does not already show: an error, or warnings
+ * (something done only in part). Successes show as the panel's own state, once.
+ */
 function Outcome({ result }) {
   if (!result) return null;
-  if (result.stale) return <Notice tone="warn" title="Not published">{result.message}</Notice>;
   if (result.ok === false) return <Notice tone="danger">{result.message}</Notice>;
-  return result.message ? <Notice tone="success">{result.message}</Notice> : null;
+  if (result.warnings?.length) {
+    return (
+      <Notice tone="warn" title="Done, with a problem">
+        <Stack gap="xs">{result.warnings.map((w) => <Small key={w}>{w}</Small>)}</Stack>
+      </Notice>
+    );
+  }
+  return null;
 }
+
+/** Keeps only what Outcome shows: errors and warnings. */
+const leftover = (r) => (r?.ok === false ? r : r?.warnings?.length ? { warnings: r.warnings } : null);
+
+const openSetup = () => router.navigate({ target: 'module', moduleKey: 'closedloop-global', path: '/setup' });
 
 function FollowUp({ change, onChanged }) {
   const [busy, setBusy] = useState(false);
@@ -79,7 +93,7 @@ function FollowUp({ change, onChanged }) {
     setBusy(true);
     try {
       const r = await invoke('retryFollowUp', { changeId: change.id });
-      setResult(r.ok === false ? r : null);
+      setResult(leftover(r));
       await onChanged();
     } catch (e) {
       setResult({ ok: false, message: errorText(e) });
@@ -95,6 +109,9 @@ function FollowUp({ change, onChanged }) {
             <Small key={x.key}>
               Training task <IssueLink issueKey={x.key} /> · Shift {x.shift} · {x.operators} operator{x.operators === 1 ? '' : 's'}
               {x.assignee ? ` · assigned to ${x.assignee}` : ''}{x.note ? ` · ${x.note}` : ''}
+              {x.noSupervisor && (
+                <> · No supervisor for Shift {x.shift}. Set one in <LinkButton onClick={openSetup}>Setup</LinkButton> to assign this task.</>
+              )}
             </Small>
           ))}
         </Stack>
@@ -129,11 +146,9 @@ function ChangeBox({ change, onChanged }) {
     setResult(null);
     try {
       const r = await invoke(kind === 'approve' ? 'approveSopChange' : 'rejectSopChange', { changeId: change.id, ...payload });
-      setResult(r);
-      if (r.ok !== false) {
-        setRejecting(false);
-        await onChanged();
-      }
+      setResult(leftover(r));
+      if (r.ok !== false) setRejecting(false);
+      await onChanged(); // also after a refusal: someone else may have decided meanwhile
     } catch (e) {
       setResult({ ok: false, message: errorText(e) });
     } finally {
@@ -172,7 +187,7 @@ function ChangeBox({ change, onChanged }) {
             </Row>
           </Stack>
         )}
-        {change.status === 'PUBLISHING' && <Small>Being published in Confluence. Refresh in a moment.</Small>}
+        {change.status === 'PUBLISHING' && <Row gap="sm"><Spinner size="small" /><Small>Being published in Confluence…</Small></Row>}
         {change.status === 'STALE' && <Notice tone="warn" title="Not published">{change.staleText}</Notice>}
         {change.status === 'REJECTED' && (
           <Small><span className="cl-strong" style={{ color: 'var(--cl-text)' }}>Rejected:</span> {change.rejectReason ?? 'no reason recorded'}. The CAPA is back to Investigating; the agent reads this reason when it redrafts.</Small>
@@ -183,7 +198,7 @@ function ChangeBox({ change, onChanged }) {
             {!change.failed && <FollowUp change={change} onChanged={onChanged} />}
           </Stack>
         )}
-        <Outcome result={result?.approved ? null : result} />
+        <Outcome result={result} />
       </Stack>
     </Card>
   );
@@ -201,7 +216,7 @@ function TrainingCard({ training, own, onChanged }) {
     setBusy(true);
     try {
       const r = await invoke('markTrained', { shift: open, operatorIds: picked });
-      setResult(r);
+      setResult(leftover(r));
       if (r.ok !== false) {
         setOpen(null);
         setPicked([]);
@@ -223,7 +238,9 @@ function TrainingCard({ training, own, onChanged }) {
         <ShiftBars rows={training.shifts} own={own} />
         {training.clock && (training.clock.started
           ? <Notice tone="success">{training.clock.text}</Notice>
-          : <Small>{training.clock.text}</Small>)}
+          : training.clock.waiting
+            ? <Row gap="sm"><Spinner size="small" /><Small>{training.clock.text}</Small></Row>
+            : <Small>{training.clock.text}</Small>)}
         <Row gap="sm" wrap>
           {training.shifts.filter((x) => x.toTrain.length > 0).map((x) => (
             <Button key={x.shift} appearance={open === x.shift ? 'primary' : 'default'} disabled={!x.canMark}
@@ -260,10 +277,18 @@ function TrainingCard({ training, own, onChanged }) {
   );
 }
 
+const POLL_MS = 2500;
+const POLL_FOR_MS = 60_000;
+const WAITING_TOO_LONG = {
+  effectiveDate: 'Setting the effective date is taking longer than usual. ClosedLoop finishes it in the background.',
+  publishing: 'Publishing in Confluence is taking longer than usual.',
+};
+
 export default function CapaPanel() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
+  const [slow, setSlow] = useState(null);
   const load = async () => {
     try {
       setData(await invoke('getCapaPanel'));
@@ -275,6 +300,23 @@ export default function CapaPanel() {
     document.documentElement.classList.add('cl-in-panel');
     load();
   }, []);
+
+  // A click that finishes in the background (the verification job setting the effective date, or
+  // someone else publishing) leaves waitingFor set: poll quietly until it lands, then stop.
+  const waitingFor = data?.waitingFor ?? null;
+  const started = useRef(null);
+  useEffect(() => {
+    if (!waitingFor) { started.current = null; setSlow(null); return undefined; }
+    if (!started.current) started.current = Date.now();
+    if (Date.now() - started.current > POLL_FOR_MS) { setSlow(waitingFor); return undefined; }
+    const t = setTimeout(load, POLL_MS);
+    return () => clearTimeout(t);
+  }, [data]);
+  const checkAgain = async () => {
+    started.current = Date.now();
+    setSlow(null);
+    await load();
+  };
 
   if (error) return <Notice tone="danger" title="Could not load ClosedLoop">{error}</Notice>;
   if (!data) return <Spinner label="Loading" />;
@@ -293,6 +335,15 @@ export default function CapaPanel() {
           <Lozenge appearance={data.stageLozenge.appearance} isBold>{data.stageLozenge.text}</Lozenge>
         </Row>
       </Row>
+
+      {slow && (
+        <Notice tone="warn" title="Still working">
+          <Stack gap="xs">
+            <Small>{WAITING_TOO_LONG[slow]}</Small>
+            <div><Button onClick={checkAgain}>Check again</Button></div>
+          </Stack>
+        </Notice>
+      )}
 
       <Stack gap="xs">
         <H2>{headline.title}</H2>

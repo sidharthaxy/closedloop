@@ -2,7 +2,7 @@
 // slider has set a simulated date, a banner on every tab says so, with "Back to today".
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { invoke } from '@forge/bridge';
+import { invoke, view } from '@forge/bridge';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
 import OverviewTab from './OverviewTab.jsx';
 import ProblemsTab from './ProblemsTab.jsx';
@@ -60,6 +60,20 @@ export default function App() {
     }
   }, []);
   useEffect(() => { refreshAppState(); }, [refreshAppState]);
+
+  // Links from elsewhere (the CAPA panel's "Set one in Setup") open a tab by path: /setup.
+  useEffect(() => {
+    let stop = null;
+    view.createHistory().then((history) => {
+      const pick = (loc) => {
+        const i = TABS.findIndex((t) => `/${t.id}` === String(loc?.pathname ?? '').replace(/\/+$/, ''));
+        if (i >= 0) setTab(i);
+      };
+      pick(history.location);
+      stop = history.listen((loc) => pick(loc?.location ?? loc));
+    }).catch(() => {});
+    return () => { if (typeof stop === 'function') stop(); };
+  }, []);
 
   const backToToday = async () => {
     setBackBusy(true);

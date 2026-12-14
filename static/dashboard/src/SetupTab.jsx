@@ -118,8 +118,15 @@ function SupervisorsSection() {
     return () => clearTimeout(t);
   }, [editing, query]);
 
+  const [assigned, setAssigned] = useState(null);
   const save = async (key, user) => {
-    await invoke('setSupervisor', { key, accountId: user?.accountId ?? null, displayName: user?.displayName ?? null });
+    const r = await invoke('setSupervisor', { key, accountId: user?.accountId ?? null, displayName: user?.displayName ?? null });
+    const keys = r?.assignedTasks ?? [];
+    const failed = r?.assignErrors ?? [];
+    setAssigned(keys.length || failed.length ? {
+      tone: failed.length ? 'warn' : 'success',
+      text: [keys.length ? `Assigned ${keys.join(', ')} to ${user?.displayName ?? 'the supervisor'}.` : '', failed.length ? `Could not assign: ${failed.join('; ')}` : ''].filter(Boolean).join(' '),
+    } : null);
     setEditing(null);
     setQuery('');
     await refresh();
@@ -128,6 +135,7 @@ function SupervisorsSection() {
   return (
     <Section title="Shift supervisors" subtitle="Training tasks go to the shift's supervisor, who marks operators trained on the CAPA.">
       {error && <Notice tone="danger">{error}</Notice>}
+      {assigned && <Notice tone={assigned.tone}>{assigned.text}</Notice>}
       {rows && !rows.length && <Small>No roster yet. Import roster.csv on the Data tab, then set a supervisor per line and shift here.</Small>}
       {rows && rows.length > 0 && (
         <Stack gap="sm">

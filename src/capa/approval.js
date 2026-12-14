@@ -6,10 +6,13 @@
 //                     the Version row), publishes the next page version with the message
 //                     "ClosedLoop <CAPA>, approved by <name>", records APPROVED with the new SOP
 //                     version, then runs the follow-up.
-//   followUpApproval  one Training task per shift with operators still to train (assigned to the
-//                     shift's supervisor, operator ids only, linked to the CAPA) and one published
-//                     shift brief in English and Hindi under "Shift briefs". Idempotent: what was
-//                     done is stored on the change, so "Retry" finishes only what is missing.
+//   followUpApproval  moves the CAPA To Do -> In Progress (on a person's click only; a failure is
+//                     saved with its reason for the panel), one Training task per shift with
+//                     operators still to train (assigned to the shift's supervisor, operator ids
+//                     only, linked to the CAPA) and one published shift brief (English, Hindi in an
+//                     expand section) under "Shift briefs". Idempotent: what was done is stored on
+//                     the change, so "Retry" finishes only what is missing.
+//   assignWaitingTasks  after a supervisor is set on Setup, assigns the tasks made without one.
 //   rejectSopChange   needs a reason; REJECTED with it, the CAPA is back to Investigating and the
 //                     agent reads the reason in get-capa-evidence.
 //   markTrained       writes sop_training rows for the new version (the table coverage and the
@@ -23,6 +26,7 @@ import { isoWeek, stationLabel, timesNormal } from '../lib/present.js';
 import { coverage, per100 } from '../actions/views.js';
 
 export const STALE_MESSAGE = 'The SOP changed since this was drafted. Ask the agent to redraft.';
+export const STATUS_NOT_MOVED = 'Jira status couldn\'t be moved to In Progress';
 export const THRESHOLD_PCT = 90;
 export const SUPERVISORS_KEY = 'supervisors';
 
@@ -56,8 +60,8 @@ const NOT_DRAFT = {
   APPROVED: 'This change was already approved and published.',
   REJECTED: 'This change was already rejected.',
   STALE: STALE_MESSAGE,
-  SUPERSEDED: 'The agent drafted a newer change: refresh the panel.',
-  PUBLISHING: 'Someone is approving this change right now: refresh in a moment.',
+  SUPERSEDED: 'The agent drafted a newer change since: the panel now shows it.',
+  PUBLISHING: 'Someone is approving this change right now. The panel shows the result when it is published.',
 };
 
 /** The latest approved change since the last reopen (the one training is for). */
@@ -139,11 +143,10 @@ export async function approveSopChange({ capaKey, changeId, accountId }, deps) {
     para(t(`Now: ${change.afterText}`)),
     para(t(`The proof clock starts when ${sopName} is live and ${THRESHOLD_PCT}% of shift ${capa.shift} is trained on it.`)),
   )));
-  await bestEffort(warnings, 'CAPA status', () => jira.transitionToCategory(capaKey, 'indeterminate'));
   await bestEffort(warnings, 'CAPA property', () => jira.mergeProperty(capaKey, {
     sopChange: { status: 'APPROVED', sopCode: change.sopCode, version: newVersion, stepNo: change.stepNo, publishedOn: asOf },
   }));
-  const followUp = await followUpApproval({ capaKey, changeId: change.id, accountId }, deps);
+  const followUp = await followUpApproval({ capaKey, changeId: change.id, accountId, moveStatus: true }, deps);
   return {
     ok: true, approved: true, sop: { code: change.sopCode, version: newVersion, pageId: page.id, pageVersion: published.version },
     message: `Published as ${sopName}.`, warnings, followUp,
@@ -152,7 +155,7 @@ export async function approveSopChange({ capaKey, changeId, accountId }, deps) {
 
 // ---------- follow-up: training tasks and the shift brief ----------
 
-export async function followUpApproval({ capaKey, changeId }, deps) {
+export async function followUpApproval({ capaKey, changeId, moveStatus = false }, deps) {
   const { db, confluence, jira, when, space, config, getSetting } = deps;
   const loaded = await load(db, capaKey, changeId);
   if (!loaded.capa) return loaded;
@@ -161,8 +164,23 @@ export async function followUpApproval({ capaKey, changeId }, deps) {
 
   const { asOf } = await when();
   const done = change.followUp ?? {};
-  const out = { tasks: [...(done.tasks ?? [])], brief: done.brief ?? null, errors: [] };
+  const out = { statusMoved: Boolean(done.statusMoved), tasks: [...(done.tasks ?? [])], brief: done.brief ?? null, errors: [] };
   const save = () => db.saveFollowUp(change.id, { ...out, at: new Date().toISOString() }, out.brief?.id ?? null);
+
+  // The CAPA goes to In Progress (Fixing) once, and only from To Do: a retry never moves it back.
+  // Only on a person's click (Approve, Retry); the agent's create-training-tasks never moves an issue.
+  if (moveStatus && !out.statusMoved) {
+    try {
+      await jira.transitionToCategory(capaKey, 'indeterminate', { onlyFrom: 'new' });
+      out.statusMoved = true;
+    } catch (e) {
+      console.warn(`[approval] ${capaKey} status: ${e.message}`);
+      out.errors.push(`${STATUS_NOT_MOVED}: ${String(e.message).slice(0, 300)}`);
+    }
+  } else if (!out.statusMoved) {
+    // Not this caller's to move: keep the last reason on show until a person's Retry moves it.
+    out.errors.push(...(done.errors ?? []).filter((x) => x.startsWith(STATUS_NOT_MOVED)));
+  }
   const { projectKey, trainingTypeId } = await config();
   const supervisors = await readSupervisors(getSetting);
   const [roster, training] = await Promise.all([db.activeRosterByShift(capa.stationId), db.trainingFor(change.sopCode, asOf)]);
@@ -202,7 +220,8 @@ export async function followUpApproval({ capaKey, changeId }, deps) {
       out.tasks.push({
         shift, key: issue.key, operators: todo.length, linked,
         assignee: assigned ? sup.displayName ?? 'the shift supervisor' : null,
-        note: assigned ? null : sup ? `Not assigned: ${sup.displayName ?? 'the supervisor'} cannot be assigned in this project.` : `No supervisor set for ${supervisorKey(capa.stationCode, shift).replace('|', ' shift ')} (Setup tab).`,
+        noSupervisor: !sup,
+        note: assigned ? null : sup ? `Not assigned: ${sup.displayName ?? 'the supervisor'} cannot be assigned in this project.` : noSupervisorNote(shift),
       });
     } catch (e) {
       out.errors.push(`Training task for shift ${shift}: ${String(e.message).slice(0, 200)}`);
@@ -232,6 +251,45 @@ export async function followUpApproval({ capaKey, changeId }, deps) {
   }
   await save();
   return { ok: true, ...out };
+}
+
+// ---------- a supervisor set later ----------
+
+/** The task note when a shift has no supervisor (the panel links "Setup"). */
+export const noSupervisorNote = (shift) => `No supervisor for Shift ${shift}. Set one in Setup to assign this task.`;
+
+/**
+ * After a shift supervisor is set on Setup: assigns that line and shift's training tasks that were
+ * created without one, and records it on each change's follow-up. Returns the task keys assigned.
+ */
+export async function assignWaitingTasks({ key, supervisor }, { db, jira }) {
+  if (!supervisor?.accountId) return { assigned: [], errors: [] };
+  const assigned = [];
+  const errors = [];
+  const capas = new Map();
+  for (const change of await db.allSopChanges()) {
+    const tasks = change.followUp?.tasks ?? [];
+    if (change.status !== 'APPROVED' || !tasks.some((x) => x.key && !x.assignee)) continue;
+    if (!capas.has(change.capaKey)) capas.set(change.capaKey, await db.getCapa(change.capaKey));
+    const capa = capas.get(change.capaKey);
+    if (!capa) continue;
+    let changed = false;
+    const next = [];
+    for (const x of tasks) {
+      if (!x.key || x.assignee || supervisorKey(capa.stationCode, x.shift) !== key) { next.push(x); continue; }
+      try {
+        await jira.assignIssue(x.key, supervisor.accountId);
+        next.push({ ...x, assignee: supervisor.displayName ?? 'the shift supervisor', noSupervisor: false, note: null });
+        assigned.push(x.key);
+        changed = true;
+      } catch (e) {
+        errors.push(`${x.key}: ${String(e.message).slice(0, 200)}`);
+        next.push(x);
+      }
+    }
+    if (changed) await db.saveFollowUp(change.id, { ...change.followUp, tasks: next }, change.followUp?.brief?.id ?? change.briefPageId ?? null);
+  }
+  return { assigned, errors };
 }
 
 // ---------- reject ----------
@@ -293,7 +351,7 @@ export async function markTrained({ capaKey, shift, operatorIds, accountId }, de
   const need = required(ops.length);
   const warnings = [];
   const task = (change.followUp?.tasks ?? []).find((x) => x.shift === shift && x.key);
-  if (task && count === ops.length) await bestEffort(warnings, `Close ${task.key}`, () => jira.transitionToCategory(task.key, 'done'));
+  if (task && count === ops.length) await bestEffort(warnings, `${task.key} couldn't be moved to Done`, () => jira.transitionToCategory(task.key, 'done'));
 
   const reached = shift === capa.shift && count >= need;
   if (reached) await verify(asOf);

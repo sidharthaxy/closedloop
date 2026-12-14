@@ -165,4 +165,27 @@ describe('capaPanel', () => {
     expect(view.stats[0]).toBe('Normal: 280 bad of 10,000 parts (weeks 41 to 48, zero-output weeks skipped)');
     expect(view.stats.some((s) => s.startsWith('Day 30 (simulated): 120 bad of 5,000 parts = 2.4 per 100'))).toBe(true);
   });
+
+  it('waits quietly for the effective date after the shift reaches 90%, and flags tasks without a supervisor', () => {
+    const approved = {
+      capaKey: 'CAPA-1', status: 'APPROVED', stepNo: 4, sopCode: 'SOP-TQ', newVersion: 5, publishedOn: '2026-12-20', afterText: 'x', reason: 'y',
+      followUp: { tasks: [
+        { shift: 'A', key: 'CAPA-7', operators: 10, assignee: null, note: 'No supervisor set for L2 shift A (Setup tab).' }, // saved before the flag existed
+        { shift: 'B', key: 'CAPA-8', operators: 7, assignee: 'Shift B Lead', noSupervisor: false, note: null },
+      ] },
+    };
+    const panel = (c, trainedB) => capaPanel({ capa: c, cfg: CFG, verdicts: [], sopChanges: [approved], coverage: [{ shift: 'A', active: 10, trained: 0 }, { shift: 'B', active: 7, trained: trainedB }], coverageOf: { sopCode: 'SOP-TQ', version: 5, isNew: true } });
+    const waiting = panel(capa({ shift: 'B', effectiveDate: null }), 7);
+    expect(waiting.waitingFor).toBe('effectiveDate');
+    expect(waiting.cause.training.clock).toMatchObject({ started: false, waiting: true });
+    expect(waiting.cause.training.clock.text).not.toMatch(/refresh/i);
+    expect(waiting.change.tasks).toEqual([
+      { key: 'CAPA-7', shift: 'A', operators: 10, assignee: null, noSupervisor: true, note: null },
+      { key: 'CAPA-8', shift: 'B', operators: 7, assignee: 'Shift B Lead', noSupervisor: false, note: null },
+    ]);
+    const started = panel(capa({ shift: 'B', effectiveDate: '2026-12-20' }), 7);
+    expect(started.waitingFor).toBeNull();
+    expect(started.cause.training.clock).toMatchObject({ started: true });
+    expect(panel(capa({ shift: 'B', effectiveDate: null }), 3).waitingFor).toBeNull(); // not at 90% yet: nothing to wait for
+  });
 });

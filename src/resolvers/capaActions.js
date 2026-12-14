@@ -4,7 +4,7 @@
 // src/capa/approval.js.
 
 import {
-  approveSopChange, followUpApproval, markTrained, readSupervisors, rejectSopChange, SUPERVISORS_KEY,
+  approveSopChange, assignWaitingTasks, followUpApproval, markTrained, readSupervisors, rejectSopChange, SUPERVISORS_KEY,
 } from '../capa/approval.js';
 import { approvalDeps } from '../capa/approvalDeps.js';
 import { rosterShifts } from '../db/approvalQueries.js';
@@ -38,7 +38,7 @@ export function defineCapaResolvers(resolver, { pendingMigrations }) {
     rejectSopChange({ capaKey, accountId, changeId: payload.changeId, reason: payload.reason }, approvalDeps()))));
 
   resolver.define('retryFollowUp', decision('finish the training tasks and brief', pendingMigrations, ({ capaKey, accountId, payload }) => (
-    followUpApproval({ capaKey, accountId, changeId: payload.changeId }, approvalDeps()))));
+    followUpApproval({ capaKey, accountId, changeId: payload.changeId, moveStatus: true }, approvalDeps()))));
 
   resolver.define('markTrained', decision('mark training', pendingMigrations, ({ capaKey, accountId, payload }) => (
     markTrained({ capaKey, accountId, shift: String(payload.shift ?? ''), operatorIds: payload.operatorIds }, approvalDeps()))));
@@ -70,6 +70,16 @@ export function defineCapaResolvers(resolver, { pendingMigrations }) {
     if (payload?.accountId) set[key] = { accountId: String(payload.accountId), displayName: String(payload.displayName ?? '').slice(0, 120) || null };
     else delete set[key];
     await setSetting(SUPERVISORS_KEY, JSON.stringify(set));
-    return { ok: true, supervisor: set[key] ?? null };
+    // Training tasks created while this shift had no supervisor go to the new one now (as the user).
+    let tasks = { assigned: [], errors: [] };
+    if (set[key] && !(await pendingMigrations()).length) {
+      try {
+        tasks = await assignWaitingTasks({ key, supervisor: set[key] }, approvalDeps());
+      } catch (e) {
+        tasks = { assigned: [], errors: [e.message] };
+      }
+      if (tasks.errors.length) console.warn(`[setup] supervisor ${key}: could not assign ${tasks.errors.join('; ')}`);
+    }
+    return { ok: true, supervisor: set[key] ?? null, assignedTasks: tasks.assigned, assignErrors: tasks.errors };
   });
 }

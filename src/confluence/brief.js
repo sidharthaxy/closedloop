@@ -1,5 +1,7 @@
 // The shift brief (guide 6.3): one printable page, in English or Hindi. What changed, why (with the
 // numbers), which step, who must be trained (counts per shift, never names), and a sign-off table.
+// The published brief (bilingualBrief) shows English, the Hindi in a collapsed expand section, and
+// one sign-off table with two-language headers.
 // Pure: returns Confluence storage format. The SOP wording is quoted as approved (not translated).
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -39,42 +41,66 @@ const T = {
  * @param c { capaKey, sopCode, stepNo, status, where, shift, spike, normal, times, spikeWeeks,
  *            before, after, reason, coverage: [{ shift, activeOperators, trained }] }
  */
-export function briefStorage(c, language = 'en') {
-  const t = T[language] ?? T.en;
-  // Approved briefs list the operator ids still to train (ids assign training; never names).
-  const signRows = c.signOff?.length
+/** Sign-off rows: approved briefs list the operator ids still to train (ids assign training; never names). */
+function signRows(c) {
+  return c.signOff?.length
     ? c.signOff.map((o) => [o.shift ? `${o.operatorId} (${o.shift})` : o.operatorId, '', '', ''])
     : Array.from({ length: Math.min(12, Math.max(4, ...c.coverage.map((x) => x.activeOperators - x.trained))) }, () => ['', '', '', '']);
+}
+
+/** Everything but the sign-off table, in one language. */
+function briefBody(c, t, language) {
+  return [
+    p(t.draftNote(c.status)),
+    h(2, t.what),
+    table([t.before, t.after], [[c.before ?? t.newStep, c.after]]),
+    h(2, t.why),
+    p(t.whyText(c)),
+    p(`${t.reason}: ${c.reason}`),
+    h(2, t.step),
+    p(`${c.sopCode}, ${language === 'hi' ? 'चरण' : 'step'} ${c.stepNo}`),
+    h(2, t.who),
+    table(t.whoHead, c.coverage.map((x) => [x.shift, String(x.activeOperators), String(x.trained), String(Math.max(0, x.activeOperators - x.trained))])),
+  ].join('');
+}
+
+export function briefStorage(c, language = 'en') {
+  const t = T[language] ?? T.en;
   return {
     title: t.title(c),
     storage: [
-      p(t.draftNote(c.status)),
-      h(2, t.what),
-      table([t.before, t.after], [[c.before ?? t.newStep, c.after]]),
-      h(2, t.why),
-      p(t.whyText(c)),
-      p(`${t.reason}: ${c.reason}`),
-      h(2, t.step),
-      p(`${c.sopCode}, ${language === 'hi' ? 'चरण' : 'step'} ${c.stepNo}`),
-      h(2, t.who),
-      table(t.whoHead, c.coverage.map((x) => [x.shift, String(x.activeOperators), String(x.trained), String(Math.max(0, x.activeOperators - x.trained))])),
+      briefBody(c, t, language),
       h(2, t.sign),
-      table(t.signHead, signRows),
+      table(t.signHead, signRows(c)),
       p(t.footer),
     ].join(''),
   };
 }
 
+/** A Confluence expand section (collapsed until clicked). */
+const expand = (title, body) => '<ac:structured-macro ac:name="expand">'
+  + `<ac:parameter ac:name="title">${esc(title)}</ac:parameter><ac:rich-text-body>${body}</ac:rich-text-body></ac:structured-macro>`;
+
+export const HINDI_SECTION_TITLE = 'हिन्दी (Hindi)';
+
 /**
- * The published brief after a person approved the change: English, then Hindi, on one page under
- * "Shift briefs". c as for briefStorage, plus version (the new SOP version) and signOff [{ shift, operatorId }].
+ * The published brief after a person approved the change, on one page under "Shift briefs":
+ * English first; the same brief in Hindi in an expand section "हिन्दी (Hindi)"; then one sign-off
+ * table with two-language headers, so the shift signs in one place. c as for briefStorage, plus
+ * version (the new SOP version) and signOff [{ shift, operatorId }].
  */
 export function bilingualBrief(c) {
   const sop = c.version ? `${c.sopCode} v${c.version}` : c.sopCode;
-  const en = briefStorage({ ...c, sopCode: sop, status: 'APPROVED' }, 'en');
-  const hi = briefStorage({ ...c, sopCode: sop, status: 'APPROVED' }, 'hi');
+  const cc = { ...c, sopCode: sop, status: 'APPROVED' };
+  const both = (en, hi) => `${en} / ${hi}`;
   return {
     title: `Shift brief · ${c.capaKey} · ${sop} step ${c.stepNo}`,
-    storage: `${h(1, 'English')}${en.storage}<hr />${h(1, 'हिन्दी')}${hi.storage}`,
+    storage: [
+      briefBody(cc, T.en, 'en'),
+      expand(HINDI_SECTION_TITLE, `${briefBody(cc, T.hi, 'hi')}${p(T.hi.footer)}`),
+      h(2, both(T.en.sign, T.hi.sign)),
+      table(T.en.signHead.map((x, i) => both(x, T.hi.signHead[i])), signRows(cc)),
+      p(T.en.footer),
+    ].join(''),
   };
 }

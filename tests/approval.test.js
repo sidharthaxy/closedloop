@@ -3,8 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  approveSopChange, followUpApproval, markTrained, rejectSopChange, STALE_MESSAGE, supervisorKey,
+  approveSopChange, assignWaitingTasks, followUpApproval, markTrained, rejectSopChange, STALE_MESSAGE, supervisorKey,
 } from '../src/capa/approval.js';
+import { bilingualBrief, HINDI_SECTION_TITLE } from '../src/confluence/brief.js';
 import { readSop, replaceStep, setSopVersion } from '../src/confluence/sopTable.js';
 import { fixtureSopStorage } from '../src/demo/agentFixture.js';
 import { effectiveDateFor } from '../src/engine/verification.js';
@@ -63,7 +64,9 @@ function world({ pageVersion = 3, supervisors = { 'L2|B': { accountId: 'sup-b', 
     async createIssue(f) { n += 1; const issue = { key: `CAPA-${n}`, ...f }; this.issues.push(issue); return issue; },
     async linkIssues(a, b) { this.links.push([a, b]); return true; },
     async addComment(k, body) { this.comments.push({ k, body }); return true; },
-    async transitionToCategory(k, cat) { this.moved.push([k, cat]); return 'moved'; },
+    stuck: null, assigned: [],
+    async transitionToCategory(k, cat, opts) { if (this.stuck) throw new Error(this.stuck); this.moved.push([k, cat, opts?.onlyFrom ?? null]); return 'moved'; },
+    async assignIssue(k, accountId) { this.assigned.push([k, accountId]); return true; },
     async mergeProperty() { return {}; },
   };
   const verified = [];
@@ -115,18 +118,20 @@ describe('Approve and publish', () => {
     ]);
     expect(JSON.stringify(w.jira.issues[1].description)).toContain(`Operator ids: ${OPS_B.join(', ')}.`);
     expect(w.jira.links).toEqual([['CAPA-101', 'CAPA-6'], ['CAPA-102', 'CAPA-6']]);
-    expect(r.followUp.tasks[0].note).toBe('No supervisor set for L2 shift A (Setup tab).');
+    expect(r.followUp.tasks[0]).toMatchObject({ noSupervisor: true, note: 'No supervisor for Shift A. Set one in Setup to assign this task.' });
+    expect(r.followUp.tasks[1]).toMatchObject({ noSupervisor: false, assignee: 'Shift B Lead' });
     expect(w.db.tasks.map((t) => [t.shift, t.ops.length, t.tag.batchId])).toEqual([['A', 10, 'b1'], ['B', 7, 'b1']]);
 
     const brief = w.confluence.created[0];
     expect(brief).toMatchObject({ parentId: '777', title: 'Shift brief · CAPA-6 · SOP-L2-S35 v5 step 4' });
     expect(brief.draft).toBeFalsy();
-    expect(brief.storage).toContain('<h1>English</h1>');
-    expect(brief.storage).toContain('<h1>हिन्दी</h1>');
+    expect(brief.storage).toContain(`<ac:parameter ac:name="title">${HINDI_SECTION_TITLE}</ac:parameter>`);
     expect(brief.storage).toContain('2.75 bad parts per 100 parts made');
     expect(brief.storage).toContain('OP-3521 (B)');
     expect(r.followUp.brief).toEqual({ id: 'brief-1', title: brief.title });
-    expect(w.jira.moved).toContainEqual(['CAPA-6', 'indeterminate']);
+    // To In Progress, and only ever from To Do (a later Retry never pulls a closed CAPA back).
+    expect(w.jira.moved).toContainEqual(['CAPA-6', 'indeterminate', 'new']);
+    expect(r.followUp).toMatchObject({ statusMoved: true, errors: [] });
     expect(commentText(w.jira.comments[0])).toContain('SOP-L2-S35 v5 published in Confluence');
     expect(problemStage(CAPA, w.db.changes)).toBe('FIXING');
 
@@ -159,6 +164,62 @@ describe('Approve and publish', () => {
     const r = await approveSopChange({ capaKey: 'CAPA-6', changeId: 'ch1', accountId: 'acc-qe' }, w.deps);
     expect(r).toMatchObject({ ok: true, stale: true, message: STALE_MESSAGE });
     expect(w.db.changes[0].status).toBe('STALE');
+  });
+});
+
+describe('Approve: what the panel shows when part of it fails', () => {
+  it('says why the Jira status could not move to In Progress, and Retry moves it once the workflow allows it', async () => {
+    const w = world();
+    w.jira.stuck = 'the workflow has no move from "To Do" to an In Progress status that you can take (Jira offers: Done)';
+    const r = await approveSopChange({ capaKey: 'CAPA-6', changeId: 'ch1', accountId: 'acc-qe' }, w.deps);
+    expect(r).toMatchObject({ ok: true, approved: true });
+    expect(r.followUp.statusMoved).toBe(false);
+    expect(r.followUp.errors).toEqual([`Jira status couldn't be moved to In Progress: ${w.jira.stuck}`]);
+    expect(w.db.changes[0].followUp.errors).toHaveLength(1); // saved: the panel shows it with Retry
+    expect(w.jira.issues).toHaveLength(2); // the rest of the follow-up still ran
+
+    w.jira.stuck = null;
+    // The agent's create-training-tasks runs the follow-up too, but never moves an issue.
+    const byAgent = await followUpApproval({ capaKey: 'CAPA-6', changeId: 'ch1' }, w.deps);
+    expect(byAgent).toMatchObject({ statusMoved: false });
+    expect(byAgent.errors).toEqual(r.followUp.errors); // the reason stays on the panel
+    expect(w.jira.moved).toEqual([]);
+    // Retry on the panel (a person's click) does.
+    const again = await followUpApproval({ capaKey: 'CAPA-6', changeId: 'ch1', moveStatus: true }, w.deps);
+    expect(again).toMatchObject({ statusMoved: true, errors: [] });
+    expect(w.jira.moved).toEqual([['CAPA-6', 'indeterminate', 'new']]);
+    await followUpApproval({ capaKey: 'CAPA-6', changeId: 'ch1', moveStatus: true }, w.deps);
+    expect(w.jira.moved).toHaveLength(1); // done once
+  });
+
+  it('assigns a shift\'s waiting training task once its supervisor is set on Setup', async () => {
+    const w = world();
+    await approveSopChange({ capaKey: 'CAPA-6', changeId: 'ch1', accountId: 'acc-qe' }, w.deps);
+    const out = await assignWaitingTasks({ key: 'L2|A', supervisor: { accountId: 'sup-a', displayName: 'Shift A Lead' } }, w.deps);
+    expect(out).toEqual({ assigned: ['CAPA-101'], errors: [] });
+    expect(w.jira.assigned).toEqual([['CAPA-101', 'sup-a']]);
+    expect(w.db.changes[0].followUp.tasks[0]).toMatchObject({ key: 'CAPA-101', assignee: 'Shift A Lead', noSupervisor: false, note: null });
+    expect(w.db.changes[0].followUp.tasks[1]).toMatchObject({ key: 'CAPA-102', assignee: 'Shift B Lead' }); // untouched
+    expect((await assignWaitingTasks({ key: 'L2|A', supervisor: { accountId: 'sup-a' } }, w.deps)).assigned).toEqual([]);
+  });
+});
+
+describe('The shift brief page', () => {
+  it('shows English, the Hindi in a collapsed section, and one sign-off table with both languages', () => {
+    const b = bilingualBrief({
+      capaKey: 'CAPA-6', sopCode: 'SOP-L2-S35', version: 5, stepNo: 4, where: 'Line 2 · Station 35', shift: 'B',
+      spike: '2.75', normal: '0.50', times: '5.5×', spikeWeeks: '49–50', before: 'Run until it clicks.', after: NEW_STEP, reason: 'Step 4 has no check.',
+      coverage: [{ shift: 'B', activeOperators: 7, trained: 0 }], signOff: OPS_B.map((operatorId) => ({ shift: 'B', operatorId })),
+    });
+    const s = b.storage;
+    const hindiAt = s.indexOf('<ac:structured-macro ac:name="expand">');
+    expect(hindiAt).toBeGreaterThan(0);
+    expect(s.indexOf('What changed')).toBeLessThan(hindiAt); // English first, open
+    expect(s.slice(hindiAt)).toMatch(/^<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">हिन्दी \(Hindi\)<\/ac:parameter><ac:rich-text-body>.*क्या बदला/);
+    expect(s.match(/<table>/g)).toHaveLength(5); // what changed + who, in each language, and one sign-off
+    expect(s).toContain('<th><p>Operator ID / ऑपरेटर ID</p></th>');
+    expect(s.match(/OP-3521 \(B\)/g)).toHaveLength(1);
+    expect(s.lastIndexOf('Operator ID')).toBeGreaterThan(s.indexOf('</ac:structured-macro>')); // after the Hindi section
   });
 });
 
@@ -200,7 +261,7 @@ describe('Mark trained', () => {
     const all = await ask('sup-b', [OPS_B[6]]);
     expect(all).toMatchObject({ ok: true, trained: 7, pct: 100, clockStarting: true });
     expect(w.verified).toEqual([TODAY]);
-    expect(w.jira.moved).toContainEqual(['CAPA-102', 'done']); // shift B's task is finished
+    expect(w.jira.moved).toContainEqual(['CAPA-102', 'done', null]); // shift B's task is finished
 
     // The verification run reads the same rows: E = later of publish day and the 90% day.
     const approved = w.db.changes[0];

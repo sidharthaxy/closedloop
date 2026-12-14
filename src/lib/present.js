@@ -301,6 +301,8 @@ export function sliderOrigin(capas, verdicts, today) {
  * @param coverage   [{ shift, active, trained }] at the CAPA's station for the SOP version in use
  * @param cfg        verdict settings { minExpected, margin, alpha, alphaEarly }
  */
+const failedChange = (capa, change) => Boolean(capa.lastReopenOn && change.publishedOn && change.publishedOn <= capa.lastReopenOn);
+
 export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [], proposal = null, coverageOf = null }) {
   const stage = problemStage(capa, sopChanges, Boolean(proposal)) ?? 'CLOSED';
   const p0 = capa.n0 ? capa.x0 / capa.n0 : null;
@@ -345,13 +347,15 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
     trainingClock = capa.effectiveDate
       ? { started: true, text: `Shift ${own.shift} reached 90% on ${sopName}. The proof clock started on ${longDate(capa.effectiveDate)}.` }
       : own.trained >= need
-        ? { started: false, text: `Shift ${own.shift} reached 90% on ${sopName}. ClosedLoop is setting the effective date: refresh in a moment.` }
+        ? { started: false, waiting: true, text: `Shift ${own.shift} reached 90% on ${sopName}. Setting the effective date and the day 30, 60 and 90 check dates…` }
         : { started: false, text: `Shift ${own.shift}: ${own.trained} of ${own.active} trained on ${sopName}. ${need} needed (90%) to start the proof clock.` };
   }
   const agentCause = !capa.rootCauseCategory && proposal ? proposal : null;
 
   return {
     key: capa.issueKey,
+    // Something a click started is still finishing in the background: the panel polls until it lands.
+    waitingFor: trainingClock?.waiting ? 'effectiveDate' : change?.status === 'PUBLISHING' ? 'publishing' : null,
     stage, stageLozenge, progress: progressIndex(stage),
     headline: headline(capa),
     numbers: {
@@ -391,9 +395,18 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
       pageId: change.pageId && change.pageId !== 'fixture' ? change.pageId : null,
       rejectReason: change.status === 'REJECTED' ? change.rejectReason ?? null : null,
       staleText: change.status === 'STALE' ? 'The SOP changed since this was drafted. Ask the agent to redraft.' : null,
-      tasks: (change.followUp?.tasks ?? []).filter((x) => x.key).map((x) => ({ key: x.key, shift: x.shift, operators: x.operators, assignee: x.assignee ?? null, note: x.note ?? null })),
+      tasks: (change.followUp?.tasks ?? []).filter((x) => x.key).map((x) => {
+        // Older follow-ups have only the note; the flag drives the panel's "Set one in Setup" link.
+        const noSupervisor = !x.assignee && (x.noSupervisor ?? /^No supervisor/.test(x.note ?? ''));
+        return { key: x.key, shift: x.shift, operators: x.operators, assignee: x.assignee ?? null, noSupervisor, note: noSupervisor ? null : x.note ?? null };
+      }),
       brief: change.followUp?.brief ?? (change.briefPageId ? { id: change.briefPageId, title: 'Shift brief' } : null),
-      followUpErrors: change.followUp?.errors ?? [],
+      followUpErrors: [
+        ...(change.followUp?.errors ?? []),
+        // Approved before ClosedLoop recorded the status move (6.0.x): Retry moves it, from To Do only.
+        ...(change.status === 'APPROVED' && change.followUp && change.followUp.statusMoved === undefined && !failedChange(capa, change)
+          ? ['Jira status may still be To Do: this change was approved before ClosedLoop recorded the move to In Progress. Retry moves it (only from To Do).'] : []),
+      ],
       // A change published before the last reopen is the fix that did not hold.
       failed: Boolean(capa.lastReopenOn && change.publishedOn && change.publishedOn <= capa.lastReopenOn),
     } : null,
