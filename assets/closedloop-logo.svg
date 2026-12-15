@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <!-- Cobalt-to-teal diagonal gradient matching the ClosedLoop app tile -->
+    <linearGradient id="cl-tile" x1="48" y1="36" x2="464" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2277F2" />
+      <stop offset="52%" stop-color="#1868DB" />
+      <stop offset="100%" stop-color="#1D6C83" />
+    </linearGradient>
+
+    <!-- Subtle top-left specular sheen -->
+    <radialGradient id="cl-sheen" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(136 110) rotate(48) scale(360 320)">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18" />
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.03" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Vibrant emerald-mint gradient for the verification checkmark -->
+    <linearGradient id="cl-check" x1="192" y1="276" x2="312" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4BCE97" />
+      <stop offset="100%" stop-color="#79F2C0" />
+    </linearGradient>
+
+    <!-- Soft cobalt shadow beneath the app badge -->
+    <filter id="cl-tile-shadow" x="8" y="16" width="496" height="496" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#10499E" flood-opacity="0.28" />
+    </filter>
+
+    <!-- Subtle crisp elevation behind the white/emerald mark -->
+    <filter id="cl-mark-shadow" x="96" y="96" width="320" height="320" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#07224D" flood-opacity="0.26" />
+    </filter>
+  </defs>
+
+  <!-- App badge squircle -->
+  <g filter="url(#cl-tile-shadow)">
+    <rect x="36" y="36" width="440" height="440" rx="116" fill="url(#cl-tile)" />
+    <rect x="36" y="36" width="440" height="440" rx="116" fill="url(#cl-sheen)" />
+    <rect x="38" y="38" width="436" height="436" rx="114" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="4" />
+  </g>
+
+  <!-- Subtle inner calibration orbit -->
+  <circle cx="256" cy="256" r="154" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2" />
+
+  <!-- Elevated ClosedLoop mark: open circular loop + clockwise arrowhead + emerald green checkmark -->
+  <g filter="url(#cl-mark-shadow)">
+    <!-- Circular loop sweeping clockwise from 3 o'clock to ~1:30 -->
+    <path
+      d="M 374 256 A 118 118 0 1 1 339.4 172.6"
+      stroke="#FFFFFF"
+      stroke-width="32"
+      stroke-linecap="round"
+    />
+    <!-- Clockwise arrowhead cleanly seated on the arc end -->
+    <path
+      d="M 366 122 V 180 H 308"
+      stroke="#FFFFFF"
+      stroke-width="32"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <!-- Centered emerald verification checkmark with clean breathing room -->
+    <path
+      d="M 198 268 L 232 302 L 298 234"
+      stroke="url(#cl-check)"
+      stroke-width="34"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+</svg>
