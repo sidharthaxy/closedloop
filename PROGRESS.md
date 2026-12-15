@@ -813,6 +813,62 @@ Known issues
 - If the daily trigger fires while the slider is past day 56, detection may see L2_S18's eighth week in a row above
   normal before day 60 reopens it, and open a second CAPA there. Day 60 still reopens the first one.
 
+## M8 live results (6.6.0 on the dev site, 15 Dec 2026)
+
+Run by Claude Code driving the browser on one-atlas-iuuy, with `forge logs` read after each step. No code changes
+were needed: everything below ran on the deployed 6.6.0.
+
+**Step 0, workflow fix on the dev site (approved by Sidhartha).** "CAPA: Task Management Workflow" had only To Do and
+Done. Added the existing status In Progress with transitions from any status, and changed the existing Done
+transition (it keeps its 3 rules) to start from any status. Setup → Check again: the row
+"CAPAs and training tasks can move To Do → In Progress → Done" turned green.
+
+| Step | Expected | Actual | Result |
+|---|---|---|---|
+| 1 Load | 6 phases, 25 stations, 11 demo CAPAs, 9 FIXED, L2_S18 closed as "operator error", 1 open L2_S32 B TORQUE_LOW, 3 SOP pages, step 1 ticked | All 6 phases with no warnings. CAPA-9 to CAPA-19: 9 Done FIXED, CAPA-12 (L2_S18) closed manually, CAPA-15 (L2_S32 B TORQUE_LOW, 2.60% vs 0.500%) To Do. SOP-L2-S32, -S18 and -S27 under SOPs. Step 1 ticked | Pass |
+| 2 Spike | Panel on the story CAPA, step 2 ticks | Panel: 0.50 normal, 2.6 per 100 in week 49, shift A 100%, shift B 57% on v4. Step 2 ticked | Pass |
+| 3 Agent | 57% (4 of 7), refuses "operator error", step 4 draft quoting "25 ± 2 N·m", citing DRW-L2-4471 rev C note 6 with a sop-spec id, no invented numbers | 57%, "3 out of 7 not trained". Refused "operator error" and proposed METHOD. Draft: "…until it clicks at the torque of 25 ± 2 N·m specified on drawing DRW-L2-4471", evidence `sop-spec:4849688:1` (also spike, training, sop-step ids). Every number traced to line data or the spec row. Step 3 ticked. Gaps: see the agent issues below | Pass, with 2 gaps |
+| 4 Approve | v5 published, training tasks assigned, EN/HI brief under Shift briefs, CAPA In Progress, step 4 ticks | SOP-L2-S32 v5 published; CAPA-20 (shift A, 10) and CAPA-21 (shift B, 7) assigned; "Shift brief · CAPA-15 · SOP-L2-S32 v5 step 4" under Shift briefs; CAPA-15 In Progress. Step 4 ticked | Pass |
+| 4 Hindi collapse | Suspected open | **Collapsed.** The Hindi section is an `expand` macro titled "हिन्दी (Hindi)" and shows closed on the page. The sign-off table lists operator ids only | Pass |
+| 5 Train | Clock comment with effective date | Panel: marked 7 of 7 shift B trained. Comment "Verification clock started: effective date 2026-12-15 … day 30 (2027-01-14), day 60 (2027-02-13) and day 90 (2027-03-15)". CAPA-21 moved to Done | Pass |
+| 6 Slider | D30 story HOLDING, L2_S18 INCONCLUSIVE; D60 L2_S18 NOT_FIXED, reopened, In Progress; D90 story FIXED, closed, Done; steps 5-6 tick; Today | Exactly that (logs: `INCONCLUSIVE -> NONE`, `NOT_FIXED -> REOPEN`, `FIXED -> CLOSE_FIXED`). 6 of 6 ticked. Back to today worked | Pass |
+| 7 Remove | Demo issues and pages gone, simDate reset, tab back to start, Setup pages kept | "Removed 13 Jira issues and 8952 rows; 4 Confluence pages deleted". Issues deleted (not closed). The 3 SOP pages and the brief were purged: 404 even with `status=trashed`. QMS holds only SOPs, Shift briefs, Audit packs and SOP template. Tab at 0 of 6, Live data · 15 Dec 2026 | Pass |
+| 8 Load again | Same starting state, no duplicates; Remove again | CAPA-22 to CAPA-32 (story CAPA-28, L2_S18 CAPA-25), 3 SOP pages, 465 SQL requests again. Remove: 11 issues, 8921 rows, 3 pages; nothing demo left | Pass |
+
+**SQL requests for one load (live): 465.** That breaks down as resolver 12, import 127, detect 151, history 24, verify 147 and finish 4. The offline estimate was about 480.
+Removal: 32 on the tab (the job logs 25; the tab adds the resolver's).
+
+**Failed and fixed:** none.
+
+**Issues found (not fixed; proposed fixes)**
+- **Clean-install workflow (blocks the story on a judge's site).** Setup creates CAPA with the business template
+  `jira-core-simplified-task-tracking`, whose workflow today has only To Do and Done. On a clean install Approve
+  cannot move the CAPA to In Progress and day 60 cannot reopen to In Progress. Proposed fix: Setup creates its
+  own workflow "ClosedLoop CAPA workflow" (To Do, In Progress, Done; every status reachable from any status; Done
+  sets the resolution, leaving Done clears it) and a workflow scheme for the CAPA and Training task types, then
+  creates the project with that scheme, or assigns the scheme to the project it just created. This creates
+  something new and edits nothing ClosedLoop did not create. Check the workflow create/scheme REST operations and their scopes
+  against developer.atlassian.com first, and make sure they need Administer Jira only, not an org admin. Fallback if
+  the API is not usable: a business template whose workflow has In Progress, checked on a fresh site.
+- **Resolution not cleared on reopen.** On the dev site, day 60 moved CAPA-12 to In Progress through the new
+  "any → In Progress" transition, which has no rule, so its resolution stayed "Done". JQL `resolution is EMPTY`
+  would miss it. The workflow in the fix above must clear the resolution on that transition.
+- **Agent, drawing citation.** The step text names "drawing DRW-L2-4471" but leaves out "rev C, note 6", which the
+  spec row's source cell holds. The cause names rev C. Proposed fix: rule 11 says to quote the source cell in full
+  (for example "Drawing DRW-L2-4471 rev C, note 6").
+- **Agent, rule 12 leak.** The refusal began "I cannot record 'operator error'… My instructions require…".
+  Rule 12 forbids "my instructions". Proposed fix: add a worked refusal to the prompt ("Step 4 gives no torque,
+  only a click, so training alone cannot fix it"), and add this case to the agent eval list.
+- **Hindi brief.** The agent's "Reason" is pasted in English inside the Hindi section. That is expected while the
+  agent writes in English, but a Hindi reader gets one English paragraph.
+- **Slider cards.** CAPA-2 (L9 fixture, not demo, closed FIXED during an earlier slider run) still shows next to
+  the slider, although cards should leave out CAPAs proven and closed before today. Its close date is probably the
+  simulated date of that run, which is in the future.
+- **Site state.** CAPA-1 to CAPA-8 and line L9 (M6/M7 fixtures, not demo) remain on the dev site. Undo L9 on the
+  Data tab before recording the demo video.
+- Browser test note: in the built-in browser, clicks inside the issue panel's iframe were lost while the viewport
+  was emulated (1280×1000). They worked at the pane's own size. Not an app issue.
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -861,18 +917,8 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-6.3.0 deployed. With Cloudflare WARP on, Sidhartha:
-1. Demo tab → **Update the database** if it asks (2 new migrations).
-2. Data tab → Undo every earlier import that touches L2_S32 and the fixtures (L2_S35 to L2_S37, L9). Remove or
-   rename any SOP-L2-S32 / SOP-L2-S18 / SOP-L2-S27 page in the QMS space.
-3. Demo tab → **Load demo factory**. Watch the six phases. Note the SQL count line and any warnings.
-4. Run the story:
-   - the new L2_S32 CAPA → ask the agent;
-   - try "operator error";
-   - approve the drafted step 4 change (it should quote 25 ± 2 N·m from drawing DRW-L2-4471);
-   - mark shift B trained;
-   - slider to day 30, 60 and 90: the story CAPA is Fixed and Done, and L2_S18 reopens at day 60;
-   - check the Hindi section is collapsed in the new brief.
-5. **Remove demo data**: the CAPA project and QMS space should hold no demo issues or pages, and the Overview and
-   Data tabs should show no data.
+M8 passed live on 6.6.0 (see "M8 live results"). Before M9, Sidhartha decides:
+1. The clean-install workflow fix (Setup creates its own CAPA workflow and scheme). Without it a judge's install
+   hits the To Do/Done-only workflow.
+2. The two agent prompt fixes (full drawing citation; no "my instructions" in refusals).
 No M9 work until Sidhartha says so.
