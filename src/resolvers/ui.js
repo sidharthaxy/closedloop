@@ -12,12 +12,13 @@ import { FORMATS, KINDS, templateCsv } from '../engine/importFormats.js';
 import { runStep } from '../setup/steps.js';
 import { STEPS, STEP_IDS } from '../setup/content.js';
 import { jiraSetupClient } from '../jira/setup.js';
+import { closeRuleKey } from '../jira/workflowDefinition.js';
 import { confluenceSetupClient } from '../confluence/setup.js';
 import { getSimDate, isIsoDate, setSimDate, todayUtc } from '../lib/asOf.js';
 import { RUN_KEY, runVerification } from '../jobs/verify.js';
 import { loadCapas } from '../db/detectionQueries.js';
 import { recentVerdicts } from '../db/verificationQueries.js';
-import { briefPagesOfBatch, importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
+import { auditPagesOfBatch, briefPagesOfBatch, importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
 import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js';
 import { definePageResolvers } from './pages.js';
 import { defineCapaResolvers } from './capaActions.js';
@@ -269,7 +270,7 @@ resolver.define('undoImport', async ({ payload }) => {
   if (imports.every((i) => i.status === 'UNDONE')) return { error: 'This import was already undone.' };
   if (imports.some((i) => i.demo)) return { error: 'This is the demo factory: remove it with "Remove demo data" on the Demo tab, which also removes its CAPAs and SOP pages.' };
   // Shift briefs ClosedLoop published for this batch's CAPAs go with it (read before the job deletes the rows).
-  const briefIds = await briefPagesOfBatch(batchId);
+  const briefIds = [...await briefPagesOfBatch(batchId), ...await auditPagesOfBatch(batchId)];
   await setBatchStatus(batchId, 'UNDOING');
   const jobId = await enqueueJob('undoImport', { batchId });
   let briefs = 0;
@@ -384,6 +385,11 @@ const setupDeps = (context) => ({
   store: setupStore,
   // The project lead is the person who clicked, taken from the invocation context.
   accountId: context?.accountId ?? null,
+  appAccountId: () => jiraSetupClient.appAccountId(),
+  closeRuleKey: () => {
+    const { appAri, environmentAri } = getAppContext();
+    return closeRuleKey({ appId: appAri.appId, environmentId: environmentAri.environmentId });
+  },
 });
 
 /** The checklist and the step ids, without checking anything (fast first paint). */

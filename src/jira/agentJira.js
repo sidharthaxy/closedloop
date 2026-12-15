@@ -3,7 +3,8 @@
 //   write:jira-work  POST /rest/api/3/issue, POST /rest/api/3/issue/{key}/comment, POST /rest/api/3/issueLink,
 //                    POST /rest/api/3/issue/{key}/transitions, PUT /rest/api/3/issue/{key}/properties/{p},
 //                    PUT /rest/api/3/issue/{key}/assignee (a training task, when its shift supervisor is set)
-//   read:jira-work   GET /rest/api/3/issue/{key}, GET .../transitions, GET .../properties/{p}
+//   read:jira-work   GET /rest/api/3/issue/{key}, GET .../transitions, GET .../properties/{p},
+//                    GET /rest/api/3/mypermissions (M9: may the user close a CAPA without proof)
 //   read:jira-user   GET /rest/api/3/myself (the approver's display name for the SOP version message),
 //                    GET /rest/api/3/user/assignable/search (picking shift supervisors on Setup)
 // The agent's actions use addComment, createIssue and linkIssues only; they never transition or assign
@@ -94,6 +95,14 @@ export const agentJira = {
   async assignIssue(issueKey, accountId) {
     await call(route`/rest/api/3/issue/${issueKey}/assignee`, { method: 'PUT', what: 'assign the training task', body: { accountId } });
     return true;
+  },
+
+  /** May the user administer the project (a "manager" who may close a CAPA without proof)? */
+  async isProjectAdmin(projectKey) {
+    // A Jira administrator (global ADMINISTER) administers every project in Jira Cloud, whatever the
+    // project's permission scheme grants, so either permission counts.
+    const r = await call(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${'ADMINISTER_PROJECTS,ADMINISTER'}`, { what: 'read your project permissions' });
+    return Boolean(r?.permissions?.ADMINISTER_PROJECTS?.havePermission || r?.permissions?.ADMINISTER?.havePermission);
   },
 
   /** Merges fields into the CAPA's `closedloop` property. */

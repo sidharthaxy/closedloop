@@ -385,6 +385,37 @@ export const MIGRATIONS = [
   // (v063 was an index that failed on the dev site and was dropped; the name is not reused.)
   // The agent's own Hindi wording of a draft's reason, for the Hindi section of the shift brief.
   ['v064_sop_changes_add_reason_hi', 'ALTER TABLE sop_changes ADD COLUMN reason_hi TEXT NULL'],
+  // ---- M9: closing rule, audit packs ----
+  // One row per closure: FIXED (the day-90 verdict) or MANAGER (closed without proof, with a reason).
+  // The Confluence page is written as a user (page_id null until then: status PENDING).
+  [
+    'v065_create_audit_packs',
+    `CREATE TABLE IF NOT EXISTS audit_packs (
+      id VARCHAR(64) NOT NULL,
+      capa_key VARCHAR(64) NOT NULL,
+      round INT NOT NULL DEFAULT 0,
+      basis VARCHAR(16) NOT NULL,
+      decided_on DATE NOT NULL,
+      decided_by VARCHAR(128) NULL,
+      reason TEXT NULL,
+      cause_category VARCHAR(32) NULL,
+      systemic_cause TEXT NULL,
+      status VARCHAR(16) NOT NULL,
+      page_id VARCHAR(64) NULL,
+      page_title VARCHAR(255) NULL,
+      error TEXT NULL,
+      claimed_at DATETIME NULL,
+      simulated BOOLEAN NOT NULL DEFAULT FALSE,
+      batch_id VARCHAR(64) NULL,
+      demo BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at DATETIME NOT NULL,
+      PRIMARY KEY (id),
+      KEY idx_audit_packs_capa (capa_key),
+      KEY idx_audit_packs_status (status)
+    )`,
+  ],
+  // The round in which the daily check last flagged the CAPA as closed without proof (flag once).
+  ['v066_capas_add_unproven_flagged_round', 'ALTER TABLE capas ADD COLUMN unproven_flagged_round INT NULL'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */
@@ -397,7 +428,7 @@ export function pendingMigrations(appliedNames) {
 export const EXPECTED_TABLES = [
   'lines', 'stations', 'production_weekly', 'signals', 'capas', 'sop_changes', 'roster',
   'training', 'verdicts', 'field_complaints', 'ml_station_scores', 'ml_part_scores', 'settings',
-  'defects_weekly', 'sop_training', 'imports', 'import_chunks', 'root_cause_proposals',
+  'defects_weekly', 'sop_training', 'imports', 'import_chunks', 'root_cause_proposals', 'audit_packs',
 ];
 
 // Default settings from guide part 4 / 6.4. Inserted only if missing, so a user's change survives

@@ -38,7 +38,7 @@ export async function deleteLeftovers({ capaKeys, stationIds, importIds }) {
   const del = async (name, query, params) => { out[name] = (out[name] ?? 0) + affected(await run(query, params)); };
   if (capaKeys.length) {
     const m = marks(capaKeys.length);
-    for (const t of ['verdicts', 'training', 'root_cause_proposals', 'sop_changes']) {
+    for (const t of ['verdicts', 'training', 'root_cause_proposals', 'sop_changes', 'audit_packs']) {
       await del(t, `DELETE FROM ${t} WHERE demo = FALSE AND capa_key IN (${m})`, capaKeys);
     }
     await del('signals', `DELETE FROM signals WHERE demo = FALSE AND capa_key IN (${m})`, capaKeys);

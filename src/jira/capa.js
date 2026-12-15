@@ -55,6 +55,23 @@ export const capaJiraClient = {
     return out;
   },
 
+  /** Keys of the CAPAs (issue type CAPA) in Jira's Done category. JQL from validated parts only. */
+  async doneCapaKeys(projectKey, issueTypeId) {
+    if (!/^[A-Z][A-Z0-9_]{0,9}$/.test(String(projectKey)) || !/^\d+$/.test(String(issueTypeId))) return [];
+    const out = [];
+    let nextPageToken = null;
+    do {
+      const r = await call(route`/rest/api/3/search/jql`, {
+        method: 'POST',
+        what: 'list closed CAPAs',
+        body: { jql: `project = ${projectKey} AND issuetype = ${issueTypeId} AND statusCategory = Done ORDER BY key ASC`, fields: ['status'], maxResults: 100, ...(nextPageToken ? { nextPageToken } : {}) },
+      });
+      for (const i of r.issues ?? []) out.push({ key: i.key });
+      nextPageToken = r.nextPageToken ?? null;
+    } while (nextPageToken && out.length < 2000);
+    return out;
+  },
+
   /** Creates a CAPA issue with its `closedloop` property in the same request. Returns { id, key }. */
   async createIssue({ projectKey, issueTypeId, summary, description, property }) {
     const r = await call(route`/rest/api/3/issue`, {

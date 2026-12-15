@@ -7,6 +7,8 @@ import {
   approveSopChange, assignWaitingTasks, followUpApproval, markTrained, readSupervisors, rejectSopChange, SUPERVISORS_KEY,
 } from '../capa/approval.js';
 import { approvalDeps } from '../capa/approvalDeps.js';
+import { closeCapa } from '../capa/close.js';
+import { writePendingAuditPacks } from '../capa/auditPack.js';
 import { rosterShifts } from '../db/approvalQueries.js';
 import { getSetting, setSetting } from '../db/queries.js';
 import { loadConfig } from '../jobs/detect.js';
@@ -42,6 +44,16 @@ export function defineCapaResolvers(resolver, { pendingMigrations }) {
 
   resolver.define('markTrained', decision('mark training', pendingMigrations, ({ capaKey, accountId, payload }) => (
     markTrained({ capaKey, accountId, shift: String(payload.shift ?? ''), operatorIds: payload.operatorIds }, approvalDeps()))));
+
+  // M9: close a CAPA (with proof, or a manager's close without proof and with a systemic cause).
+  resolver.define('closeCapa', decision('close the CAPA', pendingMigrations, ({ capaKey, accountId, payload }) => (
+    closeCapa({ capaKey, accountId, reason: String(payload.reason ?? '').slice(0, 2000) }))));
+
+  // Audit pack pages waiting to be written, written now as the user who has ClosedLoop open.
+  resolver.define('writeAuditPacks', async ({ context }) => {
+    if (!context?.accountId || (await pendingMigrations()).length) return { written: [], failed: [], waiting: 0 };
+    return writePendingAuditPacks({ limit: 3 });
+  });
 
   // ---------- shift supervisors (Setup tab) ----------
 

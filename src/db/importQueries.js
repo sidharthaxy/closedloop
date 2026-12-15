@@ -232,6 +232,7 @@ export async function dataSummary() {
     stations: await one('SELECT COUNT(*) AS n FROM stations'),
     productionCsv: await one("SELECT COUNT(*) AS n FROM production_weekly WHERE source = 'csv'"),
     productionAll: await one('SELECT COUNT(*) AS n FROM production_weekly'),
+    productionDemo: await one('SELECT COUNT(*) AS n FROM production_weekly WHERE demo = TRUE'),
     defectsCsv: await one("SELECT COUNT(*) AS n FROM defects_weekly WHERE source = 'csv'"),
     roster: await one('SELECT COUNT(*) AS n FROM roster'),
     sopTraining: await one('SELECT COUNT(*) AS n FROM sop_training'),

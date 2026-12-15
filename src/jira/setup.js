@@ -9,6 +9,8 @@
 //                             POST workflows/create, GET statuses/search, POST workflowscheme,
 //                             GET workflowscheme/{id}, GET/PUT workflowscheme/project
 //   read:jira-work            GET resolution/search
+//   manage:jira-configuration POST workflows/update (M9: the close rule on ClosedLoop's own workflow)
+//   (as the app)              GET myself: the app's own account id, which the close rule lets through
 // All need the Administer Jira global permission (a site or Jira admin; never an org admin).
 
 import api, { route } from '@forge/api';
@@ -93,6 +95,18 @@ export const jiraSetupClient = {
 
   async createWorkflow(body) {
     return call(route`/rest/api/3/workflows/create`, { method: 'POST', what: 'create workflow', body });
+  },
+
+  /** POST /rest/api/3/workflows/update with one workflow (only ever ClosedLoop's own). */
+  async updateWorkflow(body) {
+    return call(route`/rest/api/3/workflows/update`, { method: 'POST', what: 'update the ClosedLoop workflow', body });
+  },
+
+  /** The app's own Jira account (the user Jira sees when ClosedLoop moves a CAPA as the app). */
+  async appAccountId() {
+    const res = await api.asApp().requestJira(route`/rest/api/3/myself`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new ApiError('Jira', res.status, await res.text(), 'read the app account');
+    return (await res.json()).accountId;
   },
 
   async getWorkflowScheme(id) {

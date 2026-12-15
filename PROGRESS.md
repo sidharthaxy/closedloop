@@ -1004,3 +1004,9 @@ rules as Remove demo data. After that:
 2. Load the demo factory, then move the slider to day 60.
 3. Check that the reopened L2_S18 CAPA matches `resolution = Unresolved`, and re-run the agent and Hindi brief checks.
 No M9 work until Sidhartha says so.
+
+## M9 (in progress, 15 Dec 2026)
+- Built: Done close rule (jira:workflowValidator `capa-close-rule`, Preview but allowed in production; Setup installs it on ClosedLoop's own workflow), panel Close card (FIXED → Done; admin close without proof with systemic cause + reason), daily unproven-closure flag, Scorecard tab (from verdicts, every number lists its CAPAs), audit pack pages (FIXED and closed-without-proof, removed with demo data), Data tab Outside/Hosted credit and L#_S#_F# mapping.
+- Checked live: Part B 1–5 PASS; Setup re-run adds the close rule; Jira blocks moving CAPA-36 to Done; panel blocks it too.
+- Fixed after live check: manager = Administer Projects OR Jira admin (site admin lacked Administer Projects on CAPA); clearer message for reopened CAPAs.
+- Still to check live: manager close with reason + its audit pack, Scorecard numbers/links at day 90, audit packs for the 10 FIXED CAPAs, Remove demo data removes them.

@@ -38,10 +38,16 @@ export async function briefPagesOfBatch(batchId) {
   return r.rows.map((x) => x.brief_page_id);
 }
 
+/** Audit pack pages ClosedLoop wrote for this batch's CAPAs (deleted with the batch). */
+export async function auditPagesOfBatch(batchId) {
+  const r = await run('SELECT page_id FROM audit_packs WHERE batch_id = ? AND page_id IS NOT NULL', [batchId]);
+  return r.rows.map((x) => x.page_id);
+}
+
 /** Deletes every row tagged with the batch. Returns counts per table. */
 export async function deleteBatchRows(batchId) {
   const out = {};
-  for (const table of ['production_weekly', 'defects_weekly', 'roster', 'sop_training', 'sop_changes', 'training', 'root_cause_proposals']) {
+  for (const table of ['production_weekly', 'defects_weekly', 'roster', 'sop_training', 'sop_changes', 'training', 'root_cause_proposals', 'audit_packs']) {
     out[table] = affected(await run(`DELETE FROM ${table} WHERE batch_id = ?`, [batchId]));
   }
   return out;

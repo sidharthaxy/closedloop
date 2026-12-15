@@ -284,6 +284,92 @@ const WAITING_TOO_LONG = {
   publishing: 'Publishing in Confluence is taking longer than usual.',
 };
 
+/**
+ * Close this CAPA (M9). With proof (a FIXED day-90 check) anyone can move it to Done. Without proof
+ * only a project administrator can, with a systemic root cause and a written reason; "operator error"
+ * alone never qualifies. The same rule guards the Done transition in Jira itself.
+ */
+function CloseCard({ close, onChanged }) {
+  const [writing, setWriting] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const submit = async (withReason) => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await invoke('closeCapa', { reason: withReason ? reason : '' });
+      setResult(r);
+      if (r.ok) { setWriting(false); await onChanged(); }
+    } catch (e) {
+      setResult({ ok: false, message: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const packs = close.auditPacks ?? [];
+
+  return (
+    <Card look={close.closed ? undefined : 'dashed'} tight>
+      <Stack gap="sm">
+        <H3>{close.closed ? 'Closed' : 'Close this CAPA'}</H3>
+        {!close.closed && close.fixed && (
+          <Stack gap="sm">
+            <Small>The day-90 check is FIXED: the data proves the fix held.</Small>
+            <div><Button appearance="primary" loading={busy} onClick={() => submit(false)}>Move to Done</Button></div>
+          </Stack>
+        )}
+        {!close.closed && !close.fixed && (
+          <Stack gap="sm">
+            <Small>
+              No proof yet. A CAPA closes when its day-90 check is FIXED. A project or Jira administrator can close it without proof,
+              with a systemic root cause and a written reason; “operator error” alone never qualifies. Jira enforces the same rule.
+            </Small>
+            {close.cause
+              ? <Small>Root cause on record: <span className="cl-strong">{close.cause.label}</span>{close.cause.systemicCause ? ` · ${close.cause.systemicCause}` : ''}</Small>
+              : <Small>Root cause on record: none yet.</Small>}
+            {close.problems.length > 0 && !writing && (
+              <ul className="cl-keylist">{close.problems.filter((x) => !/reason/.test(x)).map((x) => <li key={x}><span className="cl-danger">{x}</span></li>)}</ul>
+            )}
+            {close.isManager && !writing && (
+              <div><Button onClick={() => { setWriting(true); setResult(null); }}>Close without proof…</Button></div>
+            )}
+            {writing && (
+              <Stack gap="sm">
+                <label className="cl-small cl-strong" htmlFor="cl-close-reason">Why close without proof? This goes on the CAPA and at the top of its audit pack.</label>
+                <textarea id="cl-close-reason" className="cl-input" rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)}
+                  placeholder="For example: the station was removed from the line on 1 Feb, so no more parts can be measured." />
+                <Row gap="sm">
+                  <Button appearance="danger" loading={busy} disabled={busy || reason.trim().length < 30} onClick={() => submit(true)}>Close without proof</Button>
+                  <Button appearance="subtle" disabled={busy} onClick={() => setWriting(false)}>Cancel</Button>
+                </Row>
+              </Stack>
+            )}
+          </Stack>
+        )}
+        {result && !result.ok && (
+          <Notice tone="danger" title="Not closed">
+            {result.problems?.length ? <ul className="cl-keylist">{result.problems.map((x) => <li key={x}>{x}</li>)}</ul> : result.message}
+          </Notice>
+        )}
+        {result?.ok && <Small><span className="cl-success cl-strong">{result.message}</span></Small>}
+        {packs.length > 0 && (
+          <Stack gap="xs">
+            <P strong>Audit pack{packs.length === 1 ? '' : 's'}</P>
+            {packs.map((p) => (
+              <Small key={`${p.basis}-${p.decidedOn}`}>
+                {p.url ? <LinkButton onClick={() => router.open(p.url)}>{p.title}</LinkButton>
+                  : <span>{p.basis === 'MANAGER' ? 'Closed without proof' : 'FIXED'} on {dateText(p.decidedOn)}: the page is being written…</span>}
+                {p.basis === 'MANAGER' && p.url && <span className="cl-danger"> · closed without proof</span>}
+              </Small>
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </Card>
+  );
+}
+
 export default function CapaPanel() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -300,6 +386,14 @@ export default function CapaPanel() {
     document.documentElement.classList.add('cl-in-panel');
     load();
   }, []);
+
+  // An audit pack still to be written (a FIXED close made by the daily check, without a person
+  // present) is written now, as you, then the panel reloads to show its link.
+  const unwritten = (data?.close?.auditPacks ?? []).some((p) => !p.url);
+  useEffect(() => {
+    if (!unwritten) return;
+    invoke('writeAuditPacks').then((r) => { if (r?.written?.length) load(); }).catch(() => null);
+  }, [unwritten]);
 
   // A click that finishes in the background (the verification job setting the effective date, or
   // someone else publishing) leaves waitingFor set: poll quietly until it lands, then stop.
@@ -407,6 +501,8 @@ export default function CapaPanel() {
         {!proof.effectiveDate && proof.eReason && <P>The clock has not started: {proof.eReason}</P>}
         <Small>{proof.note}</Small>
       </Stack>
+
+      {data.close && <CloseCard close={data.close} onChanged={load} />}
 
       <hr className="cl-divider" />
       <Stack gap="sm">

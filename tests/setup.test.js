@@ -102,11 +102,20 @@ function fakeSite({ admin = true, canCreateSpace = true, hiddenSpaceKeys = [] } 
     listResolutions: async () => [{ id: '10000', name: 'Done', isDefault: false }, { id: '10001', name: "Won't Do" }],
     createWorkflow: async (body) => {
       if (!admin) deny();
-      const w = { id: id(), ...body.workflows[0] };
+      const w = { id: id(), version: { id: 'v0', versionNumber: 0 }, ...body.workflows[0] };
       site.workflows.push(w);
       writes.push(['createWorkflow', w.name]);
       site.lastWorkflowBody = body;
       return { workflows: [{ id: w.id, name: w.name }] };
+    },
+    updateWorkflow: async (body) => {
+      if (!admin) deny();
+      const u = body.workflows[0];
+      const w = site.workflows.find((x) => x.id === u.id);
+      if (!w || u.version?.id !== w.version.id) throw new ApiError('Jira', 409, { errorMessages: ['version conflict'] }, 'update');
+      Object.assign(w, { transitions: u.transitions, version: { id: `v${w.version.versionNumber + 1}`, versionNumber: w.version.versionNumber + 1 } });
+      writes.push(['updateWorkflow', w.name]);
+      site.lastUpdateBody = body;
     },
     getWorkflowScheme: async (sid) => site.workflowSchemes.find((s) => s.id === String(sid)) ?? null,
     createWorkflowScheme: async ({ name, description, workflowName, issueTypeIds }) => {
@@ -164,7 +173,12 @@ function fakeSite({ admin = true, canCreateSpace = true, hiddenSpaceKeys = [] } 
       saved = null;
     },
   };
-  const deps = { jira, confluence, store, accountId: 'acc-1', now: () => '2026-12-12T00:00:00Z' };
+  let n = 0;
+  const deps = {
+    jira, confluence, store, accountId: 'acc-1', now: () => '2026-12-12T00:00:00Z', newId: () => `rule-${(n += 1)}`,
+    closeRuleKey: async () => site.ruleKey, appAccountId: async () => 'app-account-1',
+  };
+  site.ruleKey = 'ari:cloud:ecosystem::extension/app-1/env-1/static/capa-close-rule';
   return { site, deps, store, writes };
 }
 
@@ -340,13 +354,54 @@ describe('the CAPA workflow check', () => {
     await runAll(deps);
     site.workflowResponse = workflowResponse([transition('31', 'Done', '10003')]);
     site.issueCount = 3;
+    const assigned = writes.filter((w) => w[0] === 'assignWorkflowScheme').length;
     const r = await runStep('workflow', { apply: true }, deps);
     expect(r.status).toBe('attention');
     expect(r.detail).toMatch(/Switch scheme/);
-    expect(writes.some((w) => w[0] === 'assignWorkflowScheme')).toBe(false);
+    expect(writes.filter((w) => w[0] === 'assignWorkflowScheme').length).toBe(assigned);
     // A second run reuses the workflow and scheme it made rather than making more.
     const n = writes.length;
     await runStep('workflow', { apply: true }, deps);
+    expect(writes.length).toBe(n);
+  });
+
+  it('a fresh install gets the close rule on every move into Done, with the CAPA type and the app account', async () => {
+    const { site, deps, writes, store } = fakeSite();
+    const out = await runAll(deps);
+    expect(out.find((r) => r.id === 'closeRule')).toMatchObject({ status: 'done', created: true });
+    const state = await store.load();
+    const wf = site.workflows.find((w) => w.name === state.workflow.name);
+    const done = wf.transitions.filter((t) => t.toStatusReference === '10003');
+    expect(done.length).toBeGreaterThan(0);
+    for (const t of done) {
+      const rule = t.validators.find((v) => v.ruleKey === 'forge:expression-validator');
+      expect(rule.parameters).toMatchObject({ key: site.ruleKey, disabled: 'false', id: 'rule-1' });
+      expect(JSON.parse(rule.parameters.config)).toEqual({ capaTypeId: state.issueTypes.capa.id, appAccountId: 'app-account-1' });
+    }
+    // Other transitions, statuses and post functions are untouched.
+    expect(wf.transitions.find((t) => t.name === 'To Do').validators ?? []).toEqual([]);
+    expect(done[0].actions[0].parameters).toMatchObject({ field: 'resolution', value: '10000' });
+    // Re-running changes nothing; a new environment refreshes the key in place (same rule id).
+    const n = writes.length;
+    expect((await runStep('closeRule', { apply: true }, deps)).status).toBe('done');
+    expect(writes.length).toBe(n);
+    site.ruleKey = 'ari:cloud:ecosystem::extension/app-1/env-2/static/capa-close-rule';
+    expect((await runStep('closeRule', { apply: false }, deps)).detail).toMatch(/Will refresh/);
+    expect((await runStep('closeRule', { apply: true }, deps)).status).toBe('done');
+    const rules = site.workflows.find((w) => w.name === state.workflow.name).transitions.filter((t) => t.toStatusReference === '10003')
+      .flatMap((t) => t.validators);
+    expect(rules).toHaveLength(done.length);
+    expect(rules[0].parameters).toMatchObject({ key: site.ruleKey, id: 'rule-1' });
+  });
+
+  it('never edits a workflow ClosedLoop did not create: the close rule asks an admin instead', async () => {
+    const { site, deps, writes } = fakeSite();
+    await runAll(deps);
+    site.workflowResponse = workflowResponse();
+    const n = writes.length;
+    const r = await runStep('closeRule', { apply: true }, deps);
+    expect(r.status).toBe('attention');
+    expect(r.detail).toMatch(/did not create/);
     expect(writes.length).toBe(n);
   });
 

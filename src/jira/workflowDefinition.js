@@ -62,3 +62,71 @@ export function workflowCreateBody({ name, description, statusIds = {}, resoluti
     }],
   };
 }
+
+// ---------- M9: the "proof or systemic cause" validator on every transition into Done ----------
+
+export const CLOSE_RULE_MODULE = 'capa-close-rule';
+export const EXPRESSION_VALIDATOR = 'forge:expression-validator';
+
+/** The rule's key in a workflow: ari:cloud:ecosystem::extension/{appId}/{environmentId}/static/{moduleKey}. */
+export const closeRuleKey = ({ appId, environmentId }) => `ari:cloud:ecosystem::extension/${appId}/${environmentId}/static/${CLOSE_RULE_MODULE}`;
+
+const parseConfig = (s) => { try { return JSON.parse(s ?? 'null'); } catch (e) { return null; } };
+
+/** Is this rule ClosedLoop's close rule (any environment of this app)? */
+const isCloseRule = (r, appId) => r?.ruleKey === EXPRESSION_VALIDATOR
+  && String(r.parameters?.key ?? '').endsWith(`/static/${CLOSE_RULE_MODULE}`)
+  && (!appId || String(r.parameters?.key ?? '').includes(`/${appId}/`));
+
+/** Transitions of `workflow` that end in a Done-category status. */
+export function doneTransitions(workflow, statuses) {
+  const categories = new Map((statuses ?? []).map((s) => [s.statusReference ?? s.id, s.statusCategory]));
+  return (workflow.transitions ?? []).filter((t) => categories.get(t.toStatusReference) === 'DONE');
+}
+
+/**
+ * Does every transition into Done carry the close rule with this key and config?
+ * Returns { ok, missing: [transition names], stale: [transition names whose rule has another key/config] }.
+ */
+export function checkCloseRule(workflow, statuses, { key, config }) {
+  const missing = [];
+  const stale = [];
+  for (const t of doneTransitions(workflow, statuses)) {
+    const rule = (t.validators ?? []).find((r) => isCloseRule(r, key.split('/')[1]));
+    if (!rule) missing.push(t.name);
+    else if (rule.parameters.key !== key || String(rule.parameters.disabled) === 'true'
+      || JSON.stringify(parseConfig(rule.parameters.config)) !== JSON.stringify(config)) stale.push(t.name);
+  }
+  return { ok: !missing.length && !stale.length && doneTransitions(workflow, statuses).length > 0, missing, stale };
+}
+
+/**
+ * POST /rest/api/3/workflows/update body: the workflow as Jira returned it (bulk get), with the close
+ * rule set on each transition into Done (added, or its key/config refreshed). Nothing else changes.
+ */
+export function closeRuleUpdateBody(workflow, statuses, { key, config, ruleId }) {
+  const done = new Set(doneTransitions(workflow, statuses).map((t) => t.id));
+  const rule = (existing) => ({
+    ruleKey: EXPRESSION_VALIDATOR,
+    parameters: { key, config: JSON.stringify(config), id: existing?.parameters?.id ?? ruleId, disabled: 'false', tag: '' },
+  });
+  const used = new Set((workflow.statuses ?? []).map((s) => s.statusReference));
+  return {
+    statuses: (statuses ?? []).filter((s) => used.has(s.statusReference ?? s.id)).map((s) => ({
+      id: String(s.id), name: s.name, statusCategory: s.statusCategory, statusReference: s.statusReference ?? String(s.id), description: s.description ?? '',
+    })),
+    workflows: [{
+      id: workflow.id,
+      description: workflow.description ?? '',
+      version: workflow.version,
+      ...(workflow.startPointLayout ? { startPointLayout: workflow.startPointLayout } : {}),
+      statuses: (workflow.statuses ?? []).map((s) => ({ statusReference: s.statusReference, properties: s.properties ?? {}, ...(s.layout ? { layout: s.layout } : {}) })),
+      transitions: (workflow.transitions ?? []).map((t) => {
+        if (!done.has(t.id)) return t;
+        const mine = (t.validators ?? []).find((r) => isCloseRule(r));
+        const others = (t.validators ?? []).filter((r) => !isCloseRule(r));
+        return { ...t, validators: [...others, rule(mine)] };
+      }),
+    }],
+  };
+}

@@ -2,6 +2,9 @@
 // the CAPA panel on each ticket. Read-only: they shape database rows with src/lib/present.js.
 // Every read of weekly data stops at the working date (simDate or today).
 
+import { closeView } from '../capa/close.js';
+import * as adb from '../db/auditQueries.js';
+import { scorecardView } from '../engine/scorecard.js';
 import { buildSeries, TOTAL } from '../engine/detection.js';
 import * as vdb from '../db/verificationQueries.js';
 import { recentSignals } from '../db/detectionQueries.js';
@@ -16,7 +19,7 @@ import { sopCodeForStation } from '../confluence/sopTable.js';
 import { readDemoState } from '../jobs/demoFactory.js';
 import { publicDemoState } from './demo.js';
 import {
-  addDays, blameNote, capaPanel, daysBetween, demoCards, demoSteps, headline, overview, problemStage, rateChart,
+  addDays, blameNote, capaPanel, daysBetween, defectLabel, demoCards, demoSteps, headline, overview, problemStage, rateChart, stationLabel,
   sliderOrigin, verdictBadge, verdictSentence,
 } from '../lib/present.js';
 
@@ -64,7 +67,26 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
     ]);
     const view = overview({ capas, verdicts, sopChanges, asOf });
     const chart = await chartFor(capas.find((c) => c.issueKey === view.chartKey), asOf);
-    return { pending: [], ...view, chart, stationCount: stations.length, demo };
+    // "Fixes that held" uses the scorecard's own count (M9), so the two never disagree.
+    const score = scorecardView({ capas, verdicts: await adb.allVerdicts(), proposals: await adb.allProposals() });
+    const fixes = { held: score.held.count, failed: score.failed.count, total: score.held.count + score.failed.count, note: score.note };
+    return { pending: [], ...view, fixes, chart, stationCount: stations.length, demo };
+  });
+
+  /** Scorecard tab (M9): computed from the verdicts table each time; every number names its CAPAs. */
+  resolver.define('getScorecard', async () => {
+    const pending = await pendingMigrations();
+    if (pending.length) return { pending };
+    const asOf = await asOfNow();
+    const [capas, verdicts, proposals] = await Promise.all([vdb.loadCapas(), adb.allVerdicts(), adb.allProposals()]);
+    const view = scorecardView({ capas, verdicts, proposals });
+    const keys = new Set(view.attempts.map((a) => a.key));
+    for (const k of view.operatorError.checking) keys.add(k);
+    const info = Object.fromEntries(capas.filter((c) => keys.has(c.issueKey)).map((c) => [c.issueKey, {
+      station: stationLabel(c.stationCode ?? c.stationId), shift: c.shift, defect: defectLabel(c.defectCode), demo: Boolean(c.demo),
+    }]));
+    const { attempts, ...rest } = view;
+    return { pending: [], asOf, simulated: Boolean(await getSimDate()), ...rest, attempts, info };
   });
 
   /** Problems tab: every CAPA with its stage, the latest check, and the stations being watched. */
@@ -166,6 +188,8 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
       proposal: proposals[proposals.length - 1] ?? null,
       coverageOf: version !== null ? { sopCode, version, isNew: Boolean(approved) } : null,
     });
-    return { ...view, asOf, simulated: Boolean(await getSimDate()) };
+    let close = null;
+    try { close = await closeView({ capaKey: key, accountId: caller }); } catch (e) { console.error(`[panel] close view ${key}: ${e.message}`); }
+    return { ...view, asOf, simulated: Boolean(await getSimDate()), close };
   });
 }

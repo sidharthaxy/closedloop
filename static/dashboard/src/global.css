@@ -235,3 +235,7 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
 .cl-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px 12px; }
 .cl-checks label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ds-text, #172B4D); cursor: pointer; }
 .cl-checks input { accent-color: var(--ds-background-brand-bold, #0C66E4); width: 16px; height: 16px; }
+
+/* Scorecard: the CAPAs behind a number */
+.cl-keylist { margin: 6px 0 4px; padding-left: 18px; font-size: 13px; line-height: 20px; }
+.cl-keylist li { margin: 2px 0; }

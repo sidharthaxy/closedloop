@@ -39,6 +39,7 @@ export async function qmsSpace(get = getSetting) {
   return {
     spaceId: String(state.space.id), spaceKey: state.space.key,
     sopsPageId: state.pages?.pageSops ?? null, briefsPageId: state.pages?.pageShiftBriefs ?? null,
+    auditPacksPageId: state.pages?.pageAuditPacks ?? null,
   };
 }
 

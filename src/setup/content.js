@@ -28,6 +28,7 @@ export const STEPS = [
   { id: 'issueTypeTraining', label: 'Issue type Training task' },
   { id: 'issueTypeScheme', label: 'The CAPA project uses these two issue types' },
   { id: 'workflow', label: 'CAPAs and training tasks can move To Do → In Progress → Done' },
+  { id: 'closeRule', label: 'A CAPA moves to Done only with proof (FIXED) or a manager’s close with a systemic cause' },
   { id: 'space', label: 'Confluence space for SOPs and briefs' },
   { id: 'pageSops', label: 'Page "SOPs"' },
   { id: 'pageShiftBriefs', label: 'Page "Shift briefs"' },

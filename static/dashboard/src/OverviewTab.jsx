@@ -76,7 +76,7 @@ function FixesHeld({ fixes, go }) {
               <P muted>of {fixes.total} closed problem{fixes.total === 1 ? '' : 's'}</P>
             </Row>
             <div className="cl-bar" role="img" aria-label={`${fixes.held} fixes held, ${fixes.failed} failed`}>
-              {fixes.held > 0 && <span style={{ flex: `${pct} 0 0`, background: 'var(--ds-background-success-bold, #5B7F24)' }} />}
+              {fixes.held > 0 && <span style={{ flex: `${pct} 0 0`, background: 'var(--ds-background-success-bold, #22A06B)' }} />}
               {fixes.failed > 0 && <span style={{ flex: `${100 - pct} 0 0`, background: 'var(--ds-background-danger-bold, #C9372C)' }} />}
             </div>
             <Row gap="lg" wrap>
@@ -84,7 +84,7 @@ function FixesHeld({ fixes, go }) {
               <Small><span className="cl-danger cl-strong">● {fixes.failed}</span> came back</Small>
             </Row>
             {fixes.note && <P>{fixes.note}</P>}
-            <div><LinkButton onClick={() => go('problems')}>See every problem →</LinkButton></div>
+            <div><LinkButton onClick={() => go('scorecard')}>See the scorecard →</LinkButton></div>
           </>
         ) : (
           <Small>

@@ -265,6 +265,46 @@ function PeopleCard({ kind, flow, disabled, onTemplate }) {
   );
 }
 
+/**
+ * Where the data comes from (guide 6.x Data panel): the outside competition dataset
+ * credit, what is synthetic, how Outside's L#_S#_F# column names map to a line and a station, and how
+ * many rows are in use. ML is out of scope, so nothing here mentions scores.
+ */
+function DataSource({ summary }) {
+  const demoRows = summary?.productionDemo ?? 0;
+  const csvRows = summary?.productionCsv ?? 0;
+  return (
+    <Section title="Where the data comes from" subtitle="The demo factory, the dataset it is modelled on, and how its station names map onto lines and stations.">
+      <Card>
+        <Stack gap="md">
+          <P>
+            The demo factory is modelled on the <span className="cl-strong">outside competition</span> dataset,
+            published by Outside on Hosted. Its rows are not bundled: the demo data is synthetic, shaped like that sample (stations
+            named the Outside way, a few defects per thousand parts) and goes through the same import, detection and verdict code as your own files.
+          </P>
+          <Stack gap="xs">
+            <P strong>How L#_S#_F# maps to a line and a station</P>
+            <Small>
+              Each Outside measurement column is named like <code className="cl-code">L3_S32_F3850</code>:
+              {' '}<span className="cl-strong">L3</span> is the line, <span className="cl-strong">S32</span> the station on that line, and
+              {' '}<span className="cl-strong">F3850</span> one measurement taken there.
+              ClosedLoop works per station, so it keeps <code className="cl-code">L3_S32</code> as the station code (Line 3, Station 32) and leaves the
+              F part out: a part counts once at each station it went through, and it counts as bad when it failed.
+            </Small>
+            <Small>
+              Outside’s data says only pass or fail per part, with no defect type, so data derived from it is imported with the single defect
+              code <code className="cl-code">QC_FAIL</code>.
+            </Small>
+          </Stack>
+          <Small faint>
+            Rows in use: {fmt(demoRows)} station-week-shift row{demoRows === 1 ? '' : 's'} from the demo factory · {fmt(csvRows)} from your imported files.
+          </Small>
+        </Stack>
+      </Card>
+    </Section>
+  );
+}
+
 export default function DataTab() {
   const [overview, setOverview] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -372,6 +412,8 @@ export default function DataTab() {
           </details>
         </Stack>
       </Section>
+
+      <DataSource summary={overview?.summary} />
 
       <Section title="People and training" subtitle="Who works where, and who is trained on which SOP version. ClosedLoop uses operator IDs only.">
         <Columns min={320}>

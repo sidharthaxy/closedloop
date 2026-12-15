@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { deleteSetting, getSetting, insertSettingIfMissing, setSetting } from '../db/queries.js';
 import { loadStations } from '../db/importQueries.js';
-import { demoBriefPages, demoCapaKeys, demoRowCount } from '../db/demoQueries.js';
+import { demoAuditPages, demoBriefPages, demoCapaKeys, demoRowCount } from '../db/demoQueries.js';
 import { countSqlRequests } from '../db/sqlCount.js';
 import { buildDemoFactory, SOP_PAGES, sopPageStorage } from '../demo/factory.js';
 import { sopCodeForStation } from '../confluence/sopTable.js';
@@ -100,10 +100,12 @@ export function defineDemoResolvers(resolver, { pendingMigrations }) {
     if (state?.status === 'REMOVING' && Date.now() - Date.parse(state.removeStartedAt ?? 0) < STALE_MS) return { error: 'Demo data is already being removed.' };
 
     // Confluence pages ClosedLoop created for the demo, deleted as you: the SOP pages (with the
-    // versions published on them) and the shift briefs of demo CAPAs.
+    // versions published on them), the shift briefs and the audit packs of demo CAPAs.
     const id = batchId ?? 'none';
-    const briefs = await demoBriefPages(id, await demoCapaKeys(id));
-    const pageIds = [...new Set([...(state?.pages ?? []).map((p) => p.id), ...briefs])];
+    const keys = await demoCapaKeys(id);
+    const briefs = await demoBriefPages(id, keys);
+    const audits = await demoAuditPages(id, keys);
+    const pageIds = [...new Set([...(state?.pages ?? []).map((p) => p.id), ...briefs, ...audits])];
     const pageResults = [];
     for (const pid of pageIds) {
       try {

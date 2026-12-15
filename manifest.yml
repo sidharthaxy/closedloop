@@ -22,6 +22,25 @@ modules:
         entityPropertyExists:
           entity: issue
           propertyKey: closedloop
+  # M9: "Systemic cause required". Setup adds this validator to every transition into Done in
+  # ClosedLoop's own CAPA workflow, with config { capaTypeId, appAccountId }. A CAPA moves to Done only
+  # with a FIXED latest verdict or a manager close recorded by the CAPA panel (both in the closedloop
+  # issue property, which the app writes after checking the rule against SQL: src/engine/closeRule.js),
+  # or when ClosedLoop itself moves it (the app checks first). Training tasks are another issue type.
+  jira:workflowValidator:
+    - key: capa-close-rule
+      name: ClosedLoop – proof or systemic cause required
+      description: A CAPA moves to Done only with a FIXED verdict, or a manager's close with a systemic root cause and a written reason. "Operator error" alone never qualifies.
+      expression: |-
+        let cfg = typeof config == 'undefined' ? null : config;
+        let p = issue.properties['closedloop'];
+        let isCapa = cfg?.capaTypeId != null ? (issue.issueType.id + '') == (cfg.capaTypeId + '') : p != null;
+        let isApp = cfg?.appAccountId != null && user != null && user.accountId == cfg.appAccountId;
+        let fixed = p?.lastVerdict?.verdict == 'FIXED';
+        let c = p?.closure;
+        let manager = c?.basis == 'MANAGER' && c?.systemic == true && (c?.reason ?? '').length >= 30 && (c?.round ?? 0) == (p?.reopenCount ?? 0);
+        !isCapa || isApp || fixed || manager
+      errorMessage: 'ClosedLoop: this CAPA cannot move to Done yet. It needs a FIXED verdict at day 90, or a manager''s close in the ClosedLoop panel with a systemic root cause and a written reason. "Operator error" alone never qualifies.'
   # M5: the ClosedLoop Rovo agent. Its actions read precomputed data and return JSON; none of
   # them closes a CAPA, approves an SOP change or publishes a page.
   rovo:agent:

@@ -41,6 +41,8 @@ export const defaultDeps = () => ({
     try { return JSON.parse((await getSetting(RUN_KEY)) ?? 'null'); } catch (e) { return null; }
   },
   enqueue: async (type, data) => (await import('./jobRunner.js')).enqueueJob(type, data),
+  recordClosure: async (capa, info) => (await import('../capa/auditPack.js')).recordFixedClosure(capa, info),
+  flagUnproven: async (asOf) => (await import('./unproven.js')).flagUnprovenClosures(asOf),
   today: todayUtc,
   now: () => new Date().toISOString(),
 });
@@ -58,6 +60,15 @@ function warnIfStuck(issueKey, to, result) {
   if (result === 'no-transition') console.warn(`[verify] ${issueKey}: Jira status couldn't be moved to ${to}: the workflow has no transition there. Check Setup.`);
 }
 
+/** After a run: the "closed without proof" check (M9). Never fails the run. */
+async function flagAfterRun(asOf, deps) {
+  if (!deps.flagUnproven) return [];
+  try { return await deps.flagUnproven(asOf); } catch (e) {
+    console.error(`[verify] closed-without-proof check: ${e.message}`);
+    return [];
+  }
+}
+
 /** Lists the CAPAs to verify and queues them in batches. Returns the run record. */
 export async function runVerification(asOf, { reason = 'button' } = {}, deps = defaultDeps()) {
   const capas = (await deps.db.loadCapas()).filter((c) => VERIFIABLE.has(c.stage))
@@ -70,6 +81,7 @@ export async function runVerification(asOf, { reason = 'button' } = {}, deps = d
     status: batches.length ? 'RUNNING' : 'DONE', capas: keys.length, batches: batches.length, batchesDone: 0,
     verdicts: [], errors: [], message: batches.length ? '' : 'No CAPA is being verified.',
   };
+  if (!batches.length) run.unproven = await flagAfterRun(asOf, deps);
   await deps.saveRun(run);
   for (const [i, batch] of batches.entries()) {
     await deps.enqueue('verifyBatch', { runId: run.runId, asOf, keys: batch, index: i });
@@ -105,6 +117,7 @@ export async function verifyBatchJob({ runId, asOf, keys = [] }, deps = defaultD
     run.message = run.verdicts.length
       ? `${run.verdicts.length} checkpoint verdict(s): ${Object.entries(counts).map(([k, n]) => `${n} ${VERDICT_TEXT[k] ?? k}`).join(', ')}.`
       : 'No checkpoint was due.';
+    run.unproven = await flagAfterRun(asOf, deps);
   }
   await deps.saveRun(run);
   return run;
@@ -139,7 +152,7 @@ const reopenReason = (on) => `Reopened on ${on} after a Not fixed verdict: waiti
 
 const seriesFor = (series, shift, code) => series.find((s) => s.shift === shift && s.code === code)?.rows ?? [];
 
-async function verifyCapa(capa, ctx, { db, jira }) {
+async function verifyCapa(capa, ctx, { db, jira, recordClosure }) {
   const { asOf } = ctx;
   const simulated = asOf > ctx.today ? asOf : null;
   const station = ctx.stations.find((s) => s.id === capa.stationId);
@@ -228,23 +241,25 @@ async function verifyCapa(capa, ctx, { db, jira }) {
     });
 
     const fields = { stage, reopenCount: d.reopenCount };
-    if (d.action === 'CLOSE_FIXED') {
-      warnIfStuck(capa.issueKey, 'Done', await jira.transitionToCategory(capa.issueKey, 'done'));
-      Object.assign(fields, { outcome: 'FIXED', closedOn: ev.to });
-    } else if (d.action === 'REOPEN') {
-      warnIfStuck(capa.issueKey, 'In Progress', await jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new'));
+    if (d.action === 'CLOSE_FIXED') Object.assign(fields, { outcome: 'FIXED', closedOn: ev.to });
+    else if (d.action === 'REOPEN') {
       // The reopen comment says why the clock stopped, so the next run has nothing new to post.
       Object.assign(fields, { lastReopenOn: ev.to, effectiveDate: null, eReason: reopenReason(ev.to), outcome: null, closedOn: null });
-    } else if (d.action === 'ESCALATE') {
-      warnIfStuck(capa.issueKey, 'In Progress', await jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new'));
-      Object.assign(fields, { escalated: true, ...(d.reopened ? { lastReopenOn: ev.to } : {}) });
-    }
+    } else if (d.action === 'ESCALATE') Object.assign(fields, { escalated: true, ...(d.reopened ? { lastReopenOn: ev.to } : {}) });
     await db.updateCapa(capa.issueKey, fields);
+    // The property first: the close rule on the workflow (M9) reads lastVerdict when the CAPA moves to Done.
     await jira.mergeProperty(capa.issueKey, {
       stage, reopenCount: d.reopenCount, effectiveDate: fields.effectiveDate === null ? null : e.date,
       lastVerdict: { checkpoint: cp, verdict: ev.result.verdict, asOf: ev.to, simulated: Boolean(simulated) },
       ...(fields.escalated ? { escalated: true } : {}),
     });
+    if (d.action === 'CLOSE_FIXED') {
+      warnIfStuck(capa.issueKey, 'Done', await jira.transitionToCategory(capa.issueKey, 'done'));
+      // The audit pack: recorded here, written as a user (src/capa/auditPack.js).
+      if (recordClosure) await recordClosure({ ...capa, ...fields }, { decidedOn: ev.to, simulated: Boolean(simulated) });
+    } else if (d.action === 'REOPEN' || d.action === 'ESCALATE') {
+      warnIfStuck(capa.issueKey, 'In Progress', await jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new'));
+    }
     Object.assign(capa, fields);
     out.push({ key: capa.issueKey, checkpoint: cp, verdict: ev.result.verdict, action: d.action });
     console.log(`[verify] ${capa.issueKey} day ${cp} as of ${ev.to}: ${ev.result.verdict} -> ${d.action}`);

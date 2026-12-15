@@ -1,4 +1,4 @@
-// The ClosedLoop page (Jira Apps menu). Tabs: Overview, Problems, Data, Demo and Setup. While the time
+// The ClosedLoop page (Jira Apps menu). Tabs: Overview, Problems, Data, Scorecard, Demo and Setup. While the time
 // slider has set a simulated date, a banner on every tab says so, with "Back to today".
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -7,6 +7,7 @@ import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
 import OverviewTab from './OverviewTab.jsx';
 import ProblemsTab from './ProblemsTab.jsx';
 import DataTab from './DataTab.jsx';
+import ScorecardTab from './ScorecardTab.jsx';
 import DemoTab from './DemoTab.jsx';
 import SetupTab from './SetupTab.jsx';
 import { Button, H1, Icon, Logo, P, Row, Stack, dateText, errorText } from './ui.jsx';
@@ -15,6 +16,7 @@ const TABS = [
   { id: 'overview', label: 'Overview', Component: OverviewTab },
   { id: 'problems', label: 'Problems', Component: ProblemsTab },
   { id: 'data', label: 'Data', Component: DataTab },
+  { id: 'scorecard', label: 'Scorecard', Component: ScorecardTab },
   { id: 'demo', label: 'Demo', Component: DemoTab },
   { id: 'setup', label: 'Setup', Component: SetupTab },
 ];

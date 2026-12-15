@@ -58,6 +58,9 @@ const BLAME = [
 ];
 const SYSTEM_WORDS = /\b(sop|step|procedure|instruction|training|trained|tool|torque|fixture|gauge|machine|equipment|design|poka|error.?proof|check|light|layout|material|supplier|handover|shift|staffing|pace|supervis|version|calibrat|maintenance|sensor|interlock|visual|standard)\w*/i;
 
+/** True if the text blames a person ("operator error", "careless", "blame"). */
+export const blames = (text) => BLAME.some((re) => re.test(String(text ?? '')));
+
 /** True if a cause text only blames a person (or names no system element at all). */
 export function blameOnly(text) {
   const t = String(text ?? '').trim();

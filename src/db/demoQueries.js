@@ -41,6 +41,13 @@ export async function demoBriefPages(batchId, capaKeys) {
   return r.rows.map((x) => x.brief_page_id);
 }
 
+/** Audit pack pages ClosedLoop wrote for demo CAPAs (deleted with the demo, as the user). */
+export async function demoAuditPages(batchId, capaKeys) {
+  const keys = capaKeys.length ? ` OR capa_key IN (${marks(capaKeys.length)})` : '';
+  const r = await run(`SELECT page_id FROM audit_packs WHERE page_id IS NOT NULL AND (batch_id = ? OR demo = TRUE${keys})`, [batchId, ...capaKeys]);
+  return r.rows.map((x) => x.page_id);
+}
+
 /** Rows still tagged demo (a quick "is demo data here?" for the Demo tab and the load check). */
 export async function demoRowCount() {
   const r = await run('SELECT (SELECT COUNT(*) FROM production_weekly WHERE demo = TRUE) + (SELECT COUNT(*) FROM capas WHERE demo = TRUE) + (SELECT COUNT(*) FROM stations WHERE demo = TRUE) AS n');
@@ -56,7 +63,7 @@ export async function deleteDemoRows(batchId, capaKeys) {
   const del = async (name, query, params) => { out[name] = (out[name] ?? 0) + affected(await run(query, params)); };
   const byKey = (col) => (capaKeys.length ? ` OR ${col} IN (${marks(capaKeys.length)})` : '');
   await del('verdicts', `DELETE FROM verdicts WHERE demo = TRUE${byKey('capa_key')}`, capaKeys);
-  for (const table of ['training', 'root_cause_proposals', 'sop_changes']) {
+  for (const table of ['training', 'root_cause_proposals', 'sop_changes', 'audit_packs']) {
     await del(table, `DELETE FROM ${table} WHERE batch_id = ? OR demo = TRUE${byKey('capa_key')}`, [batchId, ...capaKeys]);
   }
   await del('signals', 'DELETE g FROM signals g LEFT JOIN stations s ON s.id = g.station_id WHERE g.demo = TRUE OR s.demo = TRUE', []);

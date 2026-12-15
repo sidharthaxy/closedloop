@@ -15,9 +15,12 @@
 // src/jira/setup.js and src/confluence/setup.js (or fakes in tests); store loads and saves the
 // setup state in settings.
 
+import { randomUUID } from 'node:crypto';
 import { ApiError } from '../lib/apiError.js';
 import { checkWorkflows } from '../jira/workflowCheck.js';
-import { pickResolution, pickStatuses, workflowCreateBody } from '../jira/workflowDefinition.js';
+import {
+  checkCloseRule, closeRuleUpdateBody, doneTransitions, pickResolution, pickStatuses, workflowCreateBody,
+} from '../jira/workflowDefinition.js';
 import {
   BASE, DESCRIPTIONS, PAGES, STEPS, candidateKey, candidateName, candidateTypeName, isOurs,
 } from './content.js';
@@ -307,9 +310,16 @@ async function stepWorkflow(state, apply, deps) {
   }
   const { ok, results } = checkWorkflows(response);
   const names = [...new Set(results.map((r) => `"${r.name}"`))].join(', ');
-  if (ok) return done(`${names}: To Do → In Progress → Done; reopening clears the resolution`);
+  // M9: the close rule lives on ClosedLoop's own workflow, so a project that works on someone else's
+  // workflow (a template's) is switched too, while Jira allows it (no work items yet).
+  const flows = response?.workflows ?? [];
+  const ours = flows.length > 0 && flows.every((w) => isOurs(w.description));
+  if (ours && !state.workflow?.name) state.workflow = { id: String(flows[0].id ?? ''), name: flows[0].name };
+  if (ok && ours) return done(`${names}: To Do → In Progress → Done; reopening clears the resolution`);
   const bad = [...new Set(results.filter((r) => !r.ok).map((r) => `"${r.name}" has no ${r.missing.join(' and no ')}`))].join('; ');
-  const problem = results.length ? `${bad}.` : `Jira returned no workflow for project ${project.key}.`;
+  const problem = !results.length ? `Jira returned no workflow for project ${project.key}.`
+    : ok ? `${names} works, but ClosedLoop's close rule (proof or a systemic cause before Done) needs ClosedLoop's own workflow.`
+      : `${bad}.`;
   const plan = `ClosedLoop CAPA workflow (${project.key})`;
   if (!apply) {
     if (!(await jira.isAdmin())) return blocked(`${problem} ${ADMIN_NEEDED}`);
@@ -327,6 +337,49 @@ async function stepWorkflow(state, apply, deps) {
     throw e;
   }
   return done(`Project ${project.key} now uses "${state.workflow.name}": To Do → In Progress → Done; reopening clears the resolution`, { created: true });
+}
+
+/**
+ * M9: the close rule (jira:workflowValidator "capa-close-rule") on every transition into Done of
+ * ClosedLoop's own workflow, with config { capaTypeId, appAccountId }. Re-running Setup adds it to an
+ * install made before M9, and refreshes its key or config (a new environment, a new CAPA type id).
+ * A workflow ClosedLoop did not create is never edited: the CAPA panel and the daily check still
+ * enforce the rule, and Setup says how a Jira admin can add the validator by hand.
+ */
+async function stepCloseRule(state, apply, deps) {
+  const { jira } = deps;
+  const project = state.project;
+  const capa = state.issueTypes?.capa;
+  if (!project?.id || !capa?.id) return waiting('Waits for the project and issue type CAPA.');
+  let response;
+  try {
+    response = await jira.readWorkflows(project.id, [capa.id]);
+  } catch (e) {
+    if (e instanceof ApiError && [401, 403].includes(e.status)) return blocked(`Reading the CAPA workflow needs Administer Jira. ${ADMIN_NEEDED}`);
+    throw e;
+  }
+  const workflow = response?.workflows?.[0];
+  if (!workflow) return waiting(`Jira returned no workflow for CAPAs in ${project.key}.`);
+  const ours = isOurs(workflow.description);
+  const manual = 'The CAPA panel’s Close button and the daily check still enforce the rule.';
+  if (!ours) {
+    return attention(`Project ${project.key} uses "${workflow.name}", which ClosedLoop did not create, so ClosedLoop does not change it. ${manual} A Jira admin can add the validator "ClosedLoop – proof or systemic cause required" to its transitions into Done.`);
+  }
+  if (!doneTransitions(workflow, response.statuses).length) return attention(`"${workflow.name}" has no transition into Done. Run the workflow step first.`);
+  const target = { key: await deps.closeRuleKey(), config: { capaTypeId: String(capa.id), appAccountId: await deps.appAccountId() } };
+  const check = checkCloseRule(workflow, response.statuses, target);
+  if (check.ok) return done(`"${workflow.name}": every move into Done needs a FIXED verdict or a manager’s close with a systemic cause; "operator error" alone never qualifies`);
+  const what = check.missing.length ? 'add' : 'refresh';
+  if (!apply) {
+    if (!(await jira.isAdmin())) return blocked(`${manual} ${ADMIN_NEEDED}`);
+    return todo(`Will ${what} the ClosedLoop close rule on "${workflow.name}" (moves into Done: ${[...check.missing, ...check.stale].join(', ')}).`);
+  }
+  if (!(await jira.isAdmin())) return blocked(ADMIN_NEEDED);
+  await jira.updateWorkflow(closeRuleUpdateBody(workflow, response.statuses, { ...target, ruleId: deps.newId() }));
+  const after = await jira.readWorkflows(project.id, [capa.id]);
+  const recheck = checkCloseRule(after?.workflows?.[0] ?? {}, after?.statuses, target);
+  if (!recheck.ok) return attention(`Jira accepted the change to "${workflow.name}" but the close rule is not on ${[...recheck.missing, ...recheck.stale].join(', ')} yet. Run Setup again in a minute.`);
+  return done(`Added the ClosedLoop close rule to "${workflow.name}": every move into Done needs a FIXED verdict or a manager’s close with a systemic cause`, { created: true });
 }
 
 // ---------- Confluence ----------
@@ -418,6 +471,7 @@ const STEP_FNS = {
   issueTypeTraining: (s, a, d) => stepIssueType('training', s, a, d),
   issueTypeScheme: stepIssueTypeScheme,
   workflow: stepWorkflow,
+  closeRule: stepCloseRule,
   space: stepSpace,
   pageSops: (s, a, d) => stepPage('pageSops', s, a, d),
   pageShiftBriefs: (s, a, d) => stepPage('pageShiftBriefs', s, a, d),
@@ -434,7 +488,7 @@ const STEP_FNS = {
 export async function runStep(stepId, { apply }, deps) {
   const fn = STEP_FNS[stepId];
   if (!fn) return { id: stepId, label: stepId, status: 'error', detail: 'Unknown setup step.' };
-  const full = { now: () => new Date().toISOString(), ...deps };
+  const full = { now: () => new Date().toISOString(), newId: () => randomUUID(), ...deps };
   const state = (await full.store.load()) ?? {};
   const before = JSON.stringify(state);
   let result;
