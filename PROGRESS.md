@@ -733,7 +733,7 @@ Known issues
       empty today, so the agent ranks by plain failure rate.
   - Any phase that fails stops the load with its reason. Remove, then Load, starts over.
 - **Demo tags**:
-  - Migration v062 adds `stations.batch_id`; v063 indexes `capas.batch_id`.
+  - Migration v062 adds `stations.batch_id`. (v063, an index on `capas.batch_id`, failed on the site and was dropped: the table is small.)
   - An import marked demo tags its rows, lines and stations.
   - Detection gives a CAPA and its signals the station's demo tag and batch.
   - Verdicts, training tasks, proposals and SOP changes inherit the CAPA's tag.
