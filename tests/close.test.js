@@ -93,7 +93,7 @@ describe('closing a CAPA from the panel', () => {
 
   it('a non-manager sees why, and a FIXED CAPA just moves to Done', async () => {
     const nm = fakes({ admin: false });
-    expect((await closeView({ capaKey: 'CAPA-39', accountId: 'acc-x' }, nm.deps)).problems.join(' ')).toMatch(/project administrator/);
+    expect((await closeView({ capaKey: 'CAPA-39', accountId: 'acc-x' }, nm.deps)).problems.join(' ')).toMatch(/project or Jira administrator/);
     const fixed = fakes({ verdicts: [{ checkpoint: 90, verdict: 'FIXED', asOf: '2027-03-15' }] });
     expect(await closeCapa({ capaKey: 'CAPA-39', accountId: 'acc-x', reason: '' }, fixed.deps)).toMatchObject({ ok: true, basis: 'FIXED' });
     expect(fixed.rows).toEqual([]);

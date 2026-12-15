@@ -29,7 +29,7 @@ describe('close rule', () => {
 
   it('refuses a non-manager, a short reason, a reason that blames, operator ids and a closed CAPA', () => {
     const p = (o) => closeCheck({ capa: CAPA, proposals: [METHOD], isManager: true, reason: REASON, ...o }).manager.problems.join(' ');
-    expect(p({ isManager: false })).toMatch(/project administrator/);
+    expect(p({ isManager: false })).toMatch(/project or Jira administrator/);
     expect(p({ reason: 'done' })).toMatch(/at least 30/);
     expect(p({ reason: 'Operator error on shift B, the operator was careless again.' })).toMatch(/blames a person/);
     expect(p({ reason: `${REASON} OP-232201 left.` })).toMatch(/operator ids/);
