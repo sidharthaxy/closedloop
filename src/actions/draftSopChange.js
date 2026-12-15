@@ -125,6 +125,14 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   const hiProblem = checkReasonHi(reasonHi, `${reason} ${newText}`);
   if (hiProblem) return hiProblem;
 
+  // The SOP change follows a recorded root cause (live 15 Dec: the agent said it had proposed one
+  // without calling propose-root-cause). A proposal of the CAPA's current round is required.
+  const round = Number(capa.reopenCount ?? 0);
+  const proposals = (await db.proposalsOf(capa.issueKey)) ?? [];
+  if (!proposals.some((p) => Number(p.round ?? 0) === round && p.source !== 'closed')) {
+    return fail('NO_ROOT_CAUSE', `No root cause is recorded for ${capa.issueKey} yet. Call propose-root-cause first, then draft the SOP change.`);
+  }
+
   const ids = parseEvidenceList(payload.evidenceIds);
   if (!ids.length) return fail('NO_EVIDENCE', 'Pass the evidence ids returned by get-capa-evidence, get-open-signals, get-verdict, rank-stations or get-sop-steps.');
 

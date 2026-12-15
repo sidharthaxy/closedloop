@@ -321,6 +321,11 @@ describe('action results', () => {
 
 // ---------- action bodies ----------
 
+function withCause(db) {
+  db.proposals.push({ id: 'p1', capaKey: 'CAPA-7', round: 0, category: 'METHOD', systemicCause: 'Step 4 of SOP-L2-S35 v4 gives no torque value or check.' });
+  return db;
+}
+
 function memDb(extra = {}) {
   const proposals = [];
   return {
@@ -397,8 +402,18 @@ describe('actions', () => {
     expect(ok).toMatchObject({ saved: true, category: 'TRAINING', sopStepCheck: { hasCheck: true, step: { stepNo: 4 } } });
   });
 
-  it('draft-sop-change rejects evidence ids that do not exist', async () => {
+  it('draft-sop-change refuses until a root cause is recorded (live 15 Dec: claimed, never saved)', async () => {
     const db = memDb();
+    const confluence = { async findSopPage() { throw new Error('must not read the SOP'); } };
+    const r = await draftSopChangeBody({ capaKey: 'CAPA-7', stepNo: 4, newText: 'Run the nutrunner until it clicks, then check the torque reading is green.', reason: 'Shift B torque low at 2.75 per 100.', evidenceIds: 'capa:CAPA-7:spike' },
+      { accountId: 'a' }, { db, confluence, space: async () => ({ spaceId: '1', spaceKey: 'QMS' }), when: async () => ({ asOf: TODAY }) });
+    expect(r).toMatchObject({ ok: false, error: { code: 'NO_ROOT_CAUSE' } });
+    expect(r.error.message).toMatch(/propose-root-cause first/);
+    expect(db.draft).toBeUndefined();
+  });
+
+  it('draft-sop-change rejects evidence ids that do not exist', async () => {
+    const db = withCause(memDb());
     const confluence = {
       async findSopPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting' }; },
       async readPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting', spaceId: '1', version: 3, storage: fixtureSopStorage() }; },
@@ -415,7 +430,7 @@ describe('actions', () => {
   });
 
   it('draft-sop-change refuses a value with a unit that is not in the SOP or the evidence ("25 Nm ± 2 Nm")', async () => {
-    const db = memDb();
+    const db = withCause(memDb());
     const confluence = {
       async findSopPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting' }; },
       async readPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting', spaceId: '1', version: 3, storage: fixtureSopStorage() }; },
@@ -440,7 +455,7 @@ describe('actions', () => {
   });
 
   it('draft-sop-change: a quoted spec value names its full source (drawing, revision and note)', async () => {
-    const db = memDb();
+    const db = withCause(memDb());
     const storage = sopPageStorage('L2_S32');
     const confluence = {
       async findSopPage() { return { id: '98305', title: 'SOP-L2-S32 Door hinge bolting' }; },
@@ -459,7 +474,7 @@ describe('actions', () => {
   });
 
   it('draft-sop-change keeps an optional Hindi reason, refuses one that is not Hindi or adds a number', async () => {
-    const db = memDb();
+    const db = withCause(memDb());
     const confluence = {
       async findSopPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting' }; },
       async readPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting', spaceId: '1', version: 3, storage: fixtureSopStorage() }; },
