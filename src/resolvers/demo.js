@@ -68,6 +68,10 @@ export function defineDemoResolvers(resolver, { pendingMigrations }) {
       }
     } catch (e) {
       for (const p of pages) await sopClient.deleteDemoPage(p.id).catch(() => null);
+      // A 404 on the very first page means the "SOPs" parent Setup recorded is gone; Setup recreates it.
+      if (e.status === 404 && !pages.length) {
+        return refuse(`The "SOPs" page in the ${space.spaceKey} space is gone (moved, deleted or in the trash). Run Setup again on the Setup tab to recreate it, then load the demo factory.`);
+      }
       return refuse(`Could not create the SOP pages in ${space.spaceKey}: ${e.message}`);
     }
 
