@@ -239,7 +239,7 @@ export async function followUpApproval({ capaKey, changeId, moveStatus = false }
         capaKey, sopCode: change.sopCode, version: change.newVersion, stepNo: change.stepNo,
         where: stationLabel(capa.stationCode), shift: capa.shift,
         spike: per100(capa.spikeX, capa.spikeN) ?? '–', normal: p0 === null ? '–' : per100(capa.x0, capa.n0), times: timesNormal(capa.ps, p0) ?? '–',
-        spikeWeeks, before: change.beforeText, after: change.afterText, reason: change.reason,
+        spikeWeeks, before: change.beforeText, after: change.afterText, reason: change.reason, reasonHi: change.reasonHi ?? null,
         coverage: coverage({ roster, training, version: change.newVersion, capaKey }), signOff,
       });
       const page = (await confluence.findPageByTitle(qms.spaceId, brief.title))

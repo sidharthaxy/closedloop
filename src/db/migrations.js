@@ -382,6 +382,9 @@ export const MIGRATIONS = [
   ['v061_sop_training_add_marked_by', 'ALTER TABLE sop_training ADD COLUMN marked_by VARCHAR(128) NULL'],
   // ---- M8: demo factory. Stations, signals and verdicts carry demo; stations also the demo batch ----
   ['v062_stations_add_batch', 'ALTER TABLE stations ADD COLUMN batch_id VARCHAR(64) NULL'],
+  // (v063 was an index that failed on the dev site and was dropped; the name is not reused.)
+  // The agent's own Hindi wording of a draft's reason, for the Hindi section of the shift brief.
+  ['v064_sop_changes_add_reason_hi', 'ALTER TABLE sop_changes ADD COLUMN reason_hi TEXT NULL'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */

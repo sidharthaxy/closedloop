@@ -39,13 +39,23 @@ const T = {
 
 /**
  * @param c { capaKey, sopCode, stepNo, status, where, shift, spike, normal, times, spikeWeeks,
- *            before, after, reason, coverage: [{ shift, activeOperators, trained }] }
+ *            before, after, reason, reasonHi?, coverage: [{ shift, activeOperators, trained }] }
  */
 /** Sign-off rows: approved briefs list the operator ids still to train (ids assign training; never names). */
 function signRows(c) {
   return c.signOff?.length
     ? c.signOff.map((o) => [o.shift ? `${o.operatorId} (${o.shift})` : o.operatorId, '', '', ''])
     : Array.from({ length: Math.min(12, Math.max(4, ...c.coverage.map((x) => x.activeOperators - x.trained))) }, () => ['', '', '', '']);
+}
+
+/**
+ * The reason line. Hindi uses the agent's own Hindi wording (reasonHi) when it gave one; otherwise it
+ * shows the English reason, labelled "(English)", rather than mixing languages silently.
+ */
+function reasonLine(c, t, language) {
+  if (language !== 'hi') return `${t.reason}: ${c.reason}`;
+  const hi = String(c.reasonHi ?? '').trim();
+  return hi ? `${t.reason}: ${hi}` : `${t.reason} (English): ${c.reason}`;
 }
 
 /** Everything but the sign-off table, in one language. */
@@ -56,7 +66,7 @@ function briefBody(c, t, language) {
     table([t.before, t.after], [[c.before ?? t.newStep, c.after]]),
     h(2, t.why),
     p(t.whyText(c)),
-    p(`${t.reason}: ${c.reason}`),
+    p(reasonLine(c, t, language)),
     h(2, t.step),
     p(`${c.sopCode}, ${language === 'hi' ? 'चरण' : 'step'} ${c.stepNo}`),
     h(2, t.who),

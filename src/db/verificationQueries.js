@@ -92,7 +92,7 @@ export function sopChangeRow(x) {
   return {
     id: x.id ?? null, capaKey: x.capa_key, status: x.status, stepNo: num(x.step_no), sopCode: x.sop_code,
     newVersion: num(x.new_version), publishedOn: date(x.published_on), pageId: x.page_id,
-    beforeText: x.before_text, afterText: x.after_text, reason: x.reason,
+    beforeText: x.before_text, afterText: x.after_text, reason: x.reason, reasonHi: x.reason_hi ?? null,
     baseVersion: num(x.base_version), decidedBy: x.decided_by ?? null, decidedAt: x.decided_at ? String(x.decided_at) : null,
     rejectReason: x.reject_reason ?? null, publishedVersion: num(x.published_version), briefPageId: x.brief_page_id ?? null,
     followUp: json(x.follow_up_json), draftedAt: x.drafted_at ? String(x.drafted_at) : null,

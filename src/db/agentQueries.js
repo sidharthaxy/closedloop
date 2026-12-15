@@ -181,10 +181,10 @@ export async function supersedeDrafts(capaKey) {
 
 export async function insertDraftSopChange(c) {
   await run(
-    `INSERT INTO sop_changes (id, capa_key, page_id, base_version, step_no, before_text, after_text, reason, evidence_json, status,
+    `INSERT INTO sop_changes (id, capa_key, page_id, base_version, step_no, before_text, after_text, reason, reason_hi, evidence_json, status,
                               sop_code, drafted_by, drafted_at, batch_id, demo)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)`,
-    [c.id, c.capaKey, c.pageId, c.baseVersion, c.stepNo, c.beforeText, c.afterText, c.reason, JSON.stringify(c.evidence ?? []),
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)`,
+    [c.id, c.capaKey, c.pageId, c.baseVersion, c.stepNo, c.beforeText, c.afterText, c.reason, c.reasonHi ?? null, JSON.stringify(c.evidence ?? []),
       c.sopCode, c.draftedBy ?? null, nowUtc(), c.batchId ?? null, c.demo ? 1 : 0],
   );
 }

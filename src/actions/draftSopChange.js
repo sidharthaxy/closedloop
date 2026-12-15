@@ -9,6 +9,7 @@ import * as sqlDb from '../db/agentQueries.js';
 import { parseEvidenceList } from '../engine/evidence.js';
 import { INTERNAL_REF_MESSAGE, internalReference, mentionsOperatorId } from '../engine/rootCause.js';
 import { unsourcedQuantities } from '../engine/quantities.js';
+import { missingSpecSources } from '../engine/specCitation.js';
 import { action, fail, workingDate } from './common.js';
 import { capaKeyFrom } from './views.js';
 import { findCapa } from './capaData.js';
@@ -86,6 +87,23 @@ async function evidenceFigures(ids, { db, capa }) {
 export const UNSOURCED_MESSAGE = 'Do not invent values. Refer to the part drawing or the spec instead (for example "tighten to the torque on the part drawing"), '
   + 'or quote a value that is in the current SOP or in the evidence you cite.';
 
+/**
+ * reasonHi (optional): the agent's Hindi wording of the reason, for the Hindi section of the shift
+ * brief. It must be Hindi (Devanagari script) and may state no number the English reason or the new
+ * step does not, so a translation cannot add a figure.
+ */
+export function checkReasonHi(reasonHi, english) {
+  if (!reasonHi) return null;
+  if (reasonHi.length > 2000) return fail('TOO_LONG', 'Keep reasonHi under 2,000 characters.');
+  if (!/[\u0900-\u097F]/.test(reasonHi)) return fail('NOT_HINDI', 'reasonHi must be the reason written in Hindi (Devanagari script). Leave it out if you cannot write it.');
+  if (mentionsOperatorId(reasonHi)) return fail('NAMES_A_PERSON', 'An SOP change names stations and steps, never operators.');
+  const nums = (s) => String(s).match(/\d+(?:[.,]\d+)?/g) ?? [];
+  const known = new Set(nums(english));
+  const extra = [...new Set(nums(reasonHi))].filter((n) => !known.has(n));
+  if (extra.length) return fail('UNSOURCED_NUMBER', `reasonHi states ${extra.map((n) => `"${n}"`).join(', ')}, which the English reason does not. Translate the reason; keep every number as it is.`, { values: extra });
+  return null;
+}
+
 export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   const db = deps.db ?? sqlDb;
   const when = deps.when ?? workingDate;
@@ -96,13 +114,16 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   const stepNo = Math.trunc(Number(payload.stepNo));
   const newText = String(payload.newText ?? '').trim();
   const reason = String(payload.reason ?? '').trim();
+  const reasonHi = String(payload.reasonHi ?? '').trim();
   if (!Number.isInteger(stepNo) || stepNo < 1) return fail('BAD_STEP', 'stepNo must be the number of an SOP step (1 or more).');
   if (newText.length < 10) return fail('NO_TEXT', 'newText must be the full new wording of the step.');
   if (newText.length > 1500 || reason.length > 2000) return fail('TOO_LONG', 'Keep the step under 1,500 characters and the reason under 2,000.');
   if (reason.length < 10) return fail('NO_REASON', 'Give the reason for the change, with the numbers behind it.');
   if (mentionsOperatorId(newText) || mentionsOperatorId(reason)) return fail('NAMES_A_PERSON', 'An SOP change names stations and steps, never operators.');
-  const ref = internalReference(newText) ?? internalReference(reason);
+  const ref = internalReference(newText) ?? internalReference(reason) ?? internalReference(reasonHi);
   if (ref) return fail('INTERNAL_REFERENCE', `The change says "${ref}". ${INTERNAL_REF_MESSAGE}`);
+  const hiProblem = checkReasonHi(reasonHi, `${reason} ${newText}`);
+  if (hiProblem) return hiProblem;
 
   const ids = parseEvidenceList(payload.evidenceIds);
   if (!ids.length) return fail('NO_EVIDENCE', 'Pass the evidence ids returned by get-capa-evidence, get-open-signals, get-verdict, rank-stations or get-sop-steps.');
@@ -121,6 +142,13 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   }
 
   // A value with a unit (25 Nm, 3 mm, 40 °C, 5 s, 95 %) must come from the current SOP or the cited evidence.
+  // A value quoted from the part specification names its source in full (drawing, revision, note).
+  const uncited = missingSpecSources(newText, sop.specs);
+  if (uncited.length) {
+    return fail('SPEC_SOURCE_INCOMPLETE', `The new step quotes ${uncited.map((u) => `"${u.specification}"`).join(', ')} from the part specification. `
+      + `Name its source in full, as written there: ${uncited.map((u) => `"${u.source}"`).join(', ')}.`, { specs: uncited });
+  }
+
   const invented = unsourcedQuantities(newText, [storageText(page.storage), ...sop.steps.flatMap((x) => [x.instruction, x.keyPoint, x.reason]), ...(await evidenceFigures(ids, { db, capa }))]);
   if (invented.length) {
     return fail('UNSOURCED_NUMBER', `The new step states ${invented.map((q) => `"${q}"`).join(', ')}, which is not in the current SOP or in the evidence cited. ${UNSOURCED_MESSAGE}`, { values: invented });
@@ -130,7 +158,7 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   await db.supersedeDrafts(capa.issueKey);
   await db.insertDraftSopChange({
     id, capaKey: capa.issueKey, pageId: page.id, baseVersion: page.version, stepNo,
-    beforeText: before ? before.instruction : null, afterText: newText, reason,
+    beforeText: before ? before.instruction : null, afterText: newText, reason, reasonHi: reasonHi || null,
     evidence: ids.map((e) => e.raw), sopCode: r.sopCode, draftedBy: accountId, batchId: capa.batchId ?? null, demo: Boolean(capa.demo),
   });
   return {
@@ -141,6 +169,7 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
     sop: { code: r.sopCode, pageId: page.id, title: page.title, draftedFromConfluenceVersion: page.version },
     step: { stepNo, before: before ? { instruction: before.instruction, keyPoint: before.keyPoint, reason: before.reason } : null, after: newText, isNewStep: !before },
     reason,
+    reasonHi: reasonHi || null,
     evidenceIds: ids.map((e) => e.raw),
     next: 'Waiting for approval by a person on the CAPA. The SOP page is unchanged until then; training tasks and the shift brief follow approval.',
   };

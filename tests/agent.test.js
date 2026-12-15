@@ -14,6 +14,8 @@ import { action } from '../src/actions/common.js';
 import { proposeRootCauseBody } from '../src/actions/proposeRootCause.js';
 import { stepCheck } from '../src/engine/stepCheck.js';
 import { draftSopChangeBody } from '../src/actions/draftSopChange.js';
+import { missingSpecSources } from '../src/engine/specCitation.js';
+import { sopPageStorage } from '../src/demo/factory.js';
 import { createTrainingTasksBody } from '../src/actions/createTrainingTasks.js';
 import { fakeCapaJira, fakeDb, withDetection } from './helpers/importHarness.js';
 
@@ -50,6 +52,30 @@ describe('root-cause guardrails', () => {
       expect(internalReference(t)).toBeNull();
     }
     expect(checkProposal({ category: 'METHOD', systemicCause, reasoning: said.replace('Per Rule 9, training', 'Training') }, CAPA).error).toBeUndefined();
+  });
+
+  it('fails on the agent talking about its instructions or rules (the live 15 Dec refusal), not on plant terms', () => {
+    const said = [
+      'I cannot record "operator error" as the root cause. My instructions require identifying a systemic cause in the SOP.',
+      'My instructions require a systemic cause.',
+      'The instructions say I must find a systemic cause.',
+      'Per the rules, training cannot be the cause.',
+      'Rule 9 says the cause is METHOD.',
+      'rule 12',
+      'I am required to propose a systemic cause.',
+      "I'm not allowed to record operator error.",
+      'That breaks a rule.',
+    ];
+    for (const t of said) expect(internalReference(t), t).not.toBeNull();
+    const plain = [
+      "A CAPA can't close on 'operator error' alone, because nothing would stop the same defect on the next shift.",
+      "Step 4 gives no torque value, only a click, so training alone can't fix it.",
+      'Western Electric rule 1 fired on week 49.',
+      'The detection rule fired on shift B.',
+      'Update the work instructions at Station 32.',
+      'Follow the fitting instructions on drawing DRW-L2-4471 rev C, note 6.',
+    ];
+    for (const t of plain) expect(internalReference(t), t).toBeNull();
   });
 
   it('rejects operator or human error without a systemic cause', () => {
@@ -284,6 +310,12 @@ describe('action results', () => {
     expect(en.storage).toMatch(/waiting for approval/);
     expect(en.storage).not.toMatch(/OP-\d/);
     expect(briefStorage(c, 'hi').storage).toMatch(/शिफ्ट/);
+    // No Hindi reason: the Hindi section shows the English one, labelled, never mixed in silently.
+    expect(briefStorage(c, 'hi').storage).toMatch(/बदलाव का कारण \(English\): Shift B torque low 5.5× normal./);
+    const hi = briefStorage({ ...c, reasonHi: 'शिफ्ट B में टॉर्क कम, सामान्य का 5.5×।' }, 'hi').storage;
+    expect(hi).toMatch(/बदलाव का कारण: शिफ्ट B में टॉर्क कम/);
+    expect(hi).not.toMatch(/\(English\)/);
+    expect(briefStorage({ ...c, reasonHi: 'शिफ्ट B' }, 'en').storage).toMatch(/Reason for the change: Shift B torque low/);
   });
 });
 
@@ -405,6 +437,42 @@ describe('actions', () => {
     const spike = ((100 * capa.spikeX) / capa.spikeN).toFixed(2);
     const quoted = await draftSopChangeBody({ ...base, newText: `Check the torque on the controller for every part until the rate is back under ${spike}%.` }, { accountId: 'a' }, deps);
     expect(quoted).toMatchObject({ saved: true });
+  });
+
+  it('draft-sop-change: a quoted spec value names its full source (drawing, revision and note)', async () => {
+    const db = memDb();
+    const storage = sopPageStorage('L2_S32');
+    const confluence = {
+      async findSopPage() { return { id: '98305', title: 'SOP-L2-S32 Door hinge bolting' }; },
+      async readPage() { return { id: '98305', title: 'SOP-L2-S32 Door hinge bolting', spaceId: '1', version: 4, storage }; },
+    };
+    const deps = { db, confluence, space: async () => ({ spaceId: '1', spaceKey: 'QMS' }), when: async () => ({ asOf: TODAY }) };
+    const base = { capaKey: 'CAPA-7', stepNo: 4, reason: 'Shift B torque low at 2.75 per 100; step 4 has no torque value.', evidenceIds: 'capa:CAPA-7:spike, sop-step:98305:4, sop-spec:98305:1' };
+    // The live 15 Dec draft: value right, source cut short.
+    const short = await draftSopChangeBody({ ...base, newText: 'Run the nutrunner on both bolts until it clicks at the torque of 25 ± 2 N·m specified on drawing DRW-L2-4471.' }, { accountId: 'a' }, deps);
+    expect(short).toMatchObject({ ok: false, error: { code: 'SPEC_SOURCE_INCOMPLETE' } });
+    expect(short.error.message).toMatch(/"Drawing DRW-L2-4471 rev C, note 6"/);
+    expect(db.draft).toBeUndefined();
+    const full = await draftSopChangeBody({ ...base, newText: 'Run the nutrunner on both bolts to 25 ± 2 N·m (drawing DRW-L2-4471 rev C, note 6) and check the reading on the controller.' }, { accountId: 'a' }, deps);
+    expect(full).toMatchObject({ saved: true, status: 'DRAFT' });
+    expect(missingSpecSources('Tighten to the torque on the part drawing.', [{ row: 1, specification: '25 ± 2 N·m', source: 'Drawing DRW-L2-4471 rev C, note 6' }])).toEqual([]);
+  });
+
+  it('draft-sop-change keeps an optional Hindi reason, refuses one that is not Hindi or adds a number', async () => {
+    const db = memDb();
+    const confluence = {
+      async findSopPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting' }; },
+      async readPage() { return { id: '98305', title: 'SOP-L2-S35 Door hinge bolting', spaceId: '1', version: 3, storage: fixtureSopStorage() }; },
+    };
+    const deps = { db, confluence, space: async () => ({ spaceId: '1', spaceKey: 'QMS' }), when: async () => ({ asOf: TODAY }) };
+    const base = { capaKey: 'CAPA-7', stepNo: 4, newText: 'Run the nutrunner until it clicks, then check the torque reading is green.', reason: 'Shift B torque low at 2.75 per 100; step 4 has no check.', evidenceIds: 'capa:CAPA-7:spike, sop-step:98305:4' };
+    expect(await draftSopChangeBody({ ...base, reasonHi: 'Shift B torque low' }, { accountId: 'a' }, deps)).toMatchObject({ ok: false, error: { code: 'NOT_HINDI' } });
+    expect(await draftSopChangeBody({ ...base, reasonHi: 'शिफ्ट B में टॉर्क कम: 100 में 3.5' }, { accountId: 'a' }, deps)).toMatchObject({ ok: false, error: { code: 'UNSOURCED_NUMBER', values: ['3.5'] } });
+    const ok = await draftSopChangeBody({ ...base, reasonHi: 'शिफ्ट B में टॉर्क कम: 100 में 2.75; चरण 4 में कोई जाँच नहीं।' }, { accountId: 'a' }, deps);
+    expect(ok).toMatchObject({ saved: true, reasonHi: 'शिफ्ट B में टॉर्क कम: 100 में 2.75; चरण 4 में कोई जाँच नहीं।' });
+    expect(db.draft.reasonHi).toMatch(/^शिफ्ट/);
+    const none = await draftSopChangeBody(base, { accountId: 'a' }, deps);
+    expect(none).toMatchObject({ saved: true, reasonHi: null });
   });
 
   it('create-training-tasks refuses until the SOP change is approved', async () => {

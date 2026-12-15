@@ -17,7 +17,7 @@ const run = (query, params = []) => sql.prepare(query).bindParams(...params).exe
 const affected = (r) => Number(r?.rows?.affectedRows ?? 0);
 const marks = (n) => Array.from({ length: n }, () => '?').join(', ');
 
-const CHANGE_COLUMNS = `id, capa_key, status, step_no, sop_code, new_version, published_on, page_id, before_text, after_text, reason,
+const CHANGE_COLUMNS = `id, capa_key, status, step_no, sop_code, new_version, published_on, page_id, before_text, after_text, reason, reason_hi,
   base_version, decided_by, decided_at, reject_reason, published_version, brief_page_id, follow_up_json, drafted_at, batch_id, demo`;
 
 export async function getSopChange(id) {

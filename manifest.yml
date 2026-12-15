@@ -167,6 +167,11 @@ modules:
           type: string
           required: true
           description: Why the step changes, with the numbers behind it.
+        reasonHi:
+          title: Reason in Hindi
+          type: string
+          required: false
+          description: The same reason written in Hindi (Devanagari) for the Hindi shift brief. Keep every number, SOP code and step text exactly as in the English reason.
         evidenceIds:
           title: Evidence ids
           type: string
