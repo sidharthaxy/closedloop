@@ -869,6 +869,87 @@ Removal: 32 on the tab (the job logs 25; the tab adds the resolver's).
 - Browser test note: in the built-in browser, clicks inside the issue panel's iframe were lost while the viewport
   was emulated (1280×1000). They worked at the pane's own size. Not an app issue.
 
+## M8 report fixes (6.7.0, 15 Dec 2026)
+
+### What was built
+1. **Clean-install workflow (option a).** Setup now creates ClosedLoop's own workflow, "ClosedLoop CAPA workflow
+   (KEY)", and a workflow scheme for CAPA and Training task, then switches the CAPA project to that scheme.
+   - The workflow has To Do, In Progress and Done, each a global transition (reachable from any status). It
+     reuses the site's global statuses when they exist by name and category.
+   - Done sets the resolution (the site's "Done" resolution, else the default). To Do and In Progress clear it.
+   - Code: `src/jira/workflowDefinition.js` (pure), `ensureOwnWorkflow` and `ensureOwnWorkflowScheme` in
+     `src/setup/steps.js`. Both are marked as ClosedLoop's and found again by name, so Setup is idempotent.
+   - Setup never edits anything it did not create. The template's own workflow and scheme are left as they are,
+     unused. Only ClosedLoop's project is moved to ClosedLoop's scheme.
+   - Why (a) and not (b) "a template that has In Progress": the template's workflow is undocumented and already
+     changed under us (task-tracking lost In Progress), and no template can promise the resolution rules. Option
+     (a) uses only scopes already declared:
+     - `POST /rest/api/3/workflows/create`, `POST /rest/api/3/workflowscheme`, `PUT /rest/api/3/workflowscheme/project`
+       and `GET /rest/api/3/statuses/search` need `manage:jira-configuration`;
+     - `GET /rest/api/3/resolution/search` needs `read:jira-work`.
+     They also need the Administer Jira global permission. A site or Jira admin has it; an org admin is never
+     needed, which matches the step's existing admin check. The manifest is unchanged.
+   - Limit: Jira switches a project's scheme only while the project has no issues. That always holds on a fresh
+     install. If the project already has issues, the step shows "attention", says the scheme exists, and points
+     the admin to Project settings → Workflows → Switch scheme.
+   - **M9 note:** the "Systemic cause required" validator can be added to this same workflow body (on the
+     global Done transition) when Setup creates it, so judges never attach it by hand.
+2. **Reopen clears the resolution.** This lives in the workflow: the In Progress and To Do transitions clear the
+   resolution with `system:update-field`. The Setup check (`checkWorkflow`) now fails when any move out of Done
+   keeps the resolution. Tests: "a move out of Done that keeps the resolution fails" and the builder test.
+3. **Agent wording.**
+   - Prompt: the numbered "rules" are plain bullets with nothing to cite. A spec is quoted with its full source
+     as written ("drawing DRW-L2-4471 rev C, note 6"). Refusals give the plant reason ("A CAPA can't close on
+     'operator error' alone, because nothing would stop the same defect on the next shift").
+   - Code backs both:
+     - draft-sop-change refuses a quoted spec value whose full source is missing (`SPEC_SOURCE_INCOMPLETE`,
+       `src/engine/specCitation.js`).
+     - The internal-reference guard now also catches "My instructions require", "I'm required/not allowed",
+       "per the rules", bare "instructions" and bare "rule". It still lets chart rules ("Western Electric rule
+       1", "detection rule") and work instructions through.
+   - Test: "fails on the agent talking about its instructions or rules" uses the live 15 Dec sentence.
+4. **Hindi reason.** draft-sop-change takes an optional `reasonHi` (manifest input; column
+   `sop_changes.reason_hi`, migration v064).
+   - It must be Devanagari and may state no number the English reason lacks.
+   - The Hindi section uses it. When it is missing, the Hindi section shows "बदलाव का कारण (English): …"
+     instead of mixing silently.
+   - The prompt asks the agent to pass it.
+5. **Slider cards.** Only the current demo batch (`factory.batchId`) and real CAPAs still open. An earlier demo
+   batch and a closed real CAPA (CAPA-2, the L9 fixture closed by an earlier slider run) never show. The rule is
+   `onSliderBoard` in `src/lib/present.js`.
+
+### How it was checked
+- `npm test`: 254 passed (19 files).
+- `forge lint`: no issues.
+- `forge deploy -e development`: 6.7.0. Migration v064 ran: the Database row says up to date.
+- Setup, Check again on the dev site (read only): the workflow row now says the existing "CAPA: Task Management
+  Workflow" has no Done → In Progress that clears the resolution. It also says what Setup would create. Setup has
+  not been run, because the project still has issues (CAPA-1 to CAPA-8), so Jira would refuse the switch.
+- Not yet checked live:
+  - the JQL `resolution = Unresolved` on a reopened CAPA;
+  - an agent conversation on 6.7.0;
+  - the Hindi reason on a published brief.
+  These follow once the leftovers are removed (see below).
+
+### Leftovers on the dev site (not demo; listed, nothing removed)
+- **Jira, project CAPA** (created by ClosedLoop):
+  - CAPA-1: L2_S32 M4 import, Done;
+  - CAPA-2 to CAPA-5: M7 fixture, line L9, all Done;
+  - CAPA-6: L2_S35 agent fixture, Done;
+  - CAPA-7: training task, shift A, To Do;
+  - CAPA-8: training task, shift B, Done.
+- **ClosedLoop database:**
+  - the CAPA-2 row (L9 · Station 1, Closed, Fixed) is the only problem on the Problems tab, with its station
+    L9_S1, verdicts, SOP change and training rows;
+  - CAPA rows for CAPA-1 and CAPA-3 to CAPA-6, which the Problems tab no longer shows;
+  - the import history: 10 imports, all Undone (m4 files, agent fixture files, two M7 fixture loads).
+- **Not leftovers:**
+  - Confluence QMS holds only Setup's own pages (SOPs, SOP template, Shift briefs, Audit packs);
+  - there is no roster and no supervisors;
+  - no demo is loaded.
+- **Also ClosedLoop-created, kept:** the template's workflow and scheme, "CAPA: Task Management Workflow (Scheme)",
+  with the Step 0 edit. Once the project moves to ClosedLoop's scheme, they are unused.
+
 ## Decisions and the doc each came from
 Checked 12 Dec 2026 against developer.atlassian.com (web pages; the Forge MCP server was installed afterwards and
 is used from the next session on to re-check keys before they are written).
@@ -917,8 +998,9 @@ All M0 keys still match (`jira:projectPage`, `consumer` with `function`, `sql` m
 - `npm test` 42/42 pass, `forge lint` no issues.
 
 ## Next step
-M8 passed live on 6.6.0 (see "M8 live results"). Before M9, Sidhartha decides:
-1. The clean-install workflow fix (Setup creates its own CAPA workflow and scheme). Without it a judge's install
-   hits the To Do/Done-only workflow.
-2. The two agent prompt fixes (full drawing citation; no "my instructions" in refusals).
+The M8 report fixes are in 6.7.0. Waiting for Sidhartha's OK to remove the leftovers listed above, using the same
+rules as Remove demo data. After that:
+1. Run Setup, so the empty CAPA project moves to ClosedLoop's workflow.
+2. Load the demo factory, then move the slider to day 60.
+3. Check that the reopened L2_S18 CAPA matches `resolution = Unresolved`, and re-run the agent and Hindi brief checks.
 No M9 work until Sidhartha says so.
