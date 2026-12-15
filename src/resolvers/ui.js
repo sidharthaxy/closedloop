@@ -5,7 +5,7 @@ import { getAppContext } from '@forge/api';
 import { enqueueJob } from '../jobs/jobRunner.js';
 import { acceptChunk, cancelImport, confirmImport, startImport } from '../jobs/importCsv.js';
 import { listMigrations, pendingMigrations, EXPECTED_TABLES } from '../db/migrations.js';
-import { getSetting, listTables, setSetting } from '../db/queries.js';
+import { deleteSetting, getSetting, listTables, setSetting } from '../db/queries.js';
 import { dataSummary, getImport, listImports } from '../db/importQueries.js';
 import { recentSignals } from '../db/detectionQueries.js';
 import { FORMATS, KINDS, templateCsv } from '../engine/importFormats.js';
@@ -25,6 +25,13 @@ import { defineDemoResolvers } from './demo.js';
 import { sliderOrigin } from '../lib/present.js';
 import { qmsSpace, sopClient } from '../confluence/sop.js';
 import { AGENT_FIXTURE_KEY } from '../jobs/loadAgentFixture.js';
+import { deleteLeftovers, leftoverInventory } from '../db/leftoverQueries.js';
+import { demoCapaKeys, demoTaskKeys } from '../db/demoQueries.js';
+import { capaJiraClient } from '../jira/capa.js';
+import { planLeftovers, removeLeftovers } from '../dev/testLeftovers.js';
+import { DEMO_LOCK_KEY } from '../jobs/demoFactory.js';
+import { loadConfig } from '../jobs/detect.js';
+import { doc } from '../jira/capaText.js';
 import { AGENT_FIXTURE_STATIONS, FIXTURE_SOP_TITLE, fixtureSopStorage } from '../demo/agentFixture.js';
 import { loadStations as loadStationsForFixture } from '../db/importQueries.js';
 
@@ -307,6 +314,38 @@ resolver.define('loadAgentFixture', async () => {
   return { queued: true, jobId, sopPageId: page.id };
 });
 
+/**
+ * Dev only: "Remove test leftovers" (CAPAs, rows and undone imports that earlier milestone tests left
+ * and that are not tagged demo). planTestLeftovers lists them; removeTestLeftovers deletes exactly
+ * that list, recomputed, and only if it still matches what the person saw (count of each kind).
+ */
+const leftoverDeps = async () => ({
+  db: { leftoverInventory, demoCapaKeys, demoTaskKeys, deleteLeftovers },
+  jira: capaJiraClient,
+  projectKey: (await loadConfig()).projectKey,
+  batchId: await getSetting(DEMO_LOCK_KEY),
+  comment: (why) => leftoverComment(why),
+});
+const planSummary = (p) => ({
+  issues: p.issues, capas: p.capas, stations: p.stations.map((s) => s.code), imports: p.imports.map((i) => i.file), rows: p.rows,
+  fingerprint: [p.issues.map((i) => i.key).join(','), p.capas.map((c) => c.key).join(','), p.stations.map((s) => s.id).join(','), p.imports.map((i) => i.id).join(',')].join('|'),
+});
+resolver.define('planTestLeftovers', async () => {
+  if (!isDev()) return { error: 'This exists only in the development environment.' };
+  return planSummary(await planLeftovers(await leftoverDeps()));
+});
+resolver.define('removeTestLeftovers', async ({ payload }) => {
+  if (!isDev()) return { error: 'This exists only in the development environment.' };
+  const deps = await leftoverDeps();
+  const plan = await planLeftovers(deps);
+  if (planSummary(plan).fingerprint !== String(payload?.fingerprint ?? '')) return { error: 'The list changed since it was shown. Check it again.' };
+  const r = await removeLeftovers(plan, deps);
+  await deleteSetting('fixture.lastRun');
+  await deleteSetting(AGENT_FIXTURE_KEY);
+  console.log(`[leftovers] deleted ${r.deleted.join(', ') || 'no issues'}; closed ${r.closed.join(', ') || 'none'}; rows ${JSON.stringify(r.rows)}`);
+  return r;
+});
+
 /** Dev only: the M7 verification fixture (line L9). Refused outside the development environment. */
 resolver.define('loadM7Fixture', async () => {
   if (!isDev()) return { error: 'The test fixture exists only in the development environment.' };
@@ -370,3 +409,7 @@ defineCapaResolvers(resolver, { pendingMigrations: async () => pendingMigrations
 defineDemoResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 
 export const uiResolver = resolver.getDefinitions();
+
+function leftoverComment(why) {
+  return doc({ type: 'paragraph', content: [{ type: 'text', text: `Test leftovers removed: ClosedLoop could not delete this test issue (Jira said: ${why}), so it closes it instead.` }] });
+}

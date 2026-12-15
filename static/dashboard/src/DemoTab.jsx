@@ -121,6 +121,7 @@ export default function DemoTab({ appState, refreshAppState }) {
   const [loadError, setLoadError] = useState(null);
   const [day, setDay] = useState(null); // the slider's day while it is being moved
   const [wait, setWait] = useState(null); // { runId, polls } or { fixture: true, prevAt, polls }
+  const [leftovers, setLeftovers] = useState(null); // dev only: { plan } | { result } | { loading }
   const [error, setError] = useState(null);
   const [stats, setStats] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -267,6 +268,35 @@ export default function DemoTab({ appState, refreshAppState }) {
     return null;
   };
 
+  const checkLeftovers = async () => {
+    setError(null);
+    setLeftovers({ loading: true });
+    try {
+      const r = await invoke('planTestLeftovers');
+      if (r.error) { setLeftovers(null); return setError(r.error); }
+      setLeftovers({ plan: r });
+    } catch (e) {
+      setLeftovers(null);
+      setError(errorText(e));
+    }
+    return null;
+  };
+  const removeLeftovers = async () => {
+    setError(null);
+    const plan = leftovers?.plan;
+    setLeftovers({ plan, removing: true });
+    try {
+      const r = await invoke('removeTestLeftovers', { fingerprint: plan?.fingerprint });
+      if (r.error) { setLeftovers({ plan }); return setError(r.error); }
+      setLeftovers({ result: r });
+      await refresh();
+    } catch (e) {
+      setLeftovers({ plan });
+      setError(errorText(e));
+    }
+    return null;
+  };
+
   if (loadError) return <Notice tone="danger" title="Could not load the Demo tab">{loadError}</Notice>;
   if (!state) return <Spinner label="Loading" />;
   if (state.pending?.length) {
@@ -358,6 +388,36 @@ export default function DemoTab({ appState, refreshAppState }) {
               </Small>
               <div><Button loading={Boolean(wait?.agent)} disabled={busy} onClick={loadAgentFixture}>Load agent fixture</Button></div>
               {state.agentFixture && <Small faint>{state.agentFixture.message || state.agentFixture.status}</Small>}
+            </Stack>
+          </Card>
+        )}
+        {appState?.isDev && (
+          <Card look="sunken" tight>
+            <Stack gap="sm">
+              <Row gap="sm"><Lozenge appearance="new">Dev only</Lozenge><H3>Test leftovers</H3></Row>
+              <Small>
+                Issues in the CAPA project and rows that earlier tests left and that are not demo data. Check lists them; nothing is
+                removed until you click Remove. Issues are deleted (closed with a comment if Jira refuses).
+              </Small>
+              <div><Button loading={Boolean(leftovers?.loading)} disabled={busy || leftovers?.removing} onClick={checkLeftovers}>Check test leftovers</Button></div>
+              {leftovers?.plan && (
+                <Stack gap="xs">
+                  <Small>Jira issues: {leftovers.plan.issues.map((i) => `${i.key} (${i.type}, ${i.status})`).join(', ') || 'none'}</Small>
+                  <Small>CAPA rows: {leftovers.plan.capas.map((c) => `${c.key} ${c.station ?? ''} ${c.stage}`).join(', ') || 'none'}</Small>
+                  <Small>With them: {Object.entries(leftovers.plan.rows).map(([k, v]) => `${v} ${k}`).join(', ')}</Small>
+                  <Small>Empty stations: {leftovers.plan.stations.join(', ') || 'none'}</Small>
+                  <Small>Undone imports: {leftovers.plan.imports.length ? `${leftovers.plan.imports.length} (${leftovers.plan.imports.join(', ')})` : 'none'}</Small>
+                  <div><Button appearance="danger" loading={Boolean(leftovers.removing)} disabled={busy} onClick={removeLeftovers}>Remove these</Button></div>
+                </Stack>
+              )}
+              {leftovers?.result && (
+                <Small>
+                  Deleted {leftovers.result.deleted.join(', ') || 'no issues'}
+                  {leftovers.result.closed.length ? `; closed ${leftovers.result.closed.join(', ')}` : ''}
+                  {'; rows: '}{Object.entries(leftovers.result.rows).map(([k, v]) => `${v} ${k}`).join(', ')}
+                  {leftovers.result.errors.length ? `. Not done: ${leftovers.result.errors.join('; ')}` : '.'}
+                </Small>
+              )}
             </Stack>
           </Card>
         )}

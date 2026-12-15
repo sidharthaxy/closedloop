@@ -39,6 +39,22 @@ export const capaJiraClient = {
     return r === null ? 'missing' : 'deleted';
   },
 
+  /** Dev only (Remove test leftovers): every issue in ClosedLoop's own project, oldest first. */
+  async issuesInProject(projectKey) {
+    const out = [];
+    let nextPageToken = null;
+    do {
+      const r = await call(route`/rest/api/3/search/jql`, {
+        method: 'POST',
+        what: 'list issues in the CAPA project',
+        body: { jql: `project = ${projectKey} ORDER BY key ASC`, fields: ['summary', 'issuetype', 'status'], maxResults: 100, ...(nextPageToken ? { nextPageToken } : {}) },
+      });
+      for (const i of r.issues ?? []) out.push({ key: i.key, summary: i.fields?.summary ?? '', type: i.fields?.issuetype?.name ?? '', status: i.fields?.status?.name ?? '' });
+      nextPageToken = r.nextPageToken ?? null;
+    } while (nextPageToken && out.length < 1000);
+    return out;
+  },
+
   /** Creates a CAPA issue with its `closedloop` property in the same request. Returns { id, key }. */
   async createIssue({ projectKey, issueTypeId, summary, description, property }) {
     const r = await call(route`/rest/api/3/issue`, {
