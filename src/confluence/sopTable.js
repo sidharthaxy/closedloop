@@ -2,7 +2,7 @@
 // (SOP code, line and station, operation, owner, version) and the step table (Step, Instruction,
 // Key point, Reason). Pure: no Forge imports.
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—' };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', plusmn: '±', middot: '·', deg: '°', micro: 'µ', times: '×', le: '≤', ge: '≥' };
 
 /** Storage XHTML of one cell -> plain text. */
 export function cellText(html) {

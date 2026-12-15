@@ -482,3 +482,16 @@ describe('actions', () => {
     expect(r).toMatchObject({ ok: false, error: { code: 'SOP_CHANGE_NOT_APPROVED', draftStatus: 'DRAFT' } });
   });
 });
+
+describe('spec citation on the page as Confluence returns it (15 Dec live: entities)', () => {
+  it('reads &plusmn; and &middot; and still asks for the full source', async () => {
+    const { readSop } = await import('../src/confluence/sopTable.js');
+    const storage = '<table><tbody><tr><th><p>Characteristic</p></th><th><p>Specification</p></th><th><p>Source</p></th></tr>'
+      + '<tr><td><p>Hinge bolt torque</p></td><td><p>25 &plusmn; 2 N&middot;m</p></td><td><p>Drawing DRW-L2-4471 rev C, note 6</p></td></tr></tbody></table>';
+    const { specs } = readSop(storage);
+    expect(specs[0].specification).toBe('25 ± 2 N·m');
+    const live = 'Run the nutrunner on both bolts until it clicks at the torque specified on the drawing (25 ± 2 N·m).';
+    expect(missingSpecSources(live, specs)).toHaveLength(1);
+    expect(missingSpecSources('Run the nutrunner to 25±2 N.m (drawing DRW-L2-4471, rev. C note 6).', specs)).toEqual([]);
+  });
+});

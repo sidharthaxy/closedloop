@@ -2,16 +2,14 @@
 // source in full, as written (document, revision and note: "Drawing DRW-L2-4471 rev C, note 6"), so
 // an operator or auditor can find the value. Pure.
 
-const norm = (s) => String(s ?? '')
-  .toLowerCase()
-  .replace(/[·•⋅]/g, '.')
-  .replace(/\s+/g, ' ')
-  .trim();
+// Letters and digits only, so spacing and punctuation never decide ("25 ± 2 N·m" = "25±2 N.m";
+// "DRW-L2-4471 rev C, note 6" = "DRW L2 4471, rev. C note 6"). Entities are decoded by the reader.
+const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The source as it may appear in the step: whole, or without a leading "Drawing"/"Dwg". */
 function sourceForms(source) {
-  const s = norm(source);
-  return [s, s.replace(/^(?:drawing|dwg\.?)\s+/, '')].filter(Boolean);
+  const s = String(source ?? '').toLowerCase().trim();
+  return [s, s.replace(/^(?:drawing|dwg\.?)\s+/, '')].map(norm).filter(Boolean);
 }
 
 /**
