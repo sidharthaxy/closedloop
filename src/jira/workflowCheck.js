@@ -23,6 +23,12 @@ function moves(workflow, categories, from, to) {
   });
 }
 
+/** True when the transition's post functions empty the resolution field. */
+function clearsResolution(t) {
+  return (t.actions ?? []).some((a) => a.ruleKey === 'system:update-field'
+    && a.parameters?.field === 'resolution' && !a.parameters?.value);
+}
+
 /**
  * One workflow: { name, ok, missing: ['To Do → In Progress', …] }. The path needed is
  * To Do -> In Progress (approval) and In Progress -> Done (a CAPA proved FIXED, a task completed).
@@ -35,6 +41,11 @@ export function checkWorkflow(workflow, statuses) {
   if (!doing.length) missing.push(`an ${CATEGORY.IN_PROGRESS} status`);
   else if (!moves(workflow, categories, todo, 'IN_PROGRESS').length) missing.push(`${CATEGORY.TODO} → ${CATEGORY.IN_PROGRESS}`);
   if (doing.length && !moves(workflow, categories, doing, 'DONE').length) missing.push(`${CATEGORY.IN_PROGRESS} → ${CATEGORY.DONE}`);
+  // A day-60 reopen moves a CAPA out of Done: the move must clear the resolution, or JQL
+  // "resolution = Unresolved" misses the reopened CAPA.
+  const done = inCategory(workflow, categories, 'DONE');
+  const reopens = moves(workflow, categories, done, 'IN_PROGRESS');
+  if (reopens.length && !reopens.every(clearsResolution)) missing.push(`${CATEGORY.DONE} → ${CATEGORY.IN_PROGRESS} that clears the resolution`);
   return { name: workflow.name ?? 'the workflow', ok: missing.length === 0, missing };
 }
 

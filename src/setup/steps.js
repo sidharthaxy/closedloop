@@ -17,6 +17,7 @@
 
 import { ApiError } from '../lib/apiError.js';
 import { checkWorkflows } from '../jira/workflowCheck.js';
+import { pickResolution, pickStatuses, workflowCreateBody } from '../jira/workflowDefinition.js';
 import {
   BASE, DESCRIPTIONS, PAGES, STEPS, candidateKey, candidateName, candidateTypeName, isOurs,
 } from './content.js';
@@ -227,32 +228,105 @@ async function stepIssueTypeScheme(state, apply, { jira, now }) {
   return done(`Project ${project.key} now uses "${state.scheme.name}" (${capa.name}, ${training.name})`, { created: true });
 }
 
+/** ClosedLoop's own workflow: found by its recorded name, or created under the next free name. */
+async function ensureOwnWorkflow(state, { jira, now }) {
+  const project = state.project;
+  if (state.workflow?.name) {
+    const r = await jira.readWorkflowsByName([state.workflow.name]);
+    if ((r?.workflows ?? []).some((w) => w.name === state.workflow.name && isOurs(w.description))) return false;
+    state.workflow = null;
+  }
+  const statusIds = pickStatuses(await jira.listStatuses());
+  const resolutionId = pickResolution(await jira.listResolutions());
+  for (let n = 0; n < MAX_ATTEMPTS; n += 1) {
+    const name = candidateName(`ClosedLoop CAPA workflow (${project.key})`, n);
+    const existing = await jira.readWorkflowsByName([name]);
+    const found = (existing?.workflows ?? []).find((w) => w.name === name);
+    if (found) {
+      // Made by ClosedLoop before (a reinstall): use it. Anyone else's: next name.
+      if (isOurs(found.description)) {
+        state.workflow = { id: String(found.id), name };
+        return false;
+      }
+      continue;
+    }
+    const r = await jira.createWorkflow(workflowCreateBody({ name, description: DESCRIPTIONS.workflow, statusIds, resolutionId }));
+    state.workflow = { id: String(r?.workflows?.[0]?.id ?? ''), name };
+    record(state, 'jira-workflow', state.workflow, now);
+    return true;
+  }
+  throw new Error(`no free workflow name from "ClosedLoop CAPA workflow (${project.key})"`);
+}
+
+/** ClosedLoop's own workflow scheme, mapping CAPA and Training task to its workflow. */
+async function ensureOwnWorkflowScheme(state, typeIds, { jira, now }) {
+  const project = state.project;
+  if (state.workflowScheme?.id) {
+    const s = await jira.getWorkflowScheme(state.workflowScheme.id);
+    if (s && isOurs(s.description)) return false;
+    state.workflowScheme = null;
+  }
+  for (let n = 0; n < MAX_ATTEMPTS; n += 1) {
+    const name = candidateName(`ClosedLoop CAPA workflow scheme (${project.key})`, n);
+    try {
+      const r = await jira.createWorkflowScheme({ name, description: DESCRIPTIONS.workflowScheme, workflowName: state.workflow.name, issueTypeIds: typeIds });
+      state.workflowScheme = { id: String(r.id), name };
+      record(state, 'jira-workflow-scheme', state.workflowScheme, now);
+      return true;
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 400 && /name|exists|unique/i.test(e.message))) throw e;
+    }
+  }
+  throw new Error(`no free workflow scheme name from "ClosedLoop CAPA workflow scheme (${project.key})"`);
+}
+
 /**
- * Read only: approval moves a CAPA To Do -> In Progress, a proved fix In Progress -> Done, a trained
- * shift its task to Done. ClosedLoop never edits a workflow (the project's workflow can be shared
- * with other projects), so a missing transition is reported with what a Jira admin should add.
+ * Approval moves a CAPA To Do -> In Progress, a day-60 reopen Done -> In Progress (clearing the
+ * resolution), a proved fix -> Done, a trained shift its task -> Done. If the project's workflow
+ * cannot, Setup creates ClosedLoop's own workflow and workflow scheme and makes the project, which
+ * ClosedLoop created, use them. It never edits a workflow or scheme it did not create: the template's
+ * scheme is left as it is. Jira switches a project's scheme only while it has no work items, which is
+ * always true on a fresh install; otherwise a Jira admin switches it (or fixes the workflow) by hand.
  */
-async function stepWorkflow(state, apply, { jira }) {
+async function stepWorkflow(state, apply, deps) {
+  const { jira } = deps;
   const project = state.project;
   const capa = state.issueTypes?.capa;
   const training = state.issueTypes?.training;
   const waits = [!project?.id && 'the project', !capa?.id && 'issue type CAPA', !training?.id && 'issue type Training task'].filter(Boolean);
   if (waits.length) return waiting(`Waits for ${waits.join(', ')}.`);
+  const typeIds = [capa.id, training.id];
   let response;
   try {
-    response = await jira.readWorkflows(project.id, [capa.id, training.id]);
+    response = await jira.readWorkflows(project.id, typeIds);
   } catch (e) {
     if (e instanceof ApiError && [401, 403].includes(e.status)) {
-      return blocked('Reading the project workflow needs Administer projects or Administer Jira. ClosedLoop still works; the CAPA panel says when it cannot move a CAPA.');
+      return blocked('Reading the project workflow needs Administer Jira. ClosedLoop still works; the CAPA panel says when it cannot move a CAPA.');
     }
     throw e;
   }
   const { ok, results } = checkWorkflows(response);
-  if (!results.length) return attention(`Jira returned no workflow for project ${project.key}. Run Setup again; if this stays, check Project settings → Workflows.`);
   const names = [...new Set(results.map((r) => `"${r.name}"`))].join(', ');
-  if (ok) return done(`${names}: To Do → In Progress → Done`);
-  const bad = results.filter((r) => !r.ok).map((r) => `"${r.name}" has no ${r.missing.join(' and no ')}`);
-  return attention(`${[...new Set(bad)].join('; ')}. ClosedLoop does not change workflows: a Jira admin can add the transition in Project settings (${project.key}) → Workflows. Until then the CAPA panel says when a CAPA's status could not be moved.`);
+  if (ok) return done(`${names}: To Do → In Progress → Done; reopening clears the resolution`);
+  const bad = [...new Set(results.filter((r) => !r.ok).map((r) => `"${r.name}" has no ${r.missing.join(' and no ')}`))].join('; ');
+  const problem = results.length ? `${bad}.` : `Jira returned no workflow for project ${project.key}.`;
+  const plan = `ClosedLoop CAPA workflow (${project.key})`;
+  if (!apply) {
+    if (!(await jira.isAdmin())) return blocked(`${problem} ${ADMIN_NEEDED}`);
+    return todo(`${problem} Will create "${plan}" (To Do, In Progress, Done, each reachable from any status; Done sets the resolution, leaving Done clears it) with its own workflow scheme, and make project ${project.key} use it.`);
+  }
+  if (!(await jira.isAdmin())) return blocked(ADMIN_NEEDED);
+  await ensureOwnWorkflow(state, deps);
+  await ensureOwnWorkflowScheme(state, typeIds, deps);
+  try {
+    await jira.assignWorkflowScheme(state.workflowScheme.id, project.id);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 400) {
+      return attention(`${problem} ClosedLoop created "${state.workflow.name}" and the workflow scheme "${state.workflowScheme.name}", but Jira switches a project's scheme only while it has no work items, and ${project.key} has some. A Jira admin can switch it in Project settings (${project.key}) → Workflows → Switch scheme. ClosedLoop changes nothing else.`);
+    }
+    throw e;
+  }
+  return done(`Project ${project.key} now uses "${state.workflow.name}": To Do → In Progress → Done; reopening clears the resolution`, { created: true });
 }
 
 // ---------- Confluence ----------

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, runStep } from '../src/setup/steps.js';
 import { MARK, STEP_IDS, candidateKey, candidateTypeName, sopTemplateStorage } from '../src/setup/content.js';
 import { checkWorkflow, noTransitionReason } from '../src/jira/workflowCheck.js';
+import { pickResolution, pickStatuses, workflowCreateBody } from '../src/jira/workflowDefinition.js';
 
 // The shape POST /rest/api/3/workflows returns: statuses with a category, transitions GLOBAL (from
 // any status), DIRECTED (links from a status) or INITIAL.
@@ -10,10 +11,11 @@ const STATUSES = [
   { statusReference: '10002', name: 'In Progress', statusCategory: 'IN_PROGRESS' },
   { statusReference: '10003', name: 'Done', statusCategory: 'DONE' },
 ];
-const transition = (id, name, to, from = null) => ({
-  id, name, toStatusReference: to, type: from ? 'DIRECTED' : 'GLOBAL', links: from ? from.map((f) => ({ fromStatusReference: f })) : [],
+const CLEAR = [{ ruleKey: 'system:update-field', parameters: { field: 'resolution', value: '', mode: '' } }];
+const transition = (id, name, to, from = null, actions = []) => ({
+  id, name, toStatusReference: to, type: from ? 'DIRECTED' : 'GLOBAL', links: from ? from.map((f) => ({ fromStatusReference: f })) : [], actions,
 });
-function workflowResponse(transitions = [transition('11', 'To Do', '10001'), transition('21', 'In Progress', '10002'), transition('31', 'Done', '10003')]) {
+function workflowResponse(transitions = [transition('11', 'To Do', '10001', null, CLEAR), transition('21', 'In Progress', '10002', null, CLEAR), transition('31', 'Done', '10003')]) {
   return {
     statuses: STATUSES,
     workflows: [{
@@ -89,9 +91,42 @@ function fakeSite({ admin = true, canCreateSpace = true, hiddenSpaceKeys = [] } 
       site.projectScheme[pid] = sid;
       writes.push(['assignIssueTypeScheme', sid, pid]);
     },
-    // Read only (POST /rest/api/3/workflows bulk get). The default: a simplified business workflow.
+    // Read only (POST /rest/api/3/workflows bulk get). The default: a workflow that already works.
     readWorkflows: async () => site.workflowResponse,
+    readWorkflowsByName: async (names) => ({ workflows: site.workflows.filter((w) => names.includes(w.name)) }),
+    listStatuses: async () => [
+      { id: '10001', name: 'To Do', statusCategory: 'TODO', scope: { type: 'GLOBAL' } },
+      { id: '10002', name: 'In Progress', statusCategory: 'IN_PROGRESS', scope: { type: 'GLOBAL' } },
+      { id: '10003', name: 'Done', statusCategory: 'DONE', scope: { type: 'GLOBAL' } },
+    ],
+    listResolutions: async () => [{ id: '10000', name: 'Done', isDefault: false }, { id: '10001', name: "Won't Do" }],
+    createWorkflow: async (body) => {
+      if (!admin) deny();
+      const w = { id: id(), ...body.workflows[0] };
+      site.workflows.push(w);
+      writes.push(['createWorkflow', w.name]);
+      site.lastWorkflowBody = body;
+      return { workflows: [{ id: w.id, name: w.name }] };
+    },
+    getWorkflowScheme: async (sid) => site.workflowSchemes.find((s) => s.id === String(sid)) ?? null,
+    createWorkflowScheme: async ({ name, description, workflowName, issueTypeIds }) => {
+      if (site.workflowSchemes.some((s) => s.name === name)) throw new ApiError('Jira', 400, { errorMessages: ['A workflow scheme with this name already exists.'] }, 'create');
+      const s = { id: id(), name, description, workflowName, issueTypeIds };
+      site.workflowSchemes.push(s);
+      writes.push(['createWorkflowScheme', name]);
+      return { id: Number(s.id), name };
+    },
+    assignWorkflowScheme: async (sid, pid) => {
+      if (site.issueCount > 0) throw new ApiError('Jira', 400, { errorMessages: ['The project has issues.'] }, 'assign');
+      const scheme = site.workflowSchemes.find((s) => s.id === String(sid));
+      const wf = site.workflows.find((w) => w.name === scheme.workflowName);
+      site.workflowResponse = { statuses: STATUSES, workflows: [wf] };
+      writes.push(['assignWorkflowScheme', sid, pid]);
+    },
   };
+  site.workflows = [];
+  site.workflowSchemes = [];
+  site.issueCount = 0;
   site.workflowResponse = workflowResponse();
   const visible = (s) => !s.hidden;
   const confluence = {
@@ -242,23 +277,77 @@ describe('the CAPA workflow check', () => {
     expect(w(undefined)).toMatchObject({ ok: true, missing: [] });
     expect(w([transition('41', 'Start', '10002', ['10001']), transition('51', 'Finish', '10003', ['10002'])]).ok).toBe(true);
     // Only "Done" from To Do: nothing reaches In Progress.
-    expect(w([transition('31', 'Done', '10003'), transition('41', 'Start', '10002', ['10003'])])).toMatchObject({ ok: false, missing: ['To Do → In Progress'] });
+    expect(w([transition('31', 'Done', '10003'), transition('41', 'Start', '10002', ['10003'])])).toMatchObject({ ok: false, missing: ['To Do → In Progress', 'Done → In Progress that clears the resolution'] });
     expect(w([transition('41', 'Start', '10002', ['10001'])])).toMatchObject({ ok: false, missing: ['In Progress → Done'] });
     const noDoing = workflowResponse([transition('31', 'Done', '10003')]);
     noDoing.workflows[0].statuses = noDoing.workflows[0].statuses.filter((x) => x.statusReference !== '10002');
     expect(checkWorkflow(noDoing.workflows[0], STATUSES).missing).toEqual(['an In Progress status']);
   });
 
-  it('reports a workflow that cannot move a CAPA to In Progress, and changes nothing', async () => {
+  it('fails a workflow whose move out of Done keeps the resolution', () => {
+    const w = checkWorkflow(workflowResponse([transition('21', 'In Progress', '10002'), transition('31', 'Done', '10003')]).workflows[0], STATUSES);
+    expect(w).toMatchObject({ ok: false, missing: ['Done → In Progress that clears the resolution'] });
+  });
+
+  it('builds a workflow reachable from any status that sets and clears the resolution', () => {
+    const body = workflowCreateBody({ name: 'W', description: MARK, statusIds: { todo: '10001', doing: null, done: '10003' }, resolutionId: '10000' });
+    expect(body.statuses.map((x) => [x.id, x.name, x.statusCategory])).toEqual([['10001', 'To Do', 'TODO'], [undefined, 'In Progress', 'IN_PROGRESS'], ['10003', 'Done', 'DONE']]);
+    const t = Object.fromEntries(body.workflows[0].transitions.map((x) => [x.name, x]));
+    expect(t.Create.type).toBe('INITIAL');
+    for (const n of ['To Do', 'In Progress', 'Done']) expect(t[n].type).toBe('GLOBAL');
+    expect(t['In Progress'].actions[0].parameters).toEqual({ field: 'resolution', value: '', mode: '' });
+    expect(t['To Do'].actions[0].parameters.value).toBe('');
+    expect(t.Done.actions[0].parameters).toMatchObject({ field: 'resolution', value: '10000' });
+    // The check accepts what the builder makes.
+    const statuses = body.statuses.map((x) => ({ statusReference: x.statusReference, statusCategory: x.statusCategory }));
+    expect(checkWorkflow(body.workflows[0], statuses)).toMatchObject({ ok: true });
+    expect(pickStatuses([{ id: '7', name: 'In Progress', statusCategory: 'IN_PROGRESS', scope: { type: 'PROJECT' } }])).toEqual({ todo: null, doing: null, done: null });
+    expect(pickResolution([{ id: '2', name: 'Fixed', isDefault: true }, { id: '3', name: 'Done' }])).toBe('3');
+  });
+
+  it('on a fresh project with a To Do/Done-only workflow, creates its own workflow and scheme and switches the project', async () => {
+    const { site, deps, writes, store } = fakeSite();
+    site.workflowResponse = workflowResponse([transition('31', 'Done', '10003'), transition('51', 'Reopen', '10001', ['10003'], CLEAR)]);
+    const out = await runAll(deps);
+    const wf = out.find((r) => r.id === 'workflow');
+    expect(wf.status).toBe('done');
+    const state = await store.load();
+    expect(state.workflow.name).toBe(`ClosedLoop CAPA workflow (${state.project.key})`);
+    expect(writes.filter((w) => ['createWorkflow', 'createWorkflowScheme', 'assignWorkflowScheme'].includes(w[0])).map((w) => w[0]))
+      .toEqual(['createWorkflow', 'createWorkflowScheme', 'assignWorkflowScheme']);
+    expect(site.workflowSchemes[0].issueTypeIds).toEqual([state.issueTypes.capa.id, state.issueTypes.training.id]);
+    // Run again: the project's workflow now works, nothing is written.
+    const before = writes.length;
+    const again = await runStep('workflow', { apply: true }, deps);
+    expect(again.status).toBe('done');
+    expect(writes.length).toBe(before);
+  });
+
+  it('a check only says what it will create', async () => {
     const { site, deps, writes } = fakeSite();
     await runAll(deps);
     site.workflowResponse = workflowResponse([transition('31', 'Done', '10003')]);
     const before = writes.length;
-    const r = await runStep('workflow', { apply: true }, deps);
-    expect(r).toMatchObject({ id: 'workflow', status: 'attention' });
-    expect(r.detail).toMatch(/"Task management workflow" has no To Do → In Progress/);
-    expect(r.detail).toMatch(/ClosedLoop does not change workflows/);
+    const r = await runStep('workflow', { apply: false }, deps);
+    expect(r.status).toBe('todo');
+    expect(r.detail).toMatch(/has no To Do → In Progress/);
+    expect(r.detail).toMatch(/Will create "ClosedLoop CAPA workflow/);
     expect(writes.length).toBe(before);
+  });
+
+  it('when the project already has work items, creates only its own objects and asks an admin to switch', async () => {
+    const { site, deps, writes } = fakeSite();
+    await runAll(deps);
+    site.workflowResponse = workflowResponse([transition('31', 'Done', '10003')]);
+    site.issueCount = 3;
+    const r = await runStep('workflow', { apply: true }, deps);
+    expect(r.status).toBe('attention');
+    expect(r.detail).toMatch(/Switch scheme/);
+    expect(writes.some((w) => w[0] === 'assignWorkflowScheme')).toBe(false);
+    // A second run reuses the workflow and scheme it made rather than making more.
+    const n = writes.length;
+    await runStep('workflow', { apply: true }, deps);
+    expect(writes.length).toBe(n);
   });
 
   it('says why a move found no transition, with what Jira offered', () => {

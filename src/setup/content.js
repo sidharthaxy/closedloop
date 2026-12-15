@@ -16,6 +16,8 @@ export const DESCRIPTIONS = {
   capa: `${MARK}. A corrective and preventive action for a defect signal on one station.`,
   training: `${MARK}. Training on a changed SOP for one shift, assigned to the shift supervisor.`,
   scheme: `${MARK}. Issue types of the ClosedLoop CAPA project.`,
+  workflow: `${MARK}. To Do, In Progress and Done, each reachable from any status. Done sets the resolution; leaving Done clears it.`,
+  workflowScheme: `${MARK}. Uses the ClosedLoop CAPA workflow for CAPAs and training tasks.`,
   space: `${MARK}. SOPs, shift briefs and audit packs for ClosedLoop CAPAs.`,
 };
 

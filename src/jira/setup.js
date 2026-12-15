@@ -5,7 +5,11 @@
 //   manage:jira-configuration POST project, POST issuetype, GET/POST issuetypescheme,
 //                             GET issuetypescheme/mapping, GET/PUT issuetypescheme/project,
 //                             PUT issuetypescheme/{id}/issuetype,
-//                             POST workflows (bulk get: the project's workflows, read only)
+//                             POST workflows (bulk get: the project's workflows, read only),
+//                             POST workflows/create, GET statuses/search, POST workflowscheme,
+//                             GET workflowscheme/{id}, GET/PUT workflowscheme/project
+//   read:jira-work            GET resolution/search
+// All need the Administer Jira global permission (a site or Jira admin; never an org admin).
 
 import api, { route } from '@forge/api';
 import { ApiError } from '../lib/apiError.js';
@@ -50,6 +54,77 @@ export const jiraSetupClient = {
       method: 'POST',
       what: 'read the CAPA project workflow',
       body: { projectAndIssueTypes: issueTypeIds.map((issueTypeId) => ({ projectId: String(projectId), issueTypeId: String(issueTypeId) })) },
+    });
+  },
+
+  /** Workflows by name (bulk get), to find ClosedLoop's own workflow again. Read only. */
+  async readWorkflowsByName(names) {
+    try {
+      return await call(route`/rest/api/3/workflows`, {
+        method: 'POST',
+        what: 'read workflows',
+        body: { workflowNames: names },
+      });
+    } catch (e) {
+      // An unknown name can come back as 400/404 rather than an empty list: not found either way.
+      if (e instanceof ApiError && [400, 404].includes(e.status)) return { workflows: [] };
+      throw e;
+    }
+  },
+
+  /** The site's global statuses (all pages), to reuse To Do / In Progress / Done. */
+  async listStatuses() {
+    const out = [];
+    let startAt = 0;
+    for (let page = 0; page < 20; page += 1) {
+      const r = await call(route`/rest/api/3/statuses/search?startAt=${startAt}&maxResults=${200}`, { what: 'list statuses' });
+      const values = r?.values ?? [];
+      out.push(...values);
+      if (r?.isLast !== false || !values.length) break;
+      startAt += values.length;
+    }
+    return out;
+  },
+
+  async listResolutions() {
+    const r = await call(route`/rest/api/3/resolution/search?maxResults=${100}`, { what: 'list resolutions' });
+    return r?.values ?? [];
+  },
+
+  async createWorkflow(body) {
+    return call(route`/rest/api/3/workflows/create`, { method: 'POST', what: 'create workflow', body });
+  },
+
+  async getWorkflowScheme(id) {
+    return call(route`/rest/api/3/workflowscheme/${String(id)}`, { allow404: true, what: 'read workflow scheme' });
+  },
+
+  async createWorkflowScheme({ name, description, workflowName, issueTypeIds }) {
+    return call(route`/rest/api/3/workflowscheme`, {
+      method: 'POST',
+      what: 'create workflow scheme',
+      body: {
+        name,
+        description,
+        defaultWorkflow: workflowName,
+        issueTypeMappings: Object.fromEntries(issueTypeIds.map((id) => [String(id), workflowName])),
+      },
+    });
+  },
+
+  /** The workflow scheme the project uses: { id, name, description } or null. */
+  async getProjectWorkflowScheme(projectId) {
+    const r = await call(route`/rest/api/3/workflowscheme/project?projectId=${String(projectId)}`, { what: 'read project workflow scheme' });
+    const s = r?.values?.[0]?.workflowScheme;
+    return s ? { id: String(s.id), name: s.name, description: s.description ?? '' } : null;
+  },
+
+  /** Jira does this only while the project has no work items (a fresh install). */
+  async assignWorkflowScheme(schemeId, projectId) {
+    await call(route`/rest/api/3/workflowscheme/project`, {
+      method: 'PUT',
+      what: 'assign workflow scheme',
+      body: { projectId: String(projectId), workflowSchemeId: String(schemeId) },
     });
   },
 
