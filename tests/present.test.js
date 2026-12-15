@@ -148,14 +148,30 @@ describe('demo', () => {
     expect(demoSteps(later).map((s) => s.done)).toEqual([true, true, true, true, true, true]);
     expect(demoSteps({ ...base, factory: { status: 'RUNNING', storyKey: null } })[0].done).toBe(false);
   });
-  it('cards leave out CAPAs proven and closed before today', () => {
+  it('cards leave out demo CAPAs proven and closed before today', () => {
+    const d = { demo: true, batchId: 'b1' };
     const capas = [
-      capa({ issueKey: 'CAPA-2', effectiveDate: '2026-06-01', stage: 'CLOSED', outcome: 'FIXED', closedOn: '2026-08-30' }),
-      capa({ issueKey: 'CAPA-3', effectiveDate: '2026-12-14', stage: 'CLOSED', outcome: 'FIXED', closedOn: '2027-03-14' }),
+      capa({ ...d, issueKey: 'CAPA-2', effectiveDate: '2026-06-01', stage: 'CLOSED', outcome: 'FIXED', closedOn: '2026-08-30' }),
+      capa({ ...d, issueKey: 'CAPA-3', effectiveDate: '2026-12-14', stage: 'CLOSED', outcome: 'FIXED', closedOn: '2027-03-14' }),
     ];
     const v = new Map([['CAPA-2', verdict({ capaKey: 'CAPA-2', verdict: 'FIXED' })], ['CAPA-3', verdict({ capaKey: 'CAPA-3', verdict: 'FIXED' })]]);
-    expect(demoCards(capas, v, '2026-12-14').map((c) => c.key)).toEqual(['CAPA-3']);
-    expect(demoCards(capas, v).map((c) => c.key)).toEqual(['CAPA-2', 'CAPA-3']);
+    expect(demoCards(capas, v, '2026-12-14', { demoBatchId: 'b1' }).map((c) => c.key)).toEqual(['CAPA-3']);
+    expect(demoCards(capas, v, null, { demoBatchId: 'b1' }).map((c) => c.key)).toEqual(['CAPA-2', 'CAPA-3']);
+  });
+  it('cards list the current demo batch and open real CAPAs, never an old closed fixture (M8: CAPA-2)', () => {
+    const capas = [
+      // The L9 fixture CAPA closed FIXED by an earlier slider run, on a simulated date after today.
+      capa({ issueKey: 'CAPA-2', effectiveDate: '2026-09-01', stage: 'CLOSED', outcome: 'FIXED', closedOn: '2026-12-30' }),
+      capa({ issueKey: 'CAPA-4', effectiveDate: '2026-11-02', stage: 'CLOSED_MANUAL' }),
+      capa({ issueKey: 'CAPA-5', effectiveDate: '2026-12-01', stage: 'VERIFY' }), // real and open
+      capa({ issueKey: 'CAPA-9', effectiveDate: '2026-12-01', stage: 'VERIFY', demo: true, batchId: 'old' }), // earlier demo batch
+      capa({ issueKey: 'CAPA-28', effectiveDate: '2026-12-15', stage: 'VERIFY', demo: true, batchId: 'now' }),
+      capa({ issueKey: 'CAPA-25', effectiveDate: '2026-10-01', stage: 'CLOSED_MANUAL', demo: true, batchId: 'now' }),
+    ];
+    const v = new Map(capas.map((c) => [c.issueKey, verdict({ capaKey: c.issueKey })]));
+    expect(demoCards(capas, v, '2026-12-15', { demoBatchId: 'now' }).map((c) => c.key)).toEqual(['CAPA-25', 'CAPA-28', 'CAPA-5']);
+    // No demo loaded (or removed): only open real CAPAs.
+    expect(demoCards(capas, v, '2026-12-15').map((c) => c.key)).toEqual(['CAPA-5']);
   });
   it('cards show only CAPAs on a clock', () => {
     const capas = [capa(), capa({ issueKey: 'CAPA-2', effectiveDate: '2027-01-04', stage: 'VERIFY' })];

@@ -115,7 +115,7 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
       day: daysBetween(origin, simDate ?? today),
       steps: demoSteps({ factory, capas, verdicts, sopChanges, proposals }),
       factory: publicDemoState(factory),
-      cards: demoCards(capas, lastVerdicts(capas, verdicts), today),
+      cards: demoCards(capas, lastVerdicts(capas, verdicts), today, { demoBatchId: factory?.batchId ?? null }),
       verdicts: verdicts.slice(0, 20),
       run: await readJson(RUN_KEY),
       fixture: await readJson('fixture.lastRun'),

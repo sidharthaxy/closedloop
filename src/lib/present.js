@@ -270,11 +270,20 @@ export function demoSteps({ factory, capas, verdicts, sopChanges, proposals = []
 /**
  * The CAPA cards next to the slider: every CAPA that is being proven or was proven, with what the
  * latest check said. lastVerdicts: Map(key -> latest verdict of its current clock).
+ * Only the current demo batch (demoBatchId) and real CAPAs still open: never an earlier demo batch,
+ * nor a real CAPA already closed (an old fixture closed by an earlier slider run).
  */
-export function demoCards(capas, lastVerdicts, today = null) {
+const CLOSED_STAGES = new Set(['CLOSED', 'CLOSED_MANUAL']);
+export function onSliderBoard(c, demoBatchId = null) {
+  if (c.demo) return Boolean(demoBatchId) && c.batchId === demoBatchId;
+  return !CLOSED_STAGES.has(c.stage);
+}
+
+export function demoCards(capas, lastVerdicts, today = null, { demoBatchId = null } = {}) {
   return capas
     .filter((c) => c.effectiveDate || lastVerdicts.get(c.issueKey) || ['VERIFY', 'WAIT', 'CLOSED_MANUAL'].includes(c.stage))
     .filter((c) => c.stage !== 'UNDONE' && c.stage !== 'DELETED')
+    .filter((c) => onSliderBoard(c, demoBatchId))
     // Proven and closed before today (the plant's history): on the scorecard, not next to the slider.
     .filter((c) => !(today && c.stage === 'CLOSED' && c.closedOn && c.closedOn < today))
     .map((c) => {
