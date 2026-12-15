@@ -71,11 +71,21 @@ export const mentionsOperatorId = (text) => OPERATOR_ID.test(String(text ?? ''))
 
 // The agent's own instructions stay internal: no "Rule 9", "per my instructions", "system prompt",
 // and no action error codes or result field names in text people read (Jira comments, SOP drafts).
+// Plant words that are not the agent talking about itself: control-chart and detection rules, and
+// work (assembly, operating, safety…) instructions.
+const CHART_RULE = '(?:Electric|WE|Nelson|SPC|p-chart|control-chart|chart|detection|run|trend)';
+const WORK_INSTRUCTION = '(?:work|assembly|operating|operator|written|safety|installation|fitting|torque|label|drawing|supplier|SOP)';
 const INTERNAL_REFS = [
   // "Rule 9", "rule #3"; not the named control-chart rule sets ("Western Electric rules 1 to 3").
-  /(?<!(?:Electric|WE|Nelson|SPC|p-chart|control-chart|chart)\s)\brules?\s*(?:no\.?\s*|number\s*|#\s*)?\d+\b/i,
-  /\b(?:my|the agent'?s|these|system|internal)\s+(?:instructions|prompt|guidelines|rules)\b/i,
+  new RegExp(`(?<!${CHART_RULE}\\s)\\brules?\\s*(?:no\\.?\\s*|number\\s*|#\\s*)?\\d+\\b`, 'i'),
+  /\b(?:my|our|the agent'?s|these|system|internal)\s+(?:instructions|prompt|guidelines|rules|directives|programming)\b/i,
   /\bsystem\s+prompt\b/i,
+  // "I'm required to…", "I am not allowed to…", "I was instructed…", "per the rules".
+  /\bI(?:'m|\s+am|\s+was|’m)\s+(?:required|instructed|not\s+allowed|not\s+permitted|programmed|told)\b/i,
+  /\b(?:per|under|against|by)\s+(?:the\s+|my\s+)?rules?\b/i,
+  // Bare "instructions" / "rule(s)" outside the plant terms above.
+  new RegExp(`(?<!${WORK_INSTRUCTION}\\s)\\binstructions?\\b`, 'i'),
+  new RegExp(`(?<!${CHART_RULE}\\s)\\brules?\\b(?!\\s*(?:\\d|of thumb))`, 'i'),
   /\b(?:METHOD_FIRST|UNSOURCED_NUMBER|NAMES_A_PERSON|CAUSE_ALREADY_TRIED|BLAME_ONLY|SYSTEMIC_CAUSE_REQUIRED|UNKNOWN_EVIDENCE)\b/,
   /\b(?:defectCheck|hasCheck|lowVolume|watchOnly|includeWatch|includeLowVolume|evidenceIds|sopStepCheck|rejectReason)\b/,
 ];
