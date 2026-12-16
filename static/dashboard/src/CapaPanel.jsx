@@ -360,7 +360,6 @@ function CloseCard({ close, onChanged }) {
               <Small key={`${p.basis}-${p.decidedOn}`}>
                 {p.url ? <LinkButton onClick={() => router.open(p.url)}>{p.title}</LinkButton>
                   : <span>{p.basis === 'MANAGER' ? 'Closed without proof' : 'FIXED'} on {dateText(p.decidedOn)}: the page is being written…</span>}
-                {p.basis === 'MANAGER' && p.url && <span className="cl-danger"> · closed without proof</span>}
               </Small>
             ))}
           </Stack>

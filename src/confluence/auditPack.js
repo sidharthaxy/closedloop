@@ -62,8 +62,8 @@ export function auditPackStorage(c) {
   out.push(h(2, 'Root cause'));
   if (c.cause) {
     out.push(p(`Category: ${CATEGORIES[c.cause.category] ?? c.cause.category}.`));
-    out.push(p(`Systemic cause: ${c.cause.systemicCause ?? 'none recorded'}.`));
-    out.push(p(c.cause.source === 'proposal' ? 'Proposed by the ClosedLoop agent and accepted with the SOP change.' : 'Recorded on the CAPA.'));
+    out.push(p(`Systemic cause: ${c.cause.systemicCause ? String(c.cause.systemicCause).trim().replace(/[.\s]+$/, '') : 'none recorded'}.`));
+    out.push(p(c.cause.source === 'proposal' ? 'Proposed by the ClosedLoop agent (Rovo) and confirmed by the person who asked.' : 'Recorded on the CAPA.'));
   } else {
     out.push(p('No root cause was recorded.'));
   }

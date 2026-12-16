@@ -272,7 +272,7 @@ function PeopleCard({ kind, flow, disabled, onTemplate }) {
  */
 function DataSource({ summary }) {
   const demoRows = summary?.productionDemo ?? 0;
-  const csvRows = summary?.productionCsv ?? 0;
+  const csvRows = Math.max(0, (summary?.productionAll ?? 0) - demoRows);
   return (
     <Section title="Where the data comes from" subtitle="The demo factory, the dataset it is modelled on, and how its station names map onto lines and stations.">
       <Card>

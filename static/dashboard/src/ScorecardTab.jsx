@@ -14,15 +14,16 @@ const HELD = 'var(--ds-background-success-bold, #22A06B)';
 const FAILED = 'var(--ds-background-danger-bold, #C9372C)';
 
 /** A number that opens the CAPAs behind it. */
-function Count({ n, keys, info, tone, label, open, onOpen }) {
+function Count({ n, keys, tone, label, onOpen }) {
   const cls = tone === 'held' ? 'cl-success' : tone === 'failed' ? 'cl-danger' : '';
   if (!keys?.length) return <span className={`cl-strong ${cls}`}>{n ?? 0}</span>;
-  return (
-    <span>
-      <LinkButton onClick={onOpen}><span className={`cl-strong ${cls}`} aria-label={`${n} ${label}: show the CAPAs`}>{n}</span></LinkButton>
-      {open && <KeyList keys={keys} info={info} />}
-    </span>
-  );
+  return <LinkButton onClick={onOpen}><span className={`cl-strong ${cls}`} aria-label={`${n} ${label}: show the CAPAs`}>{n}</span></LinkButton>;
+}
+
+/** The list behind whichever number of this line is open, shown under the line. */
+function OpenList({ open, lists, info }) {
+  const keys = lists[open];
+  return keys?.length ? <KeyList keys={keys} info={info} /> : null;
 }
 
 function KeyList({ keys, info }) {
@@ -84,6 +85,7 @@ export default function ScorecardTab() {
                   <Count n={data.failed.count} keys={data.failed.keys} info={info} tone="failed" label="failed" open={open === 'failed'} onOpen={toggle('failed')} /> failed and reopened
                 </Small>
               </Row>
+              <OpenList open={open} lists={{ held: data.held.keys, failed: data.failed.keys }} info={info} />
             </>
           )}
           <Small faint>
@@ -108,6 +110,7 @@ export default function ScorecardTab() {
                     </Small>
                   </Row>
                   <Bar held={r.held.length} failed={r.failed.length} />
+                  <OpenList open={open} lists={{ [`h-${r.category}`]: r.held, [`f-${r.category}`]: r.failed }} info={info} />
                 </Stack>
               ))}
             </Stack>
@@ -127,6 +130,7 @@ export default function ScorecardTab() {
               {' · '}
               <Count n={oe.checking.length} keys={oe.checking} info={info} label="still being checked" open={open === 'oe-c'} onOpen={toggle('oe-c')} /> still being checked
             </Small>
+            <OpenList open={open} lists={{ 'oe-f': oe.failed, 'oe-h': oe.held, 'oe-c': oe.checking }} info={info} />
           </Stack>
         </Card>
         <Card>

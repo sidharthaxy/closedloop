@@ -332,7 +332,7 @@ export default function DemoTab({ appState, refreshAppState }) {
                 <Notice tone="warn" title="Remove the demo data?">
                   <Stack gap="sm">
                     <P>
-                      This deletes the demo&apos;s CAPA and training issues in Jira, its SOP pages and shift briefs in Confluence,
+                      This deletes the demo&apos;s CAPA and training issues in Jira, its SOP pages, shift briefs and audit packs in Confluence,
                       every demo row, and the supervisors the demo set. The time slider goes back to today. Your own data stays.
                     </P>
                     <Row gap="sm">

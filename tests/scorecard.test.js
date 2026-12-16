@@ -48,3 +48,16 @@ describe('scorecard', () => {
     expect(scorecardView({ capas: [capa('CAPA-9', { stage: 'VERIFY' })], verdicts: [] }).sentence).toBe('No fix has reached its day-90 check yet.');
   });
 });
+
+import { verdictSentence } from '../src/lib/present.js';
+
+describe('slider card after a manager close', () => {
+  it('says closed without proof, not reopened', () => {
+    const capa = { stage: 'CLOSED_MANUAL', closedOn: '2027-03-15', effectiveDate: '2026-12-15', reopenCount: 1 };
+    expect(verdictSentence(capa, { checkpoint: 60, verdict: 'NOT_FIXED', asOf: '2027-02-13' }))
+      .toBe('Closed without proof by a manager on 2027-03-15, after a Not fixed check at day 60.');
+    // The demo's operator-error CAPA, closed by hand before its checks: the checks still speak.
+    expect(verdictSentence({ ...capa, closedOn: '2026-11-20', reopenCount: 0 }, { checkpoint: 30, verdict: 'HOLDING', asOf: '2027-01-14' }))
+      .toMatch(/^Close to normal/);
+  });
+});

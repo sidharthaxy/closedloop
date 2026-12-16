@@ -117,11 +117,17 @@ export const verdictBadge = (verdict) => VERDICT_BADGE[verdict ?? 'NONE'] ?? { t
  * One line on the Demo tab and the panel: what the latest check says and what happens next.
  * last: the latest verdict of the current clock, or null.
  */
+const VERDICT_WORD = { NOT_FIXED: 'Not fixed', INCONCLUSIVE: 'Not clear', NOT_ENOUGH_DATA: 'Not enough data', HOLDING: 'Holding' };
+
 export function verdictSentence(capa, last) {
   if (!capa.effectiveDate && !last) {
     return capa.eReason ? `The clock has not started: ${capa.eReason}` : 'The clock starts when the new SOP is live and 90% of the shift is trained.';
   }
   if (!last) return 'No check yet. The first one is at day 30.';
+  // A manager closed it without proof after its latest check (M9).
+  if (capa.stage === 'CLOSED_MANUAL' && capa.closedOn && capa.closedOn >= last.asOf && last.verdict !== 'FIXED') {
+    return `Closed without proof by a manager on ${capa.closedOn}, after a ${VERDICT_WORD[last.verdict] ?? last.verdict} check at day ${last.checkpoint}.`;
+  }
   const next = { 30: 60, 60: 90, 90: 120 }[last.checkpoint];
   switch (last.verdict) {
     case 'HOLDING': return `Close to normal so far. Next check at day ${next}.`;

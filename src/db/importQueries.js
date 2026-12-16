@@ -225,14 +225,15 @@ export async function upsertTraining(rows, batchId = null, demo = false) {
 
 // ---------- summary for the Data tab ----------
 
-export async function dataSummary() {
-  const one = async (query) => Number((await run(query)).rows[0].n);
+export async function dataSummary({ demoBatchId = null } = {}) {
+  const one = async (query, params = []) => Number((await run(query, params)).rows[0].n);
   return {
     lines: await one('SELECT COUNT(*) AS n FROM `lines`'),
     stations: await one('SELECT COUNT(*) AS n FROM stations'),
     productionCsv: await one("SELECT COUNT(*) AS n FROM production_weekly WHERE source = 'csv'"),
     productionAll: await one('SELECT COUNT(*) AS n FROM production_weekly'),
-    productionDemo: await one('SELECT COUNT(*) AS n FROM production_weekly WHERE demo = TRUE'),
+    // The demo factory's rows go through the real import: they carry the demo batch id (and some demo = TRUE).
+    productionDemo: await one('SELECT COUNT(*) AS n FROM production_weekly WHERE demo = TRUE OR batch_id = ?', [demoBatchId ?? '']),
     defectsCsv: await one("SELECT COUNT(*) AS n FROM defects_weekly WHERE source = 'csv'"),
     roster: await one('SELECT COUNT(*) AS n FROM roster'),
     sopTraining: await one('SELECT COUNT(*) AS n FROM sop_training'),

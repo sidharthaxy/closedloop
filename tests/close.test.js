@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { closeCapa, closeView } from '../src/capa/close.js';
-import { writePendingAuditPacks } from '../src/capa/auditPack.js';
+import { backfillFixedClosures, writePendingAuditPacks } from '../src/capa/auditPack.js';
 import { auditPackStorage, auditPackTitle } from '../src/confluence/auditPack.js';
 import { flagUnprovenClosures } from '../src/jobs/unproven.js';
 
@@ -27,7 +27,7 @@ function fakes({ capa = CAPA, proposals = [METHOD], verdicts = [], admin = true,
     claimAuditPack: async (id) => { const r = rows.find((x) => x.id === id); if (!r || r.status === 'DONE') return false; r.status = 'WRITING'; return true; },
     setAuditPage: async (id, f) => { Object.assign(rows.find((x) => x.id === id), f); log.push(['setAuditPage', f.status]); },
     pendingAuditPacks: async () => rows.filter((r) => ['PENDING', 'FAILED'].includes(r.status)),
-    allSopChanges: async () => [{ capaKey: 'CAPA-39', status: 'APPROVED', sopCode: 'SOP-L2-S32', baseVersion: 4, newVersion: 5, stepNo: 4, beforeText: 'Run until it clicks.', afterText: 'Run until it clicks at 25 ± 2 N·m.', publishedOn: '2026-12-15', decidedBy: 'acc-approver' }],
+    allSopChanges: async () => [{ capaKey: 'CAPA-39', status: 'APPROVED', sopCode: 'SOP-L2-S32', baseVersion: 1, newVersion: 5, stepNo: 4, beforeText: 'Run until it clicks.', afterText: 'Run until it clicks at 25 ± 2 N·m.', publishedOn: '2026-12-15', decidedBy: 'acc-approver' }],
     activeRosterByShift: async () => new Map([['B', ['OP-232201', 'OP-232202']]]),
     trainingOnVersion: async () => [{ operatorId: 'OP-232201', completedOn: '2026-12-15' }, { operatorId: 'OP-999999', completedOn: '2026-12-15' }],
   };
@@ -77,6 +77,9 @@ describe('closing a CAPA from the panel', () => {
     expect(html.indexOf('Closed without proof')).toBeLessThan(html.indexOf('The spike and the baseline'));
     expect(html).toContain('ac:name="warning"');
     expect(html).toContain('ri:account-id="acc-m"');
+    // SOP version before is the label (v4), not the Confluence page revision the draft came from (1).
+    expect(html).toMatch(/>v4</);
+    expect(html).not.toMatch(/>v1</);
     // Training records of the CAPA's own shift only, by operator id.
     expect(html).toContain('OP-232201');
     expect(html).not.toContain('OP-999999');
@@ -157,5 +160,25 @@ describe('the daily closed-without-proof check', () => {
     expect(props[0]).toEqual(['CAPA-36', { unproven: { flaggedOn: '2026-12-15', round: 0 } }]);
     expect(await flagUnprovenClosures('2026-12-16', deps)).toEqual([]);
     expect(comments).toHaveLength(1);
+  });
+});
+
+describe('audit packs for FIXED closes made before M9', () => {
+  it('records a closure for each CLOSED/FIXED CAPA without one, dated by its FIXED verdict, once', async () => {
+    const rows = [{ capaKey: 'CAPA-2', round: 0, basis: 'FIXED' }];
+    const db = {
+      loadCapas: async () => [
+        { issueKey: 'CAPA-1', stage: 'CLOSED', outcome: 'FIXED', reopenCount: 0, demo: true },
+        { issueKey: 'CAPA-2', stage: 'CLOSED', outcome: 'FIXED', reopenCount: 0 },
+        { issueKey: 'CAPA-3', stage: 'VERIFY', outcome: null, reopenCount: 0 },
+      ],
+      allClosures: async () => rows,
+      verdictsOf: async () => [{ checkpoint: 90, verdict: 'FIXED', asOf: '2026-09-27', simulated: false }],
+      proposalsOf: async () => [],
+      insertClosure: async (r) => rows.push(r),
+    };
+    expect(await backfillFixedClosures({ db })).toEqual(['CAPA-1']);
+    expect(rows[1]).toMatchObject({ id: 'fixed-CAPA-1-0', basis: 'FIXED', decidedOn: '2026-09-27', simulated: false, demo: true });
+    expect(await backfillFixedClosures({ db })).toEqual([]);
   });
 });

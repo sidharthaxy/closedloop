@@ -92,7 +92,7 @@ resolver.define('getDataOverview', async () => {
   return {
     formats,
     pending,
-    summary: await dataSummary(),
+    summary: await dataSummary({ demoBatchId: (await readJson('demo.state'))?.batchId ?? null }),
     imports: await listImports(10),
     detection: { lastRun: raw ? JSON.parse(raw) : null, signals: await recentSignals(30) },
     undo: await readJson('undo.lastRun'),

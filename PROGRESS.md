@@ -1005,8 +1005,41 @@ rules as Remove demo data. After that:
 3. Check that the reopened L2_S18 CAPA matches `resolution = Unresolved`, and re-run the agent and Hindi brief checks.
 No M9 work until Sidhartha says so.
 
-## M9 (in progress, 15 Dec 2026)
-- Built: Done close rule (jira:workflowValidator `capa-close-rule`, Preview but allowed in production; Setup installs it on ClosedLoop's own workflow), panel Close card (FIXED → Done; admin close without proof with systemic cause + reason), daily unproven-closure flag, Scorecard tab (from verdicts, every number lists its CAPAs), audit pack pages (FIXED and closed-without-proof, removed with demo data), Data tab Outside/Hosted credit and L#_S#_F# mapping.
-- Checked live: Part B 1–5 PASS; Setup re-run adds the close rule; Jira blocks moving CAPA-36 to Done; panel blocks it too.
-- Fixed after live check: manager = Administer Projects OR Jira admin (site admin lacked Administer Projects on CAPA); clearer message for reopened CAPAs.
-- Still to check live: manager close with reason + its audit pack, Scorecard numbers/links at day 90, audit packs for the 10 FIXED CAPAs, Remove demo data removes them.
+## M9: close rule, scorecard, audit packs (done 16 Dec 2026, dev 6.17.0)
+
+### What was built
+- **Close rule in Jira.** `jira:workflowValidator` `capa-close-rule` (a Preview module that Atlassian allows in production) on every transition into Done of ClosedLoop's own workflow. Setup installs it (new step "closeRule"); existing installs get it when Setup re-runs. It passes: the app's own account; a latest verdict FIXED (issue property); or a manager closure of the current round (systemic, reason of at least 30 characters). Training tasks are not affected.
+- **Close in the panel.** FIXED moves to Done. Without proof, only a project or Jira administrator can close, with a systemic cause of the current round and a written reason; "operator error" alone or a reason that blames a person is refused. Order of writes: SQL row, then property, then transition as the user (rolled back if Jira refuses), then comment, then audit pack.
+- **Daily flag.** Any CAPA in Done without a FIXED verdict or a manager closure of its round gets a comment and `closedloop.unproven`, once per round.
+- **Scorecard tab.** Plain sentence first, held/failed by root-cause category, operator-error closures on their own card, average days from detection to a proven fix. Computed from the verdicts table; every number opens its CAPAs. The Overview's "Fixes that held" uses the same count.
+- **Audit packs.** A page under "Audit packs" in QMS for each FIXED close and each manager close: spike and baseline, root cause, SOP versions with the step change, training (operator ids only), every verdict, the final decision. "Closed without proof" sits at the top in a warning panel. Written as the user from the panel or the Scorecard tab; FIXED closes made before M9 are backfilled. Linked from the panel; removed by Remove demo data and by Undo.
+- **Data tab.** Credits the outside competition dataset (Hosted), says the demo is synthetic, explains how L#_S#_F# maps to a line and a station, explains QC_FAIL, and counts rows in use. Nothing mentions ML.
+
+### How it was checked (dev site, demo loaded, slider at day 90)
+| Check | Result |
+|---|---|
+| Setup re-run adds the close rule | PASS |
+| Moving operator-error CAPA-36 to Done in Jira | PASS: blocked with ClosedLoop's message |
+| Closing it in the panel | PASS: blocked (first with no cause after the reopen; the server refuses too) |
+| Manager close with a reason (after the agent recorded a METHOD cause) | PASS: Done, resolution Done, comment, property; the validator let it through |
+| Its audit pack is flagged "Closed without proof" at the top | PASS |
+| Scorecard at day 90 | PASS: "10 of 11 fixes held", operator error 1 came back, 111 days on average; the lists name the right CAPAs |
+| Scorecard links open the issue | PARTIAL: the link calls router.open('/browse/KEY'), which the test browser blocks as a popup |
+| Audit packs exist for the 11 closed CAPAs | PASS (10 FIXED and 1 closed without proof) |
+| Remove demo data removes them | PASS: 13 issues, 8,965 rows and 15 pages deleted; the "Audit packs" page has no children |
+| Data tab credit and mapping | PASS |
+
+Tests: 281 passing. `forge lint`: no issues.
+
+### Fixed during the live check
+- A Jira admin without Administer Projects on CAPA was refused: the check now accepts either permission.
+- Audit packs showed the Confluence page revision as "SOP version before": now newVersion - 1.
+- "Accepted with the SOP change" was wrong for a cause with no change; fixed a double period.
+- Data tab counted demo rows as yours; the panel's "closed without proof" label appeared twice; the Scorecard's CAPA lists broke into the sentence; the slider card said "Reopened" after a manager close; the removal confirm text did not mention audit packs.
+
+### Known issues
+- The dev site still holds non-demo test imports from 12 Dec (`line_data_5000.csv`, `m4_*.csv`, `m4_week2_production.csv`). Part A only removed the undone ones. "Check test leftovers" on the Demo tab lists them.
+- In Past imports, the defects-file rows keep saying "Checking stations…" (an earlier display issue, not M9).
+
+### Next step
+- Reload the demo and run the whole story once more on a clean demo, then M10.

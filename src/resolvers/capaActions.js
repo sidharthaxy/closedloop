@@ -8,7 +8,7 @@ import {
 } from '../capa/approval.js';
 import { approvalDeps } from '../capa/approvalDeps.js';
 import { closeCapa } from '../capa/close.js';
-import { writePendingAuditPacks } from '../capa/auditPack.js';
+import { backfillFixedClosures, writePendingAuditPacks } from '../capa/auditPack.js';
 import { rosterShifts } from '../db/approvalQueries.js';
 import { getSetting, setSetting } from '../db/queries.js';
 import { loadConfig } from '../jobs/detect.js';
@@ -52,7 +52,8 @@ export function defineCapaResolvers(resolver, { pendingMigrations }) {
   // Audit pack pages waiting to be written, written now as the user who has ClosedLoop open.
   resolver.define('writeAuditPacks', async ({ context }) => {
     if (!context?.accountId || (await pendingMigrations()).length) return { written: [], failed: [], waiting: 0 };
-    return writePendingAuditPacks({ limit: 3 });
+    try { await backfillFixedClosures(); } catch (e) { console.error(`[audit] backfill: ${e.message}`); }
+    return writePendingAuditPacks({ limit: 5 });
   });
 
   // ---------- shift supervisors (Setup tab) ----------

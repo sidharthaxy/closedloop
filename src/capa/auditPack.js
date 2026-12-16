@@ -10,7 +10,7 @@
 import * as sqlDb from '../db/auditQueries.js';
 import { auditPackStorage, auditPackTitle } from '../confluence/auditPack.js';
 import { qmsSpace, sopClient } from '../confluence/sop.js';
-import { currentCause } from '../engine/closeRule.js';
+import { currentCause, latestVerdict } from '../engine/closeRule.js';
 
 export const auditDeps = () => ({ db: sqlDb, confluence: sopClient, space: qmsSpace, now: () => Date.now() });
 
@@ -22,6 +22,25 @@ export async function recordFixedClosure(capa, { decidedOn, simulated }, { db = 
     id: `fixed-${capa.issueKey}-${round}`, capaKey: capa.issueKey, round, basis: 'FIXED', decidedOn, decidedBy: null, reason: null,
     causeCategory: cause?.category ?? null, systemicCause: cause?.systemicCause ?? null, simulated, batchId: capa.batchId ?? null, demo: Boolean(capa.demo),
   });
+}
+
+/**
+ * CAPAs closed FIXED with no closure recorded for that round: closes made before audit packs existed
+ * (an install upgraded to M9). Records each one, dated by its FIXED verdict, so its pack gets written.
+ * Idempotent: a closure id is fixed-KEY-round.
+ */
+export async function backfillFixedClosures({ db = sqlDb } = {}) {
+  const [capas, closures] = await Promise.all([db.loadCapas(), db.allClosures()]);
+  const have = new Set(closures.map((c) => `${c.capaKey}#${c.round}`));
+  const added = [];
+  for (const capa of capas.filter((c) => c.stage === 'CLOSED' && c.outcome === 'FIXED')) {
+    if (have.has(`${capa.issueKey}#${Number(capa.reopenCount ?? 0)}`)) continue;
+    const last = latestVerdict(await db.verdictsOf(capa.issueKey));
+    if (last?.verdict !== 'FIXED') continue;
+    await recordFixedClosure(capa, { decidedOn: last.asOf, simulated: Boolean(last.simulated) }, { db });
+    added.push(capa.issueKey);
+  }
+  return added;
 }
 
 /** Everything one audit pack shows, from SQL. */
@@ -44,7 +63,9 @@ export async function auditPackData(closure, db = sqlDb) {
     spike: { start: capa.spikeStart, end: capa.spikeEnd, n: capa.spikeN, x: capa.spikeX },
     cause: closure.causeCategory ? { category: closure.causeCategory, systemicCause: closure.systemicCause, source: capa.rootCauseCategory === closure.causeCategory ? 'capa' : 'proposal' } : null,
     sopChanges: mine.map((c) => ({
-      sopCode: c.sopCode, baseVersion: c.baseVersion, newVersion: c.newVersion, stepNo: c.stepNo, before: c.beforeText, after: c.afterText,
+      // base_version is the Confluence page revision the draft was made from (the stale check), not the
+      // SOP's version label; each approved change raises the label by one.
+      sopCode: c.sopCode, baseVersion: c.newVersion ? c.newVersion - 1 : null, newVersion: c.newVersion, stepNo: c.stepNo, before: c.beforeText, after: c.afterText,
       publishedOn: c.publishedOn, decidedBy: c.decidedBy, history: !c.decidedBy,
     })),
     training,
