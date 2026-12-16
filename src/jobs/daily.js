@@ -5,6 +5,7 @@
 import { getAsOf } from '../lib/asOf.js';
 import { deleteStaleReceiving } from '../db/importQueries.js';
 import { enqueueJob } from './jobRunner.js';
+import { ensureSchema } from '../db/schema.js';
 import { runVerification } from './verify.js';
 
 const STALE_UPLOAD_MS = 24 * 3600_000;
@@ -17,7 +18,13 @@ export async function cleanStaleUploads({ now = () => new Date(), deleteStale = 
   return { before, ids };
 }
 
-export async function onDaily() {
+export async function onDaily({ ensure = ensureSchema } = {}) {
+  // An upgrade that added tables: queue the update and skip today's checks (tomorrow's run does them).
+  const schema = await ensure({ enqueue: enqueueJob, reason: 'daily' });
+  if (!schema.ready) {
+    console.log(`[daily] database update queued (${schema.pending.length} pending); checks skipped today`);
+    return { skipped: true };
+  }
   try {
     await cleanStaleUploads();
   } catch (e) {

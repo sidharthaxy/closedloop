@@ -1,7 +1,7 @@
 // Install and upgrade trigger (avi:forge:installed:app, avi:forge:upgraded:app): queue the setup
 // job so a fresh install has its tables without anyone pressing "Run setup". The trigger itself only
 // queues; migrations can take longer than a trigger may run. Upgrade events come only with a new
-// major version, so the Data tab also checks for pending migrations before an import.
+// major version, so every other entry point checks for pending migrations too (src/db/schema.js).
 
 import { enqueueJob } from './jobRunner.js';
 

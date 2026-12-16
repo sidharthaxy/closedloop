@@ -28,6 +28,7 @@ import { definePageResolvers } from './pages.js';
 import { defineCapaResolvers } from './capaActions.js';
 import { defineDemoResolvers } from './demo.js';
 import { DEV_ONLY_REFUSAL, isDev } from './devOnly.js';
+import { ensureSchema, guardResolver } from '../db/schema.js';
 import { defineMlScoreResolvers } from './mlScores.js';
 import { activeVersionWithRows } from '../db/mlScoreQueries.js';
 import { sliderOrigin } from '../lib/present.js';
@@ -43,7 +44,10 @@ import { doc } from '../jira/capaText.js';
 import { AGENT_FIXTURE_STATIONS, FIXTURE_SOP_TITLE, fixtureSopStorage } from '../demo/agentFixture.js';
 import { loadStations as loadStationsForFixture } from '../db/importQueries.js';
 
-const resolver = new Resolver();
+// Every resolver below waits for the schema (src/db/schema.js) except these, which handle a missing
+// schema themselves: the setup screens and the app shell.
+export const SCHEMA_EXEMPT = ['runSetup', 'getSetupStatus', 'getSetupSteps', 'runSetupStep', 'getAppState', 'getTourState', 'setTourStatus'];
+const resolver = guardResolver(new Resolver(), { exempt: SCHEMA_EXEMPT, enqueue: enqueueJob, ensure: ensureSchema });
 
 async function appliedMigrationNames() {
   try {
@@ -228,7 +232,13 @@ resolver.define('getAppState', async () => {
       origin = today;
     }
   }
-  return { simDate, today, asOf: simDate ?? today, origin, hasFix, isDev: isDev() };
+  const schema = await ensureSchema({ enqueue: enqueueJob, reason: 'getAppState' });
+  return {
+    simDate, today, asOf: simDate ?? today, origin, hasFix, isDev: isDev(),
+    // While migrations are pending the page shows "Updating the database" instead of the tabs.
+    // neverSetUp: a fresh install whose first setup has not finished; the Setup tab still opens.
+    updating: !schema.ready, neverSetUp: Boolean(schema.neverSetUp),
+  };
 });
 
 /** Time slider: sets settings.simDate and runs verification as of that date. */

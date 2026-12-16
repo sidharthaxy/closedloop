@@ -12,7 +12,8 @@ import DemoTab from './DemoTab.jsx';
 import SetupTab from './SetupTab.jsx';
 import { SpotlightManager } from '@atlaskit/onboarding';
 import { TourButton, TourSteps, useTour } from './Tour.jsx';
-import { Button, H1, Icon, Logo, P, Row, Stack, dateText, errorText } from './ui.jsx';
+import Spinner from '@atlaskit/spinner';
+import { Button, Card, H1, Icon, Logo, P, Row, Small, Stack, dateText, errorText } from './ui.jsx';
 
 const TABS = [
   { id: 'overview', label: 'Overview', Component: OverviewTab },
@@ -45,6 +46,21 @@ function SimulatedBanner({ appState, onBack, busy, error }) {
   );
 }
 
+/** While pending migrations run (about a minute after an install or upgrade): no tab meets a missing table. */
+function UpdatingDatabase() {
+  return (
+    <Card>
+      <Row gap="md">
+        <Spinner size="medium" label="Updating" />
+        <Stack gap="xs">
+          <P strong>Updating ClosedLoop's database</P>
+          <Small>This happens once after an install or upgrade and takes about a minute. The page continues by itself.</Small>
+        </Stack>
+      </Row>
+    </Card>
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState(() => Math.max(0, TABS.findIndex((t) => `#${t.id}` === window.location.hash)));
   const [appState, setAppState] = useState(null);
@@ -64,6 +80,13 @@ export default function App() {
     }
   }, []);
   useEffect(() => { refreshAppState(); }, [refreshAppState]);
+  // After an install or upgrade the database is updated first: wait for it, then load the tabs fresh.
+  const updating = Boolean(appState?.updating);
+  useEffect(() => {
+    if (!updating) return undefined;
+    const t = setTimeout(async () => { await refreshAppState(); setStamp((n) => n + 1); }, 5000);
+    return () => clearTimeout(t);
+  }, [updating, appState, refreshAppState]);
 
   // Links from elsewhere (the CAPA panel's "Set one in Setup") open a tab by path: /setup.
   useEffect(() => {
@@ -124,7 +147,9 @@ export default function App() {
           {TABS.map((t, i) => (
             <TabPanel key={t.id}>
               <div style={{ paddingTop: 24, width: '100%' }}>
-                {i === tab && <t.Component key={t.id === 'demo' ? 'demo' : stamp} appState={appState} refreshAppState={refreshAppState} go={go} />}
+                {i === tab && (updating ? <UpdatingDatabase /> : (
+                  <t.Component key={t.id === 'demo' ? 'demo' : stamp} appState={appState} refreshAppState={refreshAppState} go={go} />
+                ))}
               </div>
             </TabPanel>
           ))}

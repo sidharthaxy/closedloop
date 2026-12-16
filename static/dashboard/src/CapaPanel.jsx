@@ -405,6 +405,12 @@ export default function CapaPanel() {
     const t = setTimeout(load, POLL_MS);
     return () => clearTimeout(t);
   }, [data]);
+  // After an install or upgrade the database is updated first (about a minute): try again by itself.
+  useEffect(() => {
+    if (!data?.updating) return undefined;
+    const t = setTimeout(load, 8000);
+    return () => clearTimeout(t);
+  }, [data]);
   const checkAgain = async () => {
     started.current = Date.now();
     setSlow(null);
@@ -413,6 +419,7 @@ export default function CapaPanel() {
 
   if (error) return <Notice tone="danger" title="Could not load ClosedLoop">{error}</Notice>;
   if (!data) return <Spinner label="Loading" />;
+  if (data.updating) return <Notice tone="info" title="Updating ClosedLoop">ClosedLoop is updating its database after an install or upgrade. This takes about a minute; this panel continues by itself.</Notice>;
   if (data.error) return <Notice tone="info">{data.error}</Notice>;
   if (data.pending?.length) return <Notice tone="warn">ClosedLoop needs its setup run first: open the ClosedLoop page from the Apps menu.</Notice>;
   if (data.missing) return <Notice tone="info">ClosedLoop is not tracking {data.key}.</Notice>;

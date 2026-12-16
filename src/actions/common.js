@@ -6,7 +6,7 @@
 //   message } }, never a thrown exception, so the agent can tell the user what went wrong.
 // - Each action stops itself well under Rovo's 55 s action limit (ACTION_BUDGET_MS).
 
-import { listMigrations, pendingMigrations } from '../db/migrations.js';
+import { ensureSchema } from '../db/schema.js';
 import { getSimDate, todayUtc } from '../lib/asOf.js';
 
 export const ACTION_BUDGET_MS = 25_000;
@@ -19,13 +19,10 @@ export async function workingDate() {
   return { asOf: simDate ?? todayUtc(), simDate, today: todayUtc() };
 }
 
-async function notSetUp() {
-  try {
-    const applied = (await listMigrations()).map((m) => m.name);
-    return pendingMigrations(applied).length > 0;
-  } catch (e) {
-    return true; // no migrations table: Setup has never run
-  }
+/** The schema guard (src/db/schema.js): queues the database update when migrations are pending. */
+async function schemaState() {
+  const { enqueueJob } = await import('../jobs/jobRunner.js');
+  return ensureSchema({ enqueue: enqueueJob, reason: 'agent' });
 }
 
 /**
@@ -33,15 +30,19 @@ async function notSetUp() {
  * deps lets tests skip the database check and the clock.
  */
 export function action(name, fn, deps = {}) {
-  const check = deps.notSetUp ?? notSetUp;
+  const check = deps.schema ?? (deps.notSetUp ? async () => ((await deps.notSetUp()) ? { ready: false, neverSetUp: true } : { ready: true }) : schemaState);
   const budget = deps.budgetMs ?? ACTION_BUDGET_MS;
   return async (payload = {}, context = {}) => {
     const started = Date.now();
     const accountId = context?.principal?.accountId ?? null;
     let timer;
     try {
-      if (await check()) {
+      const schema = await check();
+      if (!schema.ready && schema.neverSetUp) {
         return fail('NOT_SET_UP', 'ClosedLoop is not set up on this site yet. Open ClosedLoop from the Apps menu, go to Setup and run it.');
+      }
+      if (!schema.ready) {
+        return fail('UPDATING', 'ClosedLoop is updating its database after an install or upgrade. Ask again in about a minute.');
       }
       const timeout = new Promise((resolve) => {
         timer = setTimeout(() => resolve(fail('TIMEOUT', `ClosedLoop took longer than ${budget / 1000} s to answer. Try again in a moment.`)), budget);

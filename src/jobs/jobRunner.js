@@ -3,6 +3,8 @@
 
 import { Queue } from '@forge/events';
 import { runSetupJob } from './runSetup.js';
+import { ensureSchema } from '../db/schema.js';
+import { runMigrations } from '../db/migrations.js';
 import { DETECTION_KINDS, importChunkJob, importFinishJob } from './importCsv.js';
 import { detectJob } from './detect.js';
 import { verifyBatchJob } from './verify.js';
@@ -50,6 +52,15 @@ export async function enqueueJob(type, data = {}) {
   return jobId;
 }
 
+/** Applies pending migrations; a no-op (one SELECT) when the schema is complete. */
+export async function migrateIfPending({ ensure = ensureSchema, migrate = runMigrations } = {}) {
+  const s = await ensure({});
+  if (s.ready) return [];
+  const applied = await migrate();
+  console.log(`[jobs] applied pending migrations before the job: ${JSON.stringify(applied)}`);
+  return applied;
+}
+
 export async function jobRunner(event) {
   const body = event?.body ?? {};
   const job = JOBS[body.type];
@@ -59,6 +70,9 @@ export async function jobRunner(event) {
   }
   // retryContext is only present when the queue retries an event.
   const retryCount = event?.retryContext?.retryCount ?? 0;
+  // A job may need a table a newer version added: apply pending migrations first (the queue may run
+  // DDL; the 'db' concurrency key keeps this from running beside another job or setup).
+  if (body.type !== 'setup') await migrateIfPending();
   // Errors propagate so Forge retries the event (jobs decide when to stop retrying).
   await job({ ...body, jobId: event?.jobId ?? null, retryCount });
 }

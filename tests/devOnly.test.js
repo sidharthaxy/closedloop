@@ -13,6 +13,8 @@ vi.mock('@forge/api', async (importOriginal) => {
   return { ...real, getAppContext: () => ({ environmentType, appAri: { appId: 'x' }, environmentAri: { environmentId: 'y' } }) };
 });
 
+vi.mock('../src/db/schema.js', async (importOriginal) => ({ ...(await importOriginal()), ensureSchema: async () => ({ ready: true }) }));
+
 const { DEV_ONLY_RESOLVERS, DEV_ONLY_REFUSAL } = await import('../src/resolvers/devOnly.js');
 await import('../src/resolvers/ui.js');
 
