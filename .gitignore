@@ -62,3 +62,10 @@ samples/
 
 # ML downloaded/generated raw datasets
 ml/data/
+
+# Python: local virtualenv, caches, and retrain.py's default output folder
+.venv/
+__pycache__/
+.pytest_cache/
+ml/out/
+!ml/samples/

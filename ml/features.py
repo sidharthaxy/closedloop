@@ -310,3 +310,23 @@ def compute_shap_values(
             vals = vals[:, :, 1]
         shap_sum += np.asarray(vals, dtype=np.float64)
     return shap_sum / len(models)
+
+
+def station_shap_shares(
+    shap_values: np.ndarray,
+    feature_names: list[str],
+    station_feature_map: dict[str, list[str]],
+    path_features: list[str],
+) -> tuple[dict[str, float], float]:
+    """Sum mean |SHAP| per station (path features excluded) and normalise to shares that sum to 1.
+
+    Returns (station -> share, path share of total |SHAP|). The same step as the notebook's Part 2.
+    """
+    feat_mean_abs = dict(zip(feature_names, np.mean(np.abs(shap_values), axis=0)))
+    raw = {st: float(sum(feat_mean_abs.get(c, 0.0) for c in cols)) for st, cols in station_feature_map.items()}
+    path_total = float(sum(feat_mean_abs.get(c, 0.0) for c in path_features))
+    total = float(sum(raw.values()))
+    if total <= 0:
+        raise ValueError("SHAP values are all zero: the model learned nothing from the station features.")
+    shares = {st: v / total for st, v in raw.items()}
+    return shares, path_total / (total + path_total)
