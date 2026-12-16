@@ -13,7 +13,7 @@
 // - Line data creates the lines and stations it names (L2_S32 -> line L2, station L2_S32).
 // - Defect codes break down a station-week-shift's total defects. They may not add up to more than
 //   that total (and so never more than its parts). Defects not broken down by code count as one code,
-//   QC_FAIL (also the only code in Outside-derived data).
+//   QC_FAIL (also the only code in pass/fail-only data).
 // - Operator IDs only: no names are stored. An ID has no spaces, so "Ravi Kumar" is rejected.
 
 import { isBlank, parseLine, splitLines, stripBom } from './csv.js';

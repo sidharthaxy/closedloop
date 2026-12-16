@@ -3,8 +3,7 @@
 // four CSV files through the real import code, runs real detection, records the plant's past
 // decisions and runs real verification.
 //
-// The data is synthetic, shaped like the Outside production line sample (lines and stations named
-// L<line>_S<station>, a few defects per thousand parts): the Outside rows themselves are not bundled.
+// The data is synthetic (lines and stations named L<line>_S<station>, a few defects per thousand parts).
 //
 // 3 lines, 25 stations, shifts A and B, 44 weeks up to the last full week plus 20 future weeks that
 // stay hidden until the time slider reaches them. Weekly counts repeat a small pattern whose mean is

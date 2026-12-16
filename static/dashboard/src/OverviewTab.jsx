@@ -165,7 +165,7 @@ export default function OverviewTab({ go }) {
       )}
       <Small faint>
         {data.stationCount} station{data.stationCount === 1 ? '' : 's'} checked · as of {dateText(data.asOf)}
-        {data.demo ? ' · demo data based on the outside competition dataset (Hosted)' : ''}
+        {data.demo ? ' · synthetic demo data' : ''}
       </Small>
     </Stack>
     </div>

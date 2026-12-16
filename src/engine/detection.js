@@ -126,7 +126,7 @@ export function selectBaseline(rows, { endBefore, weeks = 8, exclude = [] }) {
 
 /** Series code of a station-shift's total defect rate (all codes together). */
 export const TOTAL = '*';
-/** Defects with no defect code (CLAUDE.md: Outside-derived data, or line data without a breakdown). */
+/** Defects with no defect code (pass/fail-only data, or line data without a breakdown). */
 export const UNCODED = 'QC_FAIL';
 
 export const DETECTION_DEFAULTS = Object.freeze({

@@ -1,4 +1,4 @@
-// Turns ml/ml_station_scores.csv (the Hosted notebook's export) into src/demo/mlStationScores.js,
+// Turns ml/ml_station_scores.csv (the ML notebook's export) into src/demo/mlStationScores.js,
 // which the demo factory loads into ml_station_scores (tagged demo).
 // Columns: station_code, shap_share, model_mcc, rows_scored, trained_from, trained_to.
 // Usage: npm run ml:bundle

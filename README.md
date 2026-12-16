@@ -82,7 +82,7 @@ It ingests weekly production and defect data, detects true statistical spikes au
 A React + Atlassian Design System (ADS) Custom UI workspace (`jira:globalPage`) with six tabs:
 - **Overview:** Six-stage live pipeline (`Detected`, `Investigating`, `Fixing`, `Proving`, `Closed`, `Needs manager`), *Needs your attention* cards, interactive SVG p-chart rate chart with baseline band, and *Fixes that held* summary.
 - **Problems:** Full table of tracked CAPAs with stage, latest Day 30/60/90 check, and active `WATCH` signals.
-- **Data:** Two-step **Check files → Import** CSV workflow for Production (`line_data.csv`), Defect Breakdown (`defects.csv`), Roster (`roster.csv`), and Training (`training.csv`), with downloadable templates, Outside `L#_S#_F#` mapping guidance, error CSV export, and batch **Undo** (automatically cleans rows, dismisses orphaned signals, and closes batch-only CAPAs).
+- **Data:** Two-step **Check files → Import** CSV workflow for Production (`line_data.csv`), Defect Breakdown (`defects.csv`), Roster (`roster.csv`), and Training (`training.csv`), with downloadable templates, `L#_S#_F#` mapping guidance, error CSV export, and batch **Undo** (automatically cleans rows, dismisses orphaned signals, and closes batch-only CAPAs).
 - **Scorecard:** Live effectiveness metrics computed directly from `verdicts`—held vs. failed fixes by systemic root-cause category, `"operator error"` closures tracked separately, average days from detection to proven fix, and clickable CAPA key drilldowns.
 - **Demo:** One-click **Load demo factory** and **Remove demo data**, a 6-step interactive story checklist, and a **Move time forward** day slider (`Day 0` to `Day 120+`) that simulates future verification runs using the exact same production verdict engine.
 - **Setup:** 11-step idempotent provisioning checklist for Jira (`CAPA` project, `CAPA` & `Training task` issue types, custom `ClosedLoop CAPA workflow`, `capa-close-rule` workflow validator) and Confluence (`QMS` space, `SOPs`, `Shift briefs`, `Audit packs`, `SOP template`), Shift Supervisor assignment per line/shift, and Forge SQL migration status.
@@ -202,7 +202,7 @@ Once installed and set up, you can run the complete Codegeist demo story on any 
 
 1. Open **Apps → ClosedLoop → Setup** and click **Set up ClosedLoop** (wait for all 11 Jira/Confluence checks and SQL migrations to turn green).
 2. Switch to the **Demo** tab and click **Load demo factory**.
-   - Loads synthetic data modeled on the outside competition structure (3 lines, 25 stations, Shifts A & B, 44 past weeks + 20 future weeks hidden until the slider reaches them, 3 Confluence SOP pages, roster, and training records).
+   - Loads synthetic data (3 lines, 25 stations, Shifts A & B, 44 past weeks + 20 future weeks hidden until the slider reaches them, 3 Confluence SOP pages, roster, and training records).
    - Runs real import, detection, and verification: creates **9 historical `FIXED` CAPAs**, **1 `L2_S18` CAPA closed earlier as `"operator error"`**, and **1 open story CAPA on `L2_S32` Shift B (`TORQUE_LOW`)**.
 3. Open **Rovo Chat** and use the **ClosedLoop Quality Agent**:
    - Ask *"What is driving defects on Line 2 this month?"* → identifies `L2_S32` Shift B spiking (`TORQUE_LOW`).
@@ -322,7 +322,7 @@ npm run fixture:m4   # Generates the 20-week + Week-2 M4 detection fixture CSVs 
 npm run ml:bundle    # Bundles ml/ml_station_scores.csv (if present) into src/demo/mlStationScores.js for ML_SHAP ranking
 ```
 
-> **Note on Outside Dataset Compatibility:** ClosedLoop's demo factory and `L#_S#` naming convention are modeled on the **outside competition** dataset structure (`L3_S32_F3850` → station `L3_S32`, uncoded defects → `QC_FAIL`). No raw Outside Hosted rows are bundled in the repository; the demo factory generates 100% synthetic data through the real import, detection, and verification pipelines.
+> **Note on the demo data:** the demo factory's data is 100% synthetic. Station codes follow the common `L#_S#_F#` convention (`L3_S32_F3850` → station `L3_S32`), and defects without a type import as `QC_FAIL`. It goes through the real import, detection and verification pipelines.
 
 ---
 

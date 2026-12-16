@@ -46,7 +46,7 @@ export const LOAD_PHASES = [
   { id: 'detect', label: 'Detection over 44 weeks of line data' },
   { id: 'history', label: 'The plant’s past decisions on those CAPAs' },
   { id: 'verify', label: 'Day 30, 60 and 90 checks of the past fixes' },
-  { id: 'finish', label: 'Shift supervisors and ML scores' },
+  { id: 'finish', label: 'Shift supervisors and station scores' },
 ];
 const NEXT = { import: 'detect', detect: 'history', history: 'verify', verify: 'finish', finish: null };
 
