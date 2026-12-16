@@ -116,7 +116,7 @@ button, input, select, textarea { font-family: inherit; }
   display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-radius: var(--cl-radius);
   background: var(--ds-background-warning, #FFF5DB); color: var(--ds-text, #292A2E);
 }
-.cl-sim-icon { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ds-background-warning-bold, #FBC828); flex: 0 0 auto; }
+.cl-sim-icon { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ds-background-warning-bold, #FBC828); color: var(--ds-icon-warning-inverse, #292A2E); flex: 0 0 auto; }
 .cl-tabs { margin-top: 4px; }
 
 /* ---------- stage pipeline ---------- */

@@ -54,6 +54,8 @@ export async function deleteOne({ versionId, accountId }, deps) {
 
 /** What the card shows: the scores in use, every version, the last changes and the switch back. */
 export async function cardState({ accountId }, deps) {
+  // The admin check (a Jira call) needs nothing else: start it now, alongside the database reads.
+  const admin = accountId ? deps.isAdmin().catch(() => false) : Promise.resolve(false);
   const [all, events, demo] = await Promise.all([deps.db.listVersions({ includeDeleted: true }), deps.db.listEvents(10), deps.db.demoScoresSummary()]);
   const versions = all.filter((v) => !v.deleted);
   const ids = [...new Set([...all.map((v) => v.uploadedBy), ...events.map((e) => e.accountId)])];
@@ -87,6 +89,6 @@ export async function cardState({ accountId }, deps) {
       mcc: e.versionId ? r2(all.find((v) => v.id === e.versionId)?.mcc) : null,
     })),
     switchBack: back,
-    canSwitch: accountId ? await deps.isAdmin() : false,
+    canSwitch: await admin,
   };
 }

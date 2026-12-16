@@ -59,7 +59,7 @@ export const STAGES = Object.freeze([
   { id: 'FIXING', label: 'Fixing', hint: 'SOP change and training' },
   { id: 'PROVING', label: 'Proving', hint: 'Checked at day 30, 60, 90' },
   { id: 'CLOSED', label: 'Closed', hint: 'Fix proven by data' },
-  { id: 'MANAGER', label: 'Needs a manager', hint: 'Reopened twice or unclear' },
+  { id: 'MANAGER', label: 'Needs a manager', hint: 'Reopened twice, or no answer by day 120' },
 ]);
 
 /**

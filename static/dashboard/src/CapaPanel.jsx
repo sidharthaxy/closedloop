@@ -115,7 +115,7 @@ function NumberCard({ label, value, sub, tone }) {
         <span className={`cl-small ${danger ? 'cl-danger' : 'cl-muted'}`}>{label}</span>
         <Row gap="xs" baseline>
           <span className={`cl-metric-sm ${danger ? 'cl-danger' : value ? '' : 'cl-faint'}`}>{value ?? 'Not yet'}</span>
-          {value && <span className={`cl-small ${danger ? 'cl-danger' : 'cl-muted'}`}>per 100</span>}
+          {value && <span className={`cl-small ${danger ? 'cl-danger' : 'cl-muted'}`}>per 100 parts</span>}
         </Row>
         <span className={`cl-small ${danger ? 'cl-danger' : 'cl-faint'}`}>{sub ?? '–'}</span>
       </Stack>
