@@ -287,7 +287,8 @@ function PeopleCard({ kind, flow, disabled, onTemplate }) {
 
 /**
  * Where the data comes from (guide 6.x Data panel): the demo data is synthetic, how L#_S#_F# station
- * names map to a line and a station, QC_FAIL, and how many rows are in use.
+ * names map to a line and a station, QC_FAIL, the ML credit when station scores are loaded
+ * (wording from the resolver, src/lib/mlCredit.js), and how many rows are in use.
  */
 function DataSource({ summary }) {
   const demoRows = summary?.productionDemo ?? 0;
@@ -314,6 +315,12 @@ function DataSource({ summary }) {
               code <code className="cl-code">QC_FAIL</code>.
             </Small>
           </Stack>
+          {summary?.mlCredit && (
+            <Stack gap="xs">
+              <P strong>Station scores</P>
+              <Small>{summary.mlCredit}</Small>
+            </Stack>
+          )}
           <Small faint>
             Rows in use: {fmt(demoRows)} station-week-shift row{demoRows === 1 ? '' : 's'} from the demo factory · {fmt(csvRows)} from your imported files.
           </Small>

@@ -229,8 +229,9 @@ describe('action results', () => {
     const ml = [{ stationId: 's36', shapShare: 0.4, modelMcc: 0.312, rowsScored: 1183747, trainedFrom: '2026-01-01', trainedTo: '2026-06-30' }];
     const r = rankStations({ line: 'L2', from: '2026-11-16', to: '2026-12-07', stations, now, prev, defects, ml, asOf: TODAY });
     expect(r.method).toBe('ML_SHAP');
-    expect(r.model).toEqual({ mcc: 0.31, rowsScored: 1183747, trainedFrom: '2026-01-01', trainedTo: '2026-06-30' });
-    expect(r.methodNote).toMatch(/not what caused/);
+    expect(r.model).toEqual({ kind: 'LightGBM with SHAP', trainedOn: "this plant's part data", mcc: 0.31, rowsScored: 1183747, trainedFrom: '2026-01-01', trainedTo: '2026-06-30' });
+    expect(r.methodNote).toMatch(/MCC 0\.31/);
+    expect(r.methodNote).toMatch(/where to look, not why/);
   });
 
   it('leaves out stations and signals with fewer than 5 bad parts expected, unless asked', () => {

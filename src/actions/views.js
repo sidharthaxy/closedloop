@@ -3,6 +3,7 @@
 // each number came from (evidence ids, src/engine/evidence.js). Never operator names: operators
 // appear only as counts.
 
+import { ML_TRAINED_ON, mlRankingNote } from '../lib/mlCredit.js';
 import { defectLabel, headline, isoWeek, problemStage, stationLabel, verdictBadge, verdictSentence } from '../lib/present.js';
 import { evidenceId } from '../engine/evidence.js';
 import { isHumanCategory } from '../engine/rootCause.js';
@@ -108,13 +109,13 @@ export function rankStations({ line, from, to, stations, now, prev, defects, ml,
       .map((m) => ({ m, r: rows.find((x) => x.station === codeOf.get(m.stationId)) ?? null }))
       .filter(({ r }) => keep(r))
       .map(({ m, r }, i) => ({
-        rank: i + 1, station: codeOf.get(m.stationId), where: stationLabel(codeOf.get(m.stationId)), shapShare: round2(m.shapShare), failureRate: r, evidenceId: evidenceId.ml(codeOf.get(m.stationId)),
+        rank: i + 1, station: codeOf.get(m.stationId), where: stationLabel(codeOf.get(m.stationId)), shapShare: round2(m.shapShare), shapSharePercent: round2(m.shapShare * 100), failureRate: r, evidenceId: evidenceId.ml(codeOf.get(m.stationId)),
       }));
     return {
       ...base,
       method: 'ML_SHAP',
-      methodNote: 'Ranked by the ML model\'s SHAP share. Scores show where to look, not what caused the failure.',
-      model: { mcc: round2(model.modelMcc), rowsScored: model.rowsScored, trainedFrom: model.trainedFrom, trainedTo: model.trainedTo },
+      methodNote: mlRankingNote(round2(model.modelMcc)),
+      model: { kind: 'LightGBM with SHAP', trainedOn: ML_TRAINED_ON, mcc: round2(model.modelMcc), rowsScored: model.rowsScored, trainedFrom: model.trainedFrom, trainedTo: model.trainedTo },
       ranked,
       notScoredByMl: rows.filter((r) => keep(r) && !stations.some((s) => s.code === r.station && shap.has(s.id))).map((r) => r.station),
       lowVolume,

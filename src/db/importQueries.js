@@ -255,6 +255,8 @@ export async function dataSummary({ demoBatchId = null } = {}) {
     defectsCsv: await one("SELECT COUNT(*) AS n FROM defects_weekly WHERE source = 'csv'"),
     roster: await one('SELECT COUNT(*) AS n FROM roster'),
     sopTraining: await one('SELECT COUNT(*) AS n FROM sop_training'),
+    // Station scores only: the per-part scores are never loaded (their risks span 0.33-0.35, too narrow to rank).
+    mlStations: await one('SELECT COUNT(*) AS n FROM ml_station_scores'),
   };
 }
 

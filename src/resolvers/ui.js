@@ -19,6 +19,7 @@ import { confluenceSetupClient } from '../confluence/setup.js';
 import { getSimDate, isIsoDate, setSimDate, todayUtc } from '../lib/asOf.js';
 import { RUN_KEY, runVerification } from '../jobs/verify.js';
 import { onDaily } from '../jobs/daily.js';
+import { mlCredit } from '../lib/mlCredit.js';
 import { loadCapas } from '../db/detectionQueries.js';
 import { recentVerdicts } from '../db/verificationQueries.js';
 import { auditPagesOfBatch, briefPagesOfBatch, importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
@@ -92,10 +93,11 @@ resolver.define('getDataOverview', async () => {
   }));
   if (pending.length) return { formats, pending, summary: null, imports: [], detection: null };
   const raw = await getSetting('detection.lastRun');
+  const summary = await dataSummary({ demoBatchId: (await readJson('demo.state'))?.batchId ?? null });
   return {
     formats,
     pending,
-    summary: await dataSummary({ demoBatchId: (await readJson('demo.state'))?.batchId ?? null }),
+    summary: { ...summary, mlCredit: mlCredit(summary.mlStations) },
     imports: await listImports(10),
     detection: { lastRun: raw ? JSON.parse(raw) : null, signals: await recentSignals(30) },
     undo: await readJson('undo.lastRun'),
