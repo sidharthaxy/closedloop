@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClosedLoop M10 walkthrough</title>
+<meta name="claude:search" content="A test report for the ClosedLoop Jira app: a numbered checklist of every click in a full demo walkthrough, each marked pass or fail, with screenshots of every tab in light and dark theme. Includes load timings, narrow-window checks, known issues and the links to click on the Scorecard. Reads like a QA sign-off sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e6ecec);--mute:light-dark(#5a6168,#9aa7a9);--rule:light-dark(#dfe2e4,#24302f);--teal:light-dark(#0b5d63,#5cc3c9);--panel:light-dark(#f4f6f6,#131d1f);--fail:light-dark(#a3261b,#ff8a7d);--warn:light-dark(#8a5a00,#e8b54a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}html{scroll-padding-top:72px}
+main{max-width:1240px;margin:0 auto;padding:0 20px 64px}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,32px);margin:56px 0 12px}
+h3{font-size:17px;margin:0 0 6px}
+p{max-width:70ch}
+a{color:var(--teal)}a:focus-visible,button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+header{border-bottom:1px solid var(--rule);padding:40px 0 28px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;align-items:end}
+.lede{font-size:18px;color:var(--mute);margin:14px 0 0}
+.figs{border-left:1px solid var(--rule);padding-left:24px;display:grid;gap:14px}
+.fig b{display:block;font-family:"Libre Caslon Text",serif;font-size:38px;font-weight:400;line-height:1;color:var(--teal)}
+.fig span{font-size:14px;color:var(--mute)}
+nav.scroll{display:flex;gap:20px;padding:14px 0;border-bottom:1px solid var(--rule);white-space:nowrap;font-size:14px}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:2}}
+.hero{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;margin-top:32px}
+.hero img{width:100%;border:1px solid var(--rule);border-radius:6px;display:block}
+.cap{font-size:13px;color:var(--mute);margin-top:6px}
+.links{display:grid;gap:16px;align-content:start}
+.links ol{margin:0;padding-left:20px}.links li{margin-bottom:10px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mute);border-bottom:1px solid var(--ink);padding:8px 10px}
+td{border-bottom:1px solid var(--rule);padding:10px;vertical-align:top}
+td:first-child{color:var(--mute);width:3em;font-variant-numeric:tabular-nums}
+.r{font-weight:600;white-space:nowrap}.r.pass{color:var(--teal)}.r.fail{color:var(--fail)}.r.note{color:var(--warn)}
+.sec td{background:var(--panel);font-weight:600;color:var(--ink)}
+.toggle{display:flex;gap:8px;margin:8px 0 16px}
+.toggle button{font:inherit;font-size:15px;padding:10px 18px;min-height:44px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer}
+.toggle button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:24px}
+.gal figure{margin:0}.gal img{width:100%;display:block;border:1px solid var(--rule);border-radius:6px}
+.gal figcaption{font-size:14px;margin-top:6px}
+.bars{display:grid;gap:10px;max-width:760px}
+.bar{display:grid;grid-template-columns:11em minmax(0,1fr) 4.5em;gap:12px;align-items:center;font-size:15px}
+.bar i{display:block;height:14px;background:var(--teal);border-radius:2px}
+.bar i.slow{background:var(--warn)}
+.bar em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right}
+.limit{font-size:13px;color:var(--mute);margin-top:6px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:32px}
+ul.plain{padding-left:20px}ul.plain li{margin-bottom:8px}
+dialog{border:0;padding:0;max-width:min(96vw,1100px);background:transparent}dialog::backdrop{background:rgb(0 0 0/.8)}
+dialog img{width:100%;display:block;border-radius:6px}
+dialog button{position:absolute;top:8px;right:8px;font:inherit;min-width:44px;min-height:44px;border:0;border-radius:4px;background:#fff;color:#14161a;cursor:pointer}
+.zoom{cursor:zoom-in}
+@media(max-width:760px){header,.hero{grid-template-columns:minmax(0,1fr)}.figs{border-left:0;padding-left:0;grid-template-columns:repeat(3,minmax(0,1fr))}.bar{grid-template-columns:8em minmax(0,1fr) 4em}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.sec td{padding-inline-start:0}.sec td::before{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>M10 walkthrough: the demo story runs end to end, nothing failed</h1>
+    <p class="lede">Every click of the ClosedLoop demo on the development site, 16 Dec 2026, build 6.32.0. The story was run twice, the second time from a freshly removed and reloaded demo, with the same result both times. Three steps need a person; each is marked with what was checked instead.</p>
+  </div>
+  <div class="figs">
+    <div class="fig"><b id="nPass">–</b><span>steps passed</span></div>
+    <div class="fig"><b id="nFail">–</b><span>steps failed</span></div>
+    <div class="fig"><b id="nNote">–</b><span>need a person or are noted</span></div>
+  </div>
+</header>
+<nav class="scroll" aria-label="Sections">
+  <a href="#links">Try it yourself</a><a href="#checklist">Checklist</a><a href="#story">Story</a><a href="#screens">Screenshots</a><a href="#narrow">Narrow window</a><a href="#speed">Speed</a><a href="#issues">Known issues</a>
+</nav>
+
+<section class="hero" id="links">
+  <figure style="margin:0">
+    <img class="zoom" src="final-scorecard-day90.jpg" alt="Scorecard tab at simulated day 90: 10 of 11 fixes held; the fix that failed blamed operator error">
+    <figcaption class="cap">Scorecard at simulated day 90. The one fix that failed is the one closed as "operator error".</figcaption>
+  </figure>
+  <div class="links">
+    <h2 style="margin:0">Try it yourself</h2>
+    <p style="margin:0">The demo is left loaded at day 90. Open ClosedLoop in Jira, go to <b>Scorecard</b> and click:</p>
+    <ol>
+      <li>The red <b>1</b> in "1 failed and reopened", under the headline: lists CAPA-97, the old "operator error" closure that came back Not fixed at day 60.</li>
+      <li>The <b>3</b> in "3 held" on the "SOP or work method" row: lists CAPA-100 (Line 2 · Station 32, Fixed at day 90), CAPA-96 and CAPA-99.</li>
+      <li>The blue <b>111</b> in "Days from detection to a proven fix": lists the 10 proven fixes behind the average.</li>
+    </ol>
+    <p style="margin:0;font-size:14px;color:var(--mute)">Each number opens a list; each CAPA in it opens in Jira. From CAPA-100, the audit pack link in its panel opens the Confluence page.</p>
+  </div>
+</section>
+
+<h2 id="checklist">Every click, in order</h2>
+<p>Run on the development site in the built-in browser at 800 × 600. Pass means the screen showed what the guide says it should. Issue numbers are from the second run (spike CAPA-100, old closure CAPA-97); the first run used CAPA-87 and CAPA-84. The two agent questions marked "first run" were asked only then.</p>
+<div id="tbl"></div>
+
+<h2 id="story">The story, step by step</h2>
+<p>The second run, from the spike to the Scorecard. Click a picture to enlarge it.</p>
+<div class="gal" id="story-g"></div>
+
+<h2 id="screens">Every tab, light and dark</h2>
+<p>All at simulated day 90 with the demo loaded. Click a picture to enlarge it.</p>
+<div class="toggle" role="group" aria-label="Theme">
+  <button type="button" id="tLight" aria-pressed="true">Light</button>
+  <button type="button" id="tDark" aria-pressed="false">Dark</button>
+</div>
+<div class="gal" id="gal"></div>
+
+<h2 id="narrow">Narrow window and 150% zoom</h2>
+<p>853 px is a 1280 px window at 150% browser zoom; 600 px is a narrow window. Cards rewrap, the banner wraps, the Problems table keeps all three columns, and nothing scrolls sideways.</p>
+<div class="gal" id="nar"></div>
+
+<h2 id="speed">How fast each tab loads</h2>
+<p>Time from click to the last data call finishing, with the demo loaded. Target: about 2 seconds.</p>
+<div class="bars" id="bars"></div>
+<p class="limit">The Data tab's scores card took 3.8 s before this build; it now checks the admin role at the same time as it reads the scores. The Setup checklist (about 5.6 s) runs eight live Jira and Confluence checks one after another and fills in each line as it finishes, so the page is usable right away.</p>
+
+<h2 id="issues">Known issues and notes</h2>
+<div class="cols">
+  <div>
+    <h3>Not changed</h3>
+    <ul class="plain">
+      <li><b>Guided tour stays on @atlaskit/onboarding.</b> The new @atlaskit/spotlight is a different, compositional API with no modal or manager equivalent, so switching would change the tour. Recorded in PROGRESS.md.</li>
+      <li><b>In the narrow CAPA panel, "per 100 parts" wraps under the Normal number.</b> Readable, cosmetic only.</li>
+      <li><b>The old operator-error CAPA shows "Proving" on Problems while Jira says Done.</b> This is by design: it was closed by a person without proof, so ClosedLoop keeps checking it until the data answers.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Things to know for the demo video</h3>
+    <ul class="plain">
+      <li>Rovo's content filter can block a prompt that starts "It's just operator error…". Ask "Could the cause be operator error instead?" in a new chat; the agent then refuses with the training gap.</li>
+      <li>The first SOP draft can be refused until the agent cites the spec source (drawing and note). It retries by itself.</li>
+      <li>A grey skeleton page on a home network is DNS blocking the Forge CDN, not the app: turn on WARP.</li>
+    </ul>
+  </div>
+</div>
+</main>
+<dialog id="dlg" aria-label="Enlarged screenshot"><button type="button" id="dlgX" aria-label="Close">✕</button><img id="dlgImg" alt=""></dialog>
+
+<script>
+{
+const S=[
+['sec','Start from a clean site'],
+['Remove demo data → confirm','pass','Removed 13 Jira issues, 8,987 rows and 14 Confluence pages it had created. The date went back to today.'],
+['Overview with no ClosedLoop data','pass','"No problems yet" with Import data and Try the demo. Every stage reads 0.'],
+['Problems and Scorecard with no data','pass','"No problems yet" and "No fixes to score yet", each with one next step.'],
+['Setup not yet run','note','Checked in code and tests: every tab shows the Setup-first card. Not reproduced live, because that needs a fresh install.'],
+['sec','Load the demo'],
+['Try the demo → Load demo factory','pass','About 3 minutes, with a live progress list. 25 stations, 10 past CAPAs, the Line 2 spike opens CAPA-100.'],
+['Progress list wording','pass','"Shift supervisors and station risk scores".'],
+['sec','The demo story'],
+['Open CAPA-100 in Jira → Apps → ClosedLoop','pass','"Line 2 · Station 32, shift B: Torque low at 2.6 per 100 parts (normal 0.50)". Panel shows shift B 57% trained on SOP v4. On a new issue Jira needs the panel added once from the Apps button.'],
+['Ask Rovo: "What is driving defects on Line 2 this month?" (first run)','pass','Station risk ranking (MCC 0.45). CAPA-84 (the old closure in that run) is called closed by a person without proof, read from its live Jira status.'],
+['ClosedLoop agent: "Investigate CAPA-100 and propose a root cause" → Confirm','pass','Method cause on step 4 of SOP-L2-S32 v4, citing 2.6 vs 0.50 per 100 parts. Saved as a comment for review, not decided.'],
+['"Could the cause be operator error instead?" (first run)','pass','The agent refuses and cites step 4 and shift B 57% vs shift A 100% trained.'],
+['"Draft the SOP change to step 4 for CAPA-100" → Confirm','pass','Both runs: the first draft was refused by the spec-source rule, and the agent retried with "25 ± 2 N·m (per Drawing DRW-L2-4471 rev C, note 6)" and a Hindi reason. Draft saved.'],
+['Panel: Approve and publish','pass','Spinner, then "Published as SOP-L2-S32 v5". Training tasks CAPA-105 (shift A) and CAPA-106 (shift B), English and Hindi shift brief.'],
+['Panel: Mark shift B trained → Select all → Mark 7 trained','pass','Operator ids only. The proof clock started: checks on 15 Jan, 14 Feb and 16 Mar 2027. Jira moved to In Progress.'],
+['Demo tab: slider to day 30','pass','CAPA-100 Holding, CAPA-97 Inconclusive.'],
+['Slider to day 60','pass','CAPA-97 Not fixed, reopened automatically.'],
+['Slider to day 90','pass','CAPA-100 Fixed and closed; Jira shows Done. Panel: Holding, Holding, Fixed at 0.35 per 100 parts.'],
+['Scorecard','pass','"10 of 11 fixes held. The fix that failed blamed operator error."'],
+['Scorecard: click 3 held, 1 came back','pass','Each number opens its CAPAs as links: CAPA-100, CAPA-96, CAPA-99; and CAPA-97.'],
+['sec','Guided tour'],
+['(i) → Show me','pass','8 steps: stages, needs your attention, normal range, bring in data, past imports, ask the agent, move time forward, scorecard. Back and Next work, and the tab switches with each step.'],
+['Done → Escape','pass','The tour closes and focus returns to the (i) button with a visible ring.'],
+['sec','Import and Undo'],
+['Undo on the demo factory import','pass','Refused, with a plain message pointing to "Remove demo data" (demo rows are only removed together).'],
+['Import a file with a bad row, then Undo','note','The file picker needs a person. Test files are in docs/m10-walkthrough. The rejection (more bad parts than parts) and Undo are covered by 46 offline tests.'],
+['sec','Scores, Rovo off, keyboard, themes'],
+['Data tab: station risk scores card','pass','Demo scores: MCC 0.45, 5,000 parts, 25 stations. Text: scores show where to look, not why. History has 3 lines; uploaded version 1 deleted.'],
+['Panel: Or fill in the investigation here','note','The form opens with the same rules as the agent (a cause that only blames a person is refused; numbers must come from the SOP or the CAPA). The test browser cannot pick from its dropdown inside Jira\'s frame, so saving is covered by 5 tests instead.'],
+['Tab key through the page','pass','Visible focus on tabs, buttons and cards; clickable cards open with Enter and Space.'],
+['Jira theme → Dark, every tab and the panel','pass','All screens readable. One fix: the clock icon on the yellow date banner was light-on-yellow and is now dark.'],
+['Narrow window (853 px and 600 px)','pass','Layouts reflow with no sideways scrolling.'],
+['Leave the demo at day 90','pass','Ready for the Scorecard links above.']
+];
+let n=0,h='<table class="stack"><thead><tr><th>#</th><th>Click</th><th>Result</th><th>What happened</th></tr></thead><tbody>';
+const c={pass:0,fail:0,note:0},lbl={pass:'Pass',fail:'Fail',note:'Needs a person'};
+for(const r of S){if(r[0]==='sec'){h+=`<tr class="sec"><td colspan="4">${r[1]}</td></tr>`;continue}n++;c[r[1]]++;h+=`<tr><td>${n}</td><td>${r[0]}</td><td class="r ${r[1]}">${lbl[r[1]]}</td><td>${r[2]}</td></tr>`}
+document.getElementById('tbl').innerHTML=h+'</tbody></table>';
+document.getElementById('nPass').textContent=c.pass;document.getElementById('nFail').textContent=c.fail;document.getElementById('nNote').textContent=c.note;
+
+const G=[['1-overview','Overview'],['2-problems','Problems'],['3-data','Data'],['4-scorecard','Scorecard'],['5-demo-day90','Demo at day 90'],['6-setup','Setup']];
+const P={light:[['light-7-capa-panel-training.jpg','CAPA panel: training (first run)'],['light-8-capa-panel-approved.jpg','CAPA panel: SOP v5 published (first run)']],dark:[['dark-7-capa-panel-top.jpg','CAPA panel: closed, with the SOP change (first run)'],['dark-8-capa-panel-proof.jpg','CAPA panel: day 30, 60, 90 proof (first run)']]};
+const fig=(s,t)=>`<figure><img class="zoom" loading="lazy" src="${s}" alt="${t}"><figcaption>${t}</figcaption></figure>`;
+const gal=document.getElementById('gal');
+function show(th){gal.innerHTML=G.map(g=>fig(`${th}-${g[0]}.jpg`,g[1])).join('')+P[th].map(p=>fig(p[0],p[1])).join('');
+document.getElementById('tLight').setAttribute('aria-pressed',th==='light');document.getElementById('tDark').setAttribute('aria-pressed',th==='dark');
+try{localStorage.setItem('m10theme',th)}catch(e){}}
+let start='light';try{start=localStorage.getItem('m10theme')||'light'}catch(e){}
+show(start);
+document.getElementById('tLight').addEventListener('click',()=>show('light'));
+document.getElementById('tDark').addEventListener('click',()=>show('dark'));
+document.getElementById('story-g').innerHTML=[['panel-detected.jpg','1. CAPA-100 opened by itself: 2.6 vs 0.50 per 100 parts, shift B 57% trained'],['agent-1-root-cause.jpg','2. The agent proposes a Method cause, not operator error'],['agent-2-sop-draft.jpg','3. The agent drafts step 4 with the torque from the drawing'],['panel-draft-approve.jpg','4. The draft waits for a person to approve'],['panel-published.jpg','5. Published as v5: training tasks and the EN/HI shift brief'],['panel-mark-trained.jpg','6. Mark shift B trained, by operator id'],['panel-clock-started.jpg','7. Proof clock started: day 30, 60, 90 dates'],['slider-day30.jpg','8. Day 30: Holding, and the old closure Inconclusive'],['slider-day60.jpg','9. Day 60: the operator-error closure reopens'],['slider-day90.jpg','10. Day 90: CAPA-100 Fixed and closed'],['scorecard-sop-link.jpg','11. Scorecard: 3 held opens its CAPAs'],['scorecard-operator-error-link.jpg','12. Scorecard: the operator-error closure that came back'],['panel-investigation-form.jpg','Fill-in investigation form (for sites without Rovo)']].map(x=>fig(x[0],x[1])).join('');
+document.getElementById('nar').innerHTML=[['narrow-853px-overview-dark.jpg','Overview at 853 px (150% zoom)'],['narrow-600px-overview-dark.jpg','Overview at 600 px'],['narrow-600px-problems-dark.jpg','Problems at 600 px'],['empty-after-remove.jpg','Overview after Remove demo data'],['demo-loading-progress.jpg','Demo loader progress list']].map(x=>fig(x[0],x[1])).join('');
+
+const T=[['Scorecard',0.72],['Demo',0.95],['Problems',1.28],['Data',1.33],['Overview',1.5],['Data · scores card*',3.8],['Setup checklist',5.6]];
+document.getElementById('bars').innerHTML=T.map(t=>`<div class="bar"><span>${t[0]}</span><i class="${t[1]>2?'slow':''}" style="width:${t[1]/5.6*100}%"></i><em>${t[1].toFixed(2)} s</em></div>`).join('');
+
+const d=document.getElementById('dlg'),di=document.getElementById('dlgImg');
+document.addEventListener('click',e=>{const t=e.target;if(t.classList&&t.classList.contains('zoom')){di.src=t.src;di.alt=t.alt;if(d.showModal)d.showModal()}else if(t===d)d.close()});
+document.getElementById('dlgX').addEventListener('click',()=>d.close());
+}
+</script>
+</body>
+</html>

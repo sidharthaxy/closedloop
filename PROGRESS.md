@@ -1200,3 +1200,31 @@ ClosedLoop must not credit or claim to use the Hosted "outside competition" data
 - 5,000 sample rows is too few for stable shares (the sample model's top station is L1_S3); the sample only shows the pipeline works.
 - The pinned ml/requirements.txt has no wheels for Python 3.15; the README notes unpinned installs.
 - Version 1 is left on the dev site (inactive). Uploaded versions are real data, so nothing removes them.
+
+## M10: polish, hardening and full walkthrough (done 16 Dec 2026, dev 6.32.0)
+
+**Built**
+1. Agent correctness: get-capa-evidence, rank-stations and get-open-signals return the live Jira status and stage; the prompt states open/closed only from that. Test with a closed CAPA.
+2. Production safety
+   - Dev-only controls (daily check now, test leftovers, fixture loaders) live in one DevTools component shown only in development; every dev-only resolver refuses elsewhere. A test runs them as production.
+   - Schema guard on every entry point (resolvers, agent actions, queue jobs, triggers, Setup, imports, demo, scores card, panel). Test.
+   - Admin-only "Delete version" for uploaded scores (confirm, soft delete, history line kept). Sample version 1 deleted on the dev site.
+3. Empty states with one next step; Setup-first card; plain-language errors everywhere (`src/lib/plainError.js`, static scan test that no raw `e.message` reaches a user); progress on every button. CAPA panel fill-in investigation form when Rovo is off (`src/capa/investigationForm.js`, same rules as the agent's actions).
+4. Wording: "Line N · Station N", "per 100 parts", one verdict name table ("Inconclusive" everywhere), loader step "Shift supervisors and station risk scores", modest ML card text.
+5. Keyboard: clickable cards work with Enter/Space; visible focus ring everywhere. Dark text on the yellow date-banner icon (was unreadable in dark theme). Scores card checks the admin role in parallel.
+
+**Checked**
+- 385 tests pass; `forge lint` clean; deployed 6.32.0 to development.
+- Full walkthrough run twice on the dev site (second time after Remove demo data and a fresh load): 25 pass, 0 fail, 3 need a person. Report with screenshots (light, dark, narrow): docs/m10-walkthrough/index.html, published as the "ClosedLoop M10 walkthrough" artifact.
+- Tab timings with the demo loaded: Scorecard 0.72 s, Demo 0.95 s, Problems 1.28 s, Data 1.33 s, Overview ~1.5 s. Slowest: the Setup checklist (~5.6 s, eight live checks filled in one by one) and, before this build, the scores card (3.8 s).
+- 853 px (150% zoom) and 600 px widths: no sideways scrolling; all tabs readable in Jira's dark theme.
+
+**Known issues / notes**
+- Guided tour stays on @atlaskit/onboarding Spotlight: @atlaskit/spotlight is a different compositional API with no modal/manager equivalent, so switching would change the tour.
+- Needs a person: importing a file with a bad row plus Undo (file picker; covered by 46 offline tests, files in docs/m10-walkthrough), and saving the Rovo-off form live (the test browser cannot drive the native dropdown in Jira's frame; covered by 5 tests). Setup-not-run state needs a fresh install (covered in code/tests).
+- In the narrow CAPA panel "per 100 parts" wraps under the Normal number (cosmetic).
+- Rovo's content filter can block prompts that start "It's just operator error"; ask "Could the cause be operator error instead?" in a new chat.
+- On a new issue Jira shows the ClosedLoop panel only after it is added once from the issue's Apps button.
+- Demo left loaded at day 90: spike CAPA-100 Fixed and closed, old operator-error closure CAPA-97 reopened.
+
+**Next step**: wait for Sidhartha.
