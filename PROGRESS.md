@@ -1078,3 +1078,48 @@ Tests: 281 passing. `forge lint`: no issues.
 
 ### How it was checked
 - Unit tests for the status rules: first visit, Later, Done, Skipped, restart, what the page may write. Tests: 301 passing. `forge lint`: no issues. Deployed 6.21.0. Live checks are in Part C.
+
+### Fixed after the first live run (commits 5c924e0, c89c59e, dbaae7b)
+- The page did not render: the `information-circle` icon is CommonJS and Vite handed over `{ default }`; it is unwrapped now.
+- A step waits for its tab to finish loading (`data-tour-tab`), then skips a missing target after 0.4 s; the old step is hidden while the next one is found (it stayed on screen for about 11 s before).
+- Step 1 on an empty site reads "Start here" / "Load the demo factory or import your data."
+- Step 7 points at the slider itself, so it is skipped on an empty site.
+- Step 8 points at the Scorecard summary card (the whole tab was taller than the screen, so the dialog sat half off-screen).
+- Dev only: "Run the daily check now" and "Show the last detection" on the Demo tab run exactly what the daily trigger runs, as of the working date.
+
+## Pre-video Part C: full run-through on the dev site (done 16 Dec 2026)
+
+Screenshots: `docs/runthrough-2026-12-16/`. Cloudflare WARP on, built-in browser, demo loaded at 11:49.
+
+| Check | Result |
+|---|---|
+| A1 No second L2_S18 CAPA: daily check at day 60 (14 Feb 2027) | PASS: 0 CAPAs opened, still 13 issues |
+| A1 Daily check at day 90 | PASS: 0 opened, 1 signal attached to the reopened CAPA-49 with a comment |
+| A2 Past imports all show a final result | PASS: roster, training, "11 new problems", "Checked with its bad parts file" |
+| A3 Stale RECEIVING cleanup | PASS (unit test; it runs first in the daily job, which ran live without error) |
+| A4 Roster choice on the Data tab | PASS (shown; Replace covered by tests, not run live) |
+| A4 Corrected past weeks help line | PASS (shown; behaviour covered by tests, not run live) |
+| B1 First-visit popover opens by itself | PASS (empty site) |
+| B1 Later → blue dot, no auto-open after reload | PASS |
+| B2 All 8 steps with the demo; tabs switch by themselves | PASS |
+| B2 Empty site: "Start here" step 1; steps 2, 3 and 7 skipped | PASS (before and after Remove demo data) |
+| B2 Step 6 "Open the agent" opens Rovo with the ClosedLoop agent and the prompt | PASS |
+| B2 Esc skips or closes; focus back on the i button | PASS |
+| B2 Done → ending text; DONE clears the dot; i restarts the tour | PASS |
+| B3 Tour status unit tests | PASS (5 tests) |
+| C Story: CAPA-52 opened by itself (L2_S32 shift B, 2.60% vs 0.500%) | PASS |
+| C Agent: METHOD root cause, Shift B 57% trained, refuses "operator error" | PASS |
+| C Agent cites drawing, revision and note (DRW-L2-4471 rev C, note 6); no "my instructions"/"rule" | PASS |
+| C Approve publishes SOP-L2-S32 v5, training tasks CAPA-57/58, EN/HI brief | PASS |
+| C Hindi section has the Hindi reason ("बदलाव का कारण") | PASS |
+| C Day 30: CAPA-52 Holding, CAPA-49 Inconclusive | PASS |
+| C Day 60: CAPA-49 Not fixed, reopened | PASS |
+| C Day 90: CAPA-52 Fixed and closed; Scorecard "10 of 11 fixes held" | PASS |
+| C Reopened CAPA-49 in `project = CAPA AND resolution = Unresolved` | PASS |
+| C Icons: Apps menu / sidebar, page header, issue view app menu | PASS |
+| C Scorecard links open the right issue | NOT CHECKED BY CLICK: the browser pane blocks pop-ups that the user did not click (no setting to allow them). Links checked against Jira instead |
+| C Remove demo data | PASS: 13 issues, 8,963 rows, 14 pages; date back to today |
+
+### Known issues
+- The demo loader's progress list says "Shift supervisors and ML scores"; the ML wording could confuse a judge.
+- `Spotlight` in `@atlaskit/onboarding` is deprecated in favour of `@atlaskit/spotlight`.
