@@ -35,7 +35,7 @@ async function poll(importId, done, onRow) {
  * Sends one file as a check-only import and waits for the check. Returns the import row
  * (CHECKED, REJECTED or FAILED). onProgress({ phase, done, total }) reports sending.
  */
-export async function checkFile(kind, file, { runDetection = true, batchId = null, onProgress } = {}) {
+export async function checkFile(kind, file, { runDetection = true, batchId = null, mode = null, onProgress } = {}) {
   if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is larger than 20 MB. Split it into smaller files.`);
   const lines = splitLines(stripBom(await file.text()));
   if (!lines.length || !lines[0].trim()) throw new Error(`${file.name} is empty, or its first line (the header) is blank.`);
@@ -44,7 +44,7 @@ export async function checkFile(kind, file, { runDetection = true, batchId = nul
   if (!data.length) throw new Error(`${file.name} has a header but no rows.`);
   const chunks = chunkLines(data, 2, CHUNK_BYTES);
 
-  const input = { kind, fileName: file.name, header, totalChunks: chunks.length, runDetection, checkOnly: true, ...(batchId ? { batchId } : {}) };
+  const input = { kind, fileName: file.name, header, totalChunks: chunks.length, runDetection, checkOnly: true, ...(batchId ? { batchId } : {}), ...(mode ? { mode } : {}) };
   let started = await invoke('startImport', input);
   if (started.needsSetup) {
     onProgress?.({ phase: 'setup' });
@@ -82,7 +82,7 @@ export function checkSummary(row) {
   if (row.status === 'CHECKED') {
     let m = {};
     try { m = JSON.parse(row.message ?? '{}'); } catch (e) { m = {}; }
-    return { good: Number(m.rows ?? row.rows_to_write ?? 0), stations: m.stations ?? null, newStations: m.newStations ?? 0, bad: 0, errors: [] };
+    return { good: Number(m.rows ?? row.rows_to_write ?? 0), stations: m.stations ?? null, newStations: m.newStations ?? 0, deactivate: m.deactivate ?? null, bad: 0, errors: [] };
   }
   const errors = row.errors ?? [];
   const badLines = new Set(errors.filter((e) => e.line).map((e) => e.line)).size;

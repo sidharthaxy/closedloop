@@ -15,12 +15,12 @@
 import { createHash } from 'node:crypto';
 import * as sqlDb from '../db/detectionQueries.js';
 import { getSetting, setSetting } from '../db/queries.js';
-import { getAsOf } from '../lib/asOf.js';
+import { getAsOf, getSimDate } from '../lib/asOf.js';
 import {
   DETECTION_DEFAULTS, TOTAL, buildSeries, detectStation, planActions,
 } from '../engine/detection.js';
 import {
-  STAGE, attachComment, capaDescription, capaProperty, capaSummary,
+  STAGE, attachComment, capaDescription, capaProperty, capaSummary, correctedClosedComment,
 } from '../jira/capaText.js';
 import { capaJiraClient } from '../jira/capa.js';
 
@@ -58,6 +58,7 @@ export const defaultDeps = () => ({
   saveRun: (run) => setSetting('detection.lastRun', JSON.stringify(run)),
   now: () => new Date().toISOString(),
   asOf: () => getAsOf(),
+  simDate: () => getSimDate(),
 });
 
 const CLOSED_STAGES = new Set([STAGE.CLOSED, STAGE.DELETED, STAGE.CLOSED_MANUAL, STAGE.UNDONE]);
@@ -125,6 +126,41 @@ const capaRecord = (issueKey, station, s) => ({
   batchId: station.demo ? station.batchId ?? null : null,
 });
 
+const CLOSED_FOR_GOOD = new Set([STAGE.CLOSED, STAGE.CLOSED_MANUAL]);
+
+/**
+ * Corrected weeks inside a closed CAPA's data (from its baseline to its close): a comment on the
+ * issue says so. The CAPA is never reopened or changed. Returns the issue keys commented on.
+ */
+export async function noteClosedCorrections(corrections, byCode, capas, asOf, { jira }) {
+  const hits = new Map();
+  for (const c of corrections) {
+    const st = byCode.get(c.station);
+    if (!st) continue;
+    for (const capa of capas) {
+      if (capa.stationId !== st.id || !CLOSED_FOR_GOOD.has(capa.stage)) continue;
+      if (c.codes && !c.codes.includes(capa.defectCode)) continue;
+      const start = capa.baselineStart ?? capa.spikeStart;
+      const end = capa.closedOn ?? asOf;
+      if (!start || c.week < start || c.week > end) continue;
+      if (!hits.has(capa.issueKey)) hits.set(capa.issueKey, { stationCode: st.code, weeks: new Set(), files: new Set() });
+      const h = hits.get(capa.issueKey);
+      h.weeks.add(c.week);
+      if (c.fileName) h.files.add(c.fileName);
+    }
+  }
+  const done = [];
+  for (const [key, h] of hits) {
+    try {
+      await jira.addComment(key, correctedClosedComment({ stationCode: h.stationCode, weeks: [...h.weeks].sort(), fileNames: [...h.files] }));
+      done.push(key);
+    } catch (e) {
+      console.error(`[detect] could not note the corrected weeks on ${key}: ${e?.message ?? e}`);
+    }
+  }
+  return done;
+}
+
 /** Finishes or drops CAPA claims left by a run that stopped half way. */
 async function recoverOpeners(cfg, { db, jira }, summary) {
   const opening = await db.loadOpeningSignals();
@@ -173,7 +209,14 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
     }
   }
 
-  const actions = planActions(fresh, open);
+  // While the time slider has set a simulated date, detection never opens a CAPA: a signal attaches to
+  // the open (or reopened) CAPA of the same station and defect code, and otherwise waits as REVIEW.
+  // The slider replays weeks a demo already holds; a new issue in the middle of the story is noise.
+  const actions = planActions(fresh, open).map((a) => {
+    if (!cfg.simulated) return a;
+    if (a.type === 'create' || (a.type === 'attach' && a.openerId)) return { type: 'review', signal: a.signal };
+    return a;
+  });
   const codeRows = (shift, code) => (series.find((x) => x.shift === shift && x.code === code)
     ?? series.find((x) => x.shift === shift && x.code === TOTAL))?.rows ?? [];
 
@@ -219,7 +262,9 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
     // The spike window grows by the new weeks of the CAPA's own shift (its defect code's counts).
     let spike = null;
     const rowsOfCode = codeRows(capa.shift, capa.defectCode);
-    const newWeeks = [...new Set(sigs.filter((s) => s.shift === capa.shift).map((s) => s.weekStart))]
+    // Only a CAPA still before its first fix: after it, new weeks belong to verification, not the spike.
+    const beforeFix = !capa.effectiveDate && !(Number(capa.reopenCount ?? 0) > 0);
+    const newWeeks = !beforeFix ? [] : [...new Set(sigs.filter((s) => s.shift === capa.shift).map((s) => s.weekStart))]
       .filter((w) => !capa.spikeEnd || w > capa.spikeEnd).sort();
     if (newWeeks.length) {
       let spikeN = capa.spikeN ?? 0;
@@ -247,6 +292,11 @@ async function detectOne(station, rows, defects, stationCapas, cfg, deps, summar
     summary.attached.push({ key, signals: sigs.length, weeks: [...new Set(sigs.map((s) => s.weekStart))] });
   }
 
+  for (const a of actions.filter((x) => x.type === 'review')) {
+    await db.insertSignal(signalRow(station, a.signal, 'REVIEW', null));
+    summary.review.push({ station: station.code, shift: a.signal.shift, defectCode: a.signal.defectCode, week: a.signal.weekStart });
+  }
+
   for (const a of actions.filter((x) => x.type === 'watch')) {
     await db.insertSignal(signalRow(station, a.signal, 'WATCH', null));
     summary.watch.push({ station: station.code, shift: a.signal.shift, series: a.signal.seriesCode, defectCode: a.signal.defectCode, week: a.signal.weekStart });
@@ -266,6 +316,11 @@ export function foundText(summary) {
   if (n) out.push(`${n} new problem${n === 1 ? '' : 's'}`);
   if (attached) out.push(`${attached === 1 ? 'a known problem' : `${attached} known problems`} again`);
   if (watch) out.push(`${watch} to watch`);
+  const review = summary.review?.length ?? 0;
+  if (review) out.push(`${review} for review`);
+  const noted = summary.correctedClosed?.length ?? 0;
+  if (noted) out.push(`past weeks corrected: noted on closed ${summary.correctedClosed.join(', ')}`);
+  else if (summary.rechecked?.length) out.push('past weeks checked again');
   if (summary.errors.length) out.push('some stations not checked yet');
   return out.length ? out.join(', ') : 'Nothing unusual';
 }
@@ -275,13 +330,16 @@ export async function detectJob({ reason = 'button', importId = null, retryCount
   const { db } = deps;
   const summary = {
     at: deps.now(), reason, importId, status: 'DONE', stations: 0, weeksEvaluated: 0,
-    created: [], attached: [], watch: [], recovered: [], errors: [], message: '',
+    created: [], attached: [], watch: [], review: [], recovered: [], errors: [], message: '',
   };
   const cfg = await deps.loadConfig();
+  cfg.simulated = deps.simDate ? Boolean(await deps.simDate()) : false;
+  summary.simulated = cfg.simulated;
   if (!cfg.projectKey || !cfg.issueTypeId) {
     summary.status = 'NEEDS_SETUP';
     summary.message = 'Detection needs the CAPA project and issue type: run Setup (Setup tab) first. No weeks were evaluated, so nothing is missed.';
     await deps.saveRun(summary);
+    if (importId && db.setImportFound) await db.setImportFound(importId, 'Not checked yet: run Setup first').catch(() => null);
     console.log(`[detect] ${summary.message}`);
     return summary;
   }
@@ -296,8 +354,23 @@ export async function detectJob({ reason = 'button', importId = null, retryCount
   if (!latest || !stations.length) {
     summary.message = 'No line data yet.';
     await deps.saveRun(summary);
+    if (importId && db.setImportFound) await db.setImportFound(importId, foundText(summary)).catch(() => null);
     return summary;
   }
+  // Weeks this import corrected that were already checked: checked again (from that week on).
+  const corrections = importId && db.correctionsOfBatch ? await db.correctionsOfBatch(importId) : [];
+  const byCode = new Map(stations.map((s) => [s.code, s]));
+  for (const c of corrections) {
+    const st = byCode.get(c.station);
+    if (!st?.scannedThrough || c.week > st.scannedThrough) continue;
+    const back = addDays(c.week, -7);
+    if (back < st.scannedThrough) {
+      await db.rewindScannedThrough(st.id, back);
+      st.scannedThrough = back;
+    }
+  }
+  summary.rechecked = [...new Set(corrections.filter((c) => byCode.has(c.station)).map((c) => c.station))];
+
   const from = addDays(latest, -HISTORY_DAYS);
   const ids = stations.map((s) => s.id);
   const production = await db.loadProduction(ids, from, asOf);
@@ -337,11 +410,15 @@ export async function detectJob({ reason = 'button', importId = null, retryCount
     `${summary.created.length} CAPA${summary.created.length === 1 ? '' : 's'} opened`,
     `${summary.attached.reduce((n, a) => n + a.signals, 0)} signal(s) attached to open CAPAs`,
     `${summary.watch.length} WATCH`,
+    ...(summary.review.length ? [`${summary.review.length} for review (simulated date: no new CAPA)`] : []),
   ];
   summary.message = `${parts.join(', ')}.`;
   if (summary.errors.length) {
     summary.status = retryCount < MAX_RETRIES ? 'RETRYING' : 'ERRORS';
     summary.message += ` ${summary.errors.length} station(s) failed and ${summary.status === 'RETRYING' ? 'will be retried' : 'will be evaluated again on the next run'}.`;
+  }
+  if (summary.status !== 'RETRYING' && corrections.length) {
+    summary.correctedClosed = await noteClosedCorrections(corrections, byCode, capas, asOf, deps);
   }
   await deps.saveRun(summary);
   if (importId && summary.status !== 'RETRYING' && db.setImportFound) {
@@ -349,6 +426,14 @@ export async function detectJob({ reason = 'button', importId = null, retryCount
       await db.setImportFound(importId, foundText(summary));
     } catch (e) {
       console.error(`[detect] could not record what import ${importId} found: ${e.message}`);
+    }
+  }
+  // Earlier imports still waiting for a result were read by this run (all weeks up to the working date).
+  if (summary.status !== 'RETRYING' && db.markPendingImportsChecked) {
+    try {
+      await db.markPendingImportsChecked(summary.at);
+    } catch (e) {
+      console.error(`[detect] could not mark earlier imports checked: ${e.message}`);
     }
   }
   console.log(`[detect] ${reason}${importId ? ` after import ${importId}` : ''}: ${summary.message}`

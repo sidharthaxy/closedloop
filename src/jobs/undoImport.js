@@ -71,13 +71,15 @@ export async function undoImportJob({ batchId }, deps = defaultDeps()) {
   // 1. Rows.
   const touched = await db.batchStationIds(batchId);
   summary.deleted = await db.deleteBatchRows(batchId);
+  // A "Replace roster" import made the operators missing from its file inactive: they are active again.
+  if (db.reactivateRoster) summary.deleted.rosterReactivated = await db.reactivateRoster(batchId);
   summary.deleted.orphanDefects = await db.deleteOrphanDefects(touched);
 
   // 2. Signals.
   const stations = (await db.loadStations()).filter((s) => touched.includes(s.id));
   const capas = await db.loadCapas();
   // Dismissed signals stay in the list, so an undo run again after a Jira error still closes the CAPA.
-  const signals = (await db.loadSignalsForStations(touched)).filter((s) => ['CAPA', 'ATTACHED', 'WATCH', 'DISMISSED'].includes(s.status));
+  const signals = (await db.loadSignalsForStations(touched)).filter((s) => ['CAPA', 'ATTACHED', 'WATCH', 'REVIEW', 'DISMISSED'].includes(s.status));
   const newlyDismissed = new Set();
   const today = deps.today();
   for (const station of stations) {

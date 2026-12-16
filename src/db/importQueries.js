@@ -56,15 +56,15 @@ async function bulkUpsert(table, columns, rows, updateColumns) {
 
 const IMPORT_COLUMNS = new Set([
   'status', 'chunks_received', 'rows_total', 'rows_to_write', 'rows_written', 'rows_new', 'rows_changed',
-  'rows_unchanged', 'rows_removed', 'stations_created', 'error_count', 'errors_json', 'message', 'check_only', 'found',
+  'rows_unchanged', 'rows_removed', 'stations_created', 'error_count', 'errors_json', 'message', 'check_only', 'found', 'mode', 'corrected_json',
 ]);
 
-export async function createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING', checkOnly = false, demo = false }) {
+export async function createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING', checkOnly = false, demo = false, mode = null }) {
   const now = nowUtc();
   await run(
-    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, run_detection, batch_id, check_only, demo, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, kind, fileName, header, status, totalChunks, createdBy, runDetection ? 1 : 0, batchId ?? id, checkOnly ? 1 : 0, demo ? 1 : 0, now, now],
+    `INSERT INTO imports (id, kind, file_name, header, status, total_chunks, created_by, run_detection, batch_id, check_only, demo, mode, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, kind, fileName, header, status, totalChunks, createdBy, runDetection ? 1 : 0, batchId ?? id, checkOnly ? 1 : 0, demo ? 1 : 0, mode, now, now],
   );
 }
 
@@ -86,7 +86,7 @@ export async function listImports(limit = 10) {
   const n = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 10));
   const r = await run(
     `SELECT id, kind, file_name, status, total_chunks, chunks_received, rows_total, rows_written, rows_new,
-            rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, batch_id, found, run_detection,
+            rows_changed, rows_unchanged, rows_removed, stations_created, error_count, message, batch_id, found, run_detection, mode,
             check_only, demo, created_at, updated_at
      FROM imports WHERE check_only = FALSE AND status <> 'CANCELLED' ORDER BY created_at DESC LIMIT ${n}`,
   );
@@ -202,13 +202,31 @@ export async function replaceDefects(keys, rows, batchId = null, demo = false) {
 // ---------- roster and training ----------
 
 export async function loadRoster() {
-  const r = await run('SELECT operator_id, station_id, shift, active, batch_id FROM roster');
-  return r.rows.map((x) => ({ operator: x.operator_id, stationId: x.station_id, shift: x.shift, active: asBool(x.active), batchId: x.batch_id ?? null }));
+  const r = await run('SELECT operator_id, station_id, shift, active, batch_id, demo FROM roster');
+  return r.rows.map((x) => ({
+    operator: x.operator_id, stationId: x.station_id, shift: x.shift, active: asBool(x.active), batchId: x.batch_id ?? null, demo: asBool(x.demo),
+  }));
 }
 
 export async function upsertRoster(rows, batchId = null, demo = false) {
-  await bulkUpsert('roster', ['operator_id', 'station_id', 'shift', 'active', 'demo', 'batch_id'],
-    rows.map((r) => [r.operator, r.stationId, r.shift, r.active ? 1 : 0, demo ? 1 : 0, batchId]), ['active', 'batch_id']);
+  // A row in the file is current again, whatever an earlier "Replace roster" did to it.
+  await bulkUpsert('roster', ['operator_id', 'station_id', 'shift', 'active', 'demo', 'batch_id', 'deactivated_by'],
+    rows.map((r) => [r.operator, r.stationId, r.shift, r.active ? 1 : 0, demo ? 1 : 0, batchId, null]), ['active', 'batch_id', 'deactivated_by']);
+}
+
+/** "Replace roster": operators missing from the file become inactive (kept for history, never deleted). */
+export async function deactivateRoster(keys, batchId) {
+  for (const batch of chunked(keys, 100)) {
+    const where = batch.map(() => '(operator_id = ? AND station_id = ? AND shift = ?)').join(' OR ');
+    await run(`UPDATE roster SET active = FALSE, deactivated_by = ? WHERE demo = FALSE AND active = TRUE AND (${where})`,
+      [batchId, ...batch.flatMap((k) => [k.operator, k.stationId, k.shift])]);
+  }
+}
+
+/** Undo of a "Replace roster" import: the operators it made inactive are active again. */
+export async function reactivateRoster(batchId) {
+  const r = await run('UPDATE roster SET active = TRUE, deactivated_by = NULL WHERE deactivated_by = ?', [batchId]);
+  return Number(r?.rows?.affectedRows ?? 0);
 }
 
 export async function loadTraining() {
@@ -238,4 +256,18 @@ export async function dataSummary({ demoBatchId = null } = {}) {
     roster: await one('SELECT COUNT(*) AS n FROM roster'),
     sopTraining: await one('SELECT COUNT(*) AS n FROM sop_training'),
   };
+}
+
+/**
+ * Imports stuck in RECEIVING (the browser closed mid-upload): no chunk arrived for 24 hours. Deletes
+ * their staged chunks and the import row. before: 'YYYY-MM-DD HH:MM:SS' (UTC). Returns the ids.
+ */
+export async function deleteStaleReceiving(before) {
+  const r = await run("SELECT id FROM imports WHERE status = 'RECEIVING' AND updated_at < ? LIMIT 200", [before]);
+  const ids = r.rows.map((x) => x.id);
+  if (!ids.length) return [];
+  const m = ids.map(() => '?').join(', ');
+  await run(`DELETE FROM import_chunks WHERE import_id IN (${m})`, ids);
+  await run(`DELETE FROM imports WHERE status = 'RECEIVING' AND id IN (${m})`, ids);
+  return ids;
 }

@@ -3,10 +3,26 @@
 // the jobs it queues call Jira as the app.
 
 import { getAsOf } from '../lib/asOf.js';
+import { deleteStaleReceiving } from '../db/importQueries.js';
 import { enqueueJob } from './jobRunner.js';
 import { runVerification } from './verify.js';
 
+const STALE_UPLOAD_MS = 24 * 3600_000;
+
+/** Uploads abandoned mid-way (still RECEIVING, untouched for 24 hours, by the real clock): removed. */
+export async function cleanStaleUploads({ now = () => new Date(), deleteStale = deleteStaleReceiving } = {}) {
+  const before = new Date(now().getTime() - STALE_UPLOAD_MS).toISOString().slice(0, 19).replace('T', ' ');
+  const ids = await deleteStale(before);
+  if (ids.length) console.log(`[daily] removed ${ids.length} upload(s) abandoned before ${before}: ${ids.join(', ')}`);
+  return { before, ids };
+}
+
 export async function onDaily() {
+  try {
+    await cleanStaleUploads();
+  } catch (e) {
+    console.error(`[daily] stale uploads not cleaned: ${e.message}`);
+  }
   const asOf = await getAsOf();
   try {
     await runVerification(asOf, { reason: 'daily' });

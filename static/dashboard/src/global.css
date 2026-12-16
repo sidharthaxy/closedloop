@@ -239,3 +239,9 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
 /* Scorecard: the CAPAs behind a number */
 .cl-keylist { margin: 6px 0 4px; padding-left: 18px; font-size: 13px; line-height: 20px; }
 .cl-keylist li { margin: 2px 0; }
+
+/* Data tab: roster import mode */
+.cl-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cl-choice legend { margin-bottom: 4px; padding: 0; }
+.cl-choice label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 20px; cursor: pointer; }
+.cl-choice input { margin-top: 3px; }

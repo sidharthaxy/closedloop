@@ -147,6 +147,11 @@ describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded o
     expect(oe).toMatchObject({ stationCode: 'L2_S18', stage: 'CLOSED_MANUAL', rootCauseCategory: 'OPERATOR_ERROR', effectiveDate: today });
     expect(s.verdicts(oe.issueKey)).toEqual([]);
 
+    // Past imports: every line and bad-parts row shows a result, never "Checking stations…".
+    const lineImports = [...s.db.t.imports.values()].filter((i) => ['line', 'defects'].includes(i.kind));
+    expect(lineImports.length).toBeGreaterThan(0);
+    expect(lineImports.find((i) => i.kind === 'defects').found).toMatch(/new problems/);
+
     // Supervisors for every line and shift; no future week is visible yet.
     expect(Object.keys(JSON.parse(s.settings.get('supervisors')))).toEqual(['L1|A', 'L1|B', 'L2|A', 'L2|B', 'L3|A', 'L3|B']);
     expect([...s.db.t.signals.values()].every((x) => x.weekStart <= today)).toBe(true);
@@ -228,5 +233,41 @@ describe('demo factory data', () => {
     expect(unsourcedQuantities(step, [storageText(sopPageStorage('L2_S32'))])).toEqual([]);
     expect(unsourcedQuantities(step, [storageText(sopPageStorage('L2_S18'))])).not.toEqual([]);
     expect(readSop(sopPageStorage('L2_S18')).specs).toEqual([]);
+  });
+});
+
+describe('the daily trigger on a simulated date (slider past day 56)', () => {
+  const today = '2026-12-14';
+  const detectAt = (s, asOf, simulated) => detectJob({ reason: 'daily', retryCount: 2 }, {
+    db: s.db, jira: s.jira, loadConfig: async () => CFG, saveRun: async () => {}, now: () => `${today}T06:00:00Z`,
+    asOf: async () => asOf, simDate: async () => (simulated ? asOf : null),
+  });
+
+  it('opens no second L2_S18 CAPA: before the reopen the signal waits for review, after it attaches', async () => {
+    const s = await site(today);
+    const state = await s.load();
+    approveAndTrain(s, state);
+    await s.verifyAt(today);
+    const before = s.jira.issues.size;
+    const oeKey = state.operatorErrorKey;
+    const s18 = s.db.t.stations.find((x) => x.code === 'L2_S18').id;
+
+    // Day 57: L2_S18 is still closed as operator error (it reopens at day 60).
+    const day57 = await detectAt(s, addDays(today, 57), true);
+    expect(day57.created).toEqual([]);
+    expect(s.jira.issues.size).toBe(before);
+    const sigs = () => [...s.db.t.signals.values()].filter((x) => x.stationId === s18 && x.weekStart > today);
+    expect(sigs().length).toBeGreaterThan(0);
+    expect(sigs().every((x) => ['REVIEW', 'WATCH'].includes(x.status) && x.capaKey === null)).toBe(true);
+    expect(day57.review.some((r) => r.station === 'L2_S18')).toBe(true);
+
+    // Day 60: verification reopens it; later weeks attach to it, and its spike window stays as it was.
+    await s.verifyAt(addDays(today, 60));
+    const spike = { spikeEnd: s.capa(oeKey).spikeEnd, spikeN: s.capa(oeKey).spikeN };
+    const day70 = await detectAt(s, addDays(today, 70), true);
+    expect(day70.created).toEqual([]);
+    expect(s.jira.issues.size).toBe(before);
+    expect(s.db.t.capas.filter((c) => c.stationCode === 'L2_S18')).toHaveLength(1);
+    expect(s.capa(oeKey)).toMatchObject(spike);
   });
 });

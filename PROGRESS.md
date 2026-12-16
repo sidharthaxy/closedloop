@@ -1043,7 +1043,24 @@ Tests: 281 passing. `forge lint`: no issues.
 - The site now has no ClosedLoop data. Setup's project, workflow (with the close rule), QMS space and its pages remain.
 
 ### Known issues
-- In Past imports, the defects-file rows keep saying "Checking stations…" (an earlier display issue, not M9).
+- In Past imports, the defects-file rows keep saying "Checking stations…" (an earlier display issue, not M9). Fixed in Part A below.
 
 ### Next step
 - Load the demo on the now-clean site and run the whole story once more, then M10.
+
+## Pre-video Part A: bugs and risks (done 16 Dec 2026, dev 6.20.0)
+
+### What was built
+- **No second CAPA on a simulated date.** While the time slider sets a date, detection still runs (daily trigger, imports, "Run detection") but never opens a CAPA: a signal attaches to the open (or reopened) CAPA with the same station and defect code, otherwise it is recorded as a signal with status `REVIEW` ("For review" on the Problems tab, in the agent's views and in Undo). Signals also no longer stretch the spike of a CAPA whose fix clock has started or that has reopened.
+- **Past imports always end with a result.** A run without an import id (demo factory, daily trigger, button) marks every earlier line/defects import still waiting as "Checked"; the demo factory writes its own detection result on its defects import; "run Setup first" and "No line data yet" set a result too. The table never shows "Checking stations…" for an import that will not be checked.
+- **Abandoned uploads.** The daily job did not clean them up. Now it deletes imports still `RECEIVING` 24 hours after their last chunk (real clock, not the slider), with their staged chunks.
+- **Roster: "Add or update" (default) or "Replace roster".** Replace marks operators missing from the file inactive (rows kept, `deactivated_by` = the import); the check before confirming says how many. Inactive operators are left out of training coverage, the effective date, briefs and training tasks (they all read `active = TRUE`). Demo factory roster rows are never touched. Undo of a Replace import makes those operators active again. Migrations v067 (`imports.mode`), v068 (`roster.deactivated_by`).
+- **Corrected past weeks.** A line or defects import records the stored station-weeks it changed (`imports.corrected_json`, migration v069). The detection run after it moves that station's `scanned_through` back so the week and those after it are checked again (signal ids are stable, so nothing is recorded twice). A closed CAPA is never reopened or changed; if the corrected week is between its baseline start and its close (same defect code, or any code when parts changed), the issue gets a "Past data corrected" comment. One line in the Data tab's help says this.
+
+### How it was checked
+- New tests: the demo story with the daily trigger at day 57 and day 70 (slider past day 56): no CAPA opened, L2_S18 signals are REVIEW/WATCH, one CAPA at L2_S18, its spike unchanged; every demo line/defects import has a result; detection runs with and without an import id and with no Setup; stale upload cleanup (SQL fake); roster Add, Replace, check-only, demo safety, Undo, mode only for rosters; corrected week noted on a closed CAPA that stays closed, nothing for another code or an unchanged re-import.
+- Before the fix, the same day-57 test opened CAPA-12 and CAPA-13 at L2_S18.
+- Tests: 295 passing. `forge lint`: no issues. Deployed 6.20.0.
+
+### Known issues
+- None new. Live checks are in Part C.

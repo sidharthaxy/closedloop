@@ -417,6 +417,65 @@ export function sortErrors(errors) {
   return [...errors].sort((a, b) => a.line - b.line);
 }
 
+// ---------- roster replace ----------
+
+export const ROSTER_MODES = Object.freeze({ ADD: 'ADD', REPLACE: 'REPLACE' });
+
+/**
+ * "Replace roster": the stored operators that the file no longer lists, to be marked inactive.
+ * Only active, non-demo rows (the demo factory's roster is the demo's own). rows: the file's rows
+ * ({ operator, station, shift }); stored: loadRoster() rows; codeOf: Map(stationId -> code).
+ * Returns [{ operator, stationId, shift }].
+ */
+export function rosterToDeactivate(rows, stored, codeOf) {
+  const inFile = new Set(rows.map((r) => `${r.operator}|${r.station}|${r.shift}`));
+  return stored
+    .filter((r) => r.active && !r.demo && !inFile.has(`${r.operator}|${codeOf.get(r.stationId)}|${r.shift}`))
+    .map((r) => ({ operator: r.operator, stationId: r.stationId, shift: r.shift }));
+}
+
+// ---------- corrected weeks ----------
+
+/**
+ * The stored station-weeks a line or defects import changes (not new weeks): detection checks them
+ * again. codes: the defect codes whose numbers changed, or null when a line data row changed
+ * (every code's rate at the station moves). Returns [{ station, week, codes }] sorted by station and week.
+ */
+export function correctedWeeks(kind, rows, existing) {
+  const out = new Map();
+  const add = (station, week, codes) => {
+    const k = `${station}|${week}`;
+    const prev = out.get(k);
+    if (!prev) out.set(k, { station, week, codes: codes ? [...codes] : null });
+    else if (prev.codes && codes) prev.codes = [...new Set([...prev.codes, ...codes])].sort();
+    else prev.codes = null;
+  };
+  if (kind === 'line') {
+    for (const r of rows) {
+      const e = existing.get(shiftKey(r.station, r.week, r.shift));
+      if (!e) continue;
+      // Parts or the total changed: every code's rate at the station moves (uncoded defects count as QC_FAIL).
+      if (e.parts !== r.parts || e.defects !== r.defects) add(r.station, r.week, null);
+    }
+  } else if (kind === 'defects') {
+    const groups = new Map();
+    for (const r of rows) {
+      const k = shiftKey(r.station, r.week, r.shift);
+      if (!groups.has(k)) groups.set(k, { station: r.station, week: r.week, codes: new Map() });
+      groups.get(k).codes.set(r.defectCode, r.defects);
+    }
+    for (const [k, g] of groups) {
+      const before = existing.get(k);
+      if (!before || !before.size) continue;
+      const changed = new Set();
+      for (const [code, n] of g.codes) if (before.has(code) && before.get(code) !== n) changed.add(code);
+      for (const code of before.keys()) if (!g.codes.has(code)) changed.add(code);
+      if (changed.size) add(g.station, g.week, [...changed].sort());
+    }
+  }
+  return [...out.values()].sort((a, b) => (a.station === b.station ? (a.week < b.week ? -1 : 1) : (a.station < b.station ? -1 : 1)));
+}
+
 // ---------- write plan ----------
 
 /**

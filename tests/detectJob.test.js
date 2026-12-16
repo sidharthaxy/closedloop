@@ -214,3 +214,86 @@ describe('the M2 sample data (100 weeks of steady noise on L5/L6)', () => {
     expect(s.jira.issues.size).toBe(0);
   });
 });
+
+describe('Past imports always show a final result', () => {
+  it('a run started without an import id marks earlier imports that wait for one as checked', async () => {
+    const s = site();
+    await s.importPair(fixture.production(), fixture.defects());
+    const defectsImport = [...s.db.t.imports.values()].find((i) => i.kind === 'defects');
+    expect(defectsImport.found).toBeNull();
+    await s.detect(); // e.g. "Run detection" or the daily trigger
+    expect(defectsImport.found).toBe('Checked');
+    // The import's own run, if it comes after, replaces it with its result.
+    await s.detect({ importId: defectsImport.id });
+    expect(defectsImport.found).toBe('Nothing unusual');
+  });
+
+  it('before Setup, the import says so instead of waiting', async () => {
+    const s = site({ cfg: { ...CFG, projectKey: null } });
+    await s.importPair(fixture.production(), fixture.defects());
+    const defectsImport = [...s.db.t.imports.values()].find((i) => i.kind === 'defects');
+    await s.detect({ importId: defectsImport.id });
+    expect(defectsImport.found).toBe('Not checked yet: run Setup first');
+  });
+});
+
+describe('corrected past weeks', () => {
+  /** The fixture's defects rows of one station-week-shift, with one code's count changed. */
+  const correction = (week, shift, code, delta) => {
+    const [header, ...rows] = fixture.defects().trim().split('\n');
+    const mine = rows.filter((l) => l.startsWith(`L2_S32,${week},${shift},`))
+      .map((l) => {
+        const p = l.split(',');
+        return p[3] === code ? [...p.slice(0, 4), Number(p[4]) + delta].join(',') : l;
+      });
+    expect(mine.length).toBeGreaterThan(0);
+    return `${header}\n${mine.join('\n')}\n`;
+  };
+  const closeCapa1 = (s) => {
+    const c = s.db.t.capas.find((x) => x.issueKey === 'CAPA-1');
+    Object.assign(c, { stage: 'CLOSED', closedOn: '2026-12-01', outcome: 'FIXED' });
+    return c;
+  };
+
+  it('checks the corrected week again and notes it on the closed CAPA, which stays closed', async () => {
+    const s = site();
+    await s.importPair(fixture.production(), fixture.defects());
+    await s.detect();
+    const capa = closeCapa1(s);
+    const before = s.db.t.stations.find((x) => x.code === 'L2_S32').scannedThrough;
+
+    const fix = await importFile(s.db, 'defects', correction(capa.baselineStart, 'B', 'TORQUE_LOW', -1), { hooks: s.hooks });
+    expect(fix.status).toBe('DONE');
+    expect(JSON.parse(fix.corrected_json)).toEqual([{ station: 'L2_S32', week: capa.baselineStart, codes: ['TORQUE_LOW'] }]);
+
+    const rewound = [];
+    const rewind = s.db.rewindScannedThrough;
+    s.db.rewindScannedThrough = async (id, week) => { rewound.push(week); return rewind(id, week); };
+    const run = await s.detect({ importId: fix.id });
+
+    expect(rewound).toEqual([new Date(Date.parse(`${capa.baselineStart}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10)]);
+    expect(run.rechecked).toEqual(['L2_S32']);
+    expect(s.db.t.stations.find((x) => x.code === 'L2_S32').scannedThrough).toBe(before); // checked up to date again
+    expect(run.created).toEqual([]); // the closed CAPA's own signals are known: nothing new opens
+    expect(run.correctedClosed).toEqual(['CAPA-1']);
+    const note = s.jira.comments.filter((c) => c.key === 'CAPA-1').map((c) => adfText(c.body)).find((t) => /Past data corrected/.test(t));
+    expect(note).toMatch(new RegExp(`L2_S32 for the week of ${capa.baselineStart}`));
+    expect(note).toMatch(/did not reopen it or change its verdict/);
+    expect(s.db.t.capas.find((x) => x.issueKey === 'CAPA-1')).toMatchObject({ stage: 'CLOSED', outcome: 'FIXED', closedOn: '2026-12-01' });
+  });
+
+  it('a corrected week of another defect code, or an unchanged re-import, leaves closed CAPAs alone', async () => {
+    const s = site();
+    await s.importPair(fixture.production(), fixture.defects());
+    await s.detect();
+    const capa = closeCapa1(s);
+    const other = await importFile(s.db, 'defects', correction(capa.baselineStart, 'B', 'MISSING_CLIP', -1), { hooks: s.hooks });
+    const run = await s.detect({ importId: other.id });
+    expect(run.rechecked).toEqual(['L2_S32']);
+    expect(run.correctedClosed).toEqual([]);
+    expect(s.jira.comments.some((c) => /Past data corrected/.test(adfText(c.body)))).toBe(false);
+
+    const same = await importFile(s.db, 'defects', correction(capa.baselineStart, 'B', 'MISSING_CLIP', -1), { hooks: s.hooks });
+    expect(same.corrected_json ?? null).toBeNull(); // nothing changed: no correction recorded
+  });
+});

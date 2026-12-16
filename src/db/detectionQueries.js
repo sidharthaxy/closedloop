@@ -244,7 +244,48 @@ export async function recentSignals(limit = 30) {
   return r.rows.map(signalRow).map((x) => ({ ...x, stationCode: x.stationCode ?? x.details?.stationCode ?? null }));
 }
 
+/**
+ * Imports that finished before this detection run started and still show no result: this run read
+ * their weeks, so they are checked. An import's own detection run overwrites this with its result.
+ */
+export async function markPendingImportsChecked(before, text = 'Checked') {
+  const stamp = String(before).replace('T', ' ').replace(/\.\d+Z?$|Z$/, '').slice(0, 19);
+  const r = await run(
+    `UPDATE imports SET found = ? WHERE found IS NULL AND status = 'DONE' AND kind IN ('line', 'defects')
+       AND run_detection = 1 AND updated_at < ?`,
+    [text, stamp],
+  );
+  return Number(r?.rows?.affectedRows ?? 0);
+}
+
+/** The demo factory runs detection itself: its result goes on its own imports that wait for one. */
+export async function setBatchFound(batchId, found) {
+  await run(
+    `UPDATE imports SET found = ? WHERE batch_id = ? AND found IS NULL AND status = 'DONE' AND kind = 'defects'`,
+    [String(found).slice(0, 255), batchId],
+  );
+}
+
 /** What detection found after an import, shown in Past imports ("1 new problem"). */
+/**
+ * The stored weeks the imports of this import's batch changed (line data and its defects file):
+ * [{ station, week, codes, fileName }].
+ */
+export async function correctionsOfBatch(importId) {
+  const r = await run(
+    `SELECT file_name, corrected_json FROM imports
+     WHERE batch_id = (SELECT batch_id FROM imports WHERE id = ?) AND status = 'DONE' AND corrected_json IS NOT NULL`,
+    [importId],
+  );
+  const out = [];
+  for (const x of r.rows) {
+    let list = [];
+    try { list = JSON.parse(x.corrected_json); } catch (e) { list = []; }
+    for (const c of Array.isArray(list) ? list : []) out.push({ ...c, fileName: x.file_name });
+  }
+  return out;
+}
+
 export async function setImportFound(importId, found) {
   await run('UPDATE imports SET found = ? WHERE id = ?', [String(found).slice(0, 255), importId]);
 }

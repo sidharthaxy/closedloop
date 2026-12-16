@@ -32,7 +32,7 @@ import { doc, pct, STAGE } from '../jira/capaText.js';
 import { CATEGORIES } from '../engine/rootCause.js';
 import { readSupervisors, SUPERVISORS_KEY } from '../capa/approval.js';
 import { importText } from './loadAgentFixture.js';
-import { defaultDeps as detectDeps, detectJob, loadConfig } from './detect.js';
+import { defaultDeps as detectDeps, detectJob, foundText, loadConfig } from './detect.js';
 import { defaultDeps as verifyDeps, RUN_KEY, runVerification, verifyBatchJob } from './verify.js';
 import { todayUtc } from '../lib/asOf.js';
 
@@ -159,6 +159,10 @@ const PHASES = {
     if (!['DONE'].includes(first.status)) throw new Error(`detection as of ${f.firstScanAsOf}: ${first.message}`);
     const run = await deps.detect(state.today);
     if (run.status !== 'DONE') throw new Error(`detection as of ${state.today}: ${run.message}`);
+    // Past imports shows this result on the demo's bad-parts file (detection ran here, not per import).
+    if (deps.detectionDb.setBatchFound) {
+      await deps.detectionDb.setBatchFound(state.batchId, foundText({ ...run, created: [...first.created, ...run.created], attached: [...first.attached, ...run.attached], watch: [...first.watch, ...run.watch] }));
+    }
     return `${run.weeksEvaluated} station-weeks evaluated; ${run.created.length} CAPAs opened (${run.created.map((c) => c.key).join(', ')}).`;
   },
 

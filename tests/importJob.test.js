@@ -157,3 +157,53 @@ describe('failures', () => {
     expect((await acceptChunk({ importId, seq: 0, firstLine: 2, text: 'x' }, db)).error).toMatch(/already done/);
   });
 });
+
+describe('roster: Add or update, or Replace roster', () => {
+  const header = 'operator_id,station_code,shift,active';
+  const setup = async () => {
+    const db = fakeDb();
+    await importFile(db, 'line', 'station_code,week_start,shift,parts,defects\nL5_S1,2025-01-06,A,1000,10\nL5_S1,2025-01-06,B,1000,10\n');
+    await importFile(db, 'roster', `${header}\nOP-1,L5_S1,A,true\nOP-2,L5_S1,A,true\nOP-3,L5_S1,B,true\n`);
+    return db;
+  };
+  const active = (db) => [...db.t.roster.values()].filter((r) => r.active).map((r) => r.operator).sort();
+
+  it('Add or update (the default) leaves operators missing from the file as they are', async () => {
+    const db = await setup();
+    const r = await importFile(db, 'roster', `${header}\nOP-1,L5_S1,A,true\n`);
+    expect(r.status).toBe('DONE');
+    expect(r.mode).toBe('ADD');
+    expect(active(db)).toEqual(['OP-1', 'OP-2', 'OP-3']);
+  });
+
+  it('Replace roster makes the missing operators inactive, keeps their rows, and says how many', async () => {
+    const db = await setup();
+    const r = await importFile(db, 'roster', `${header}\nOP-1,L5_S1,A,true\nOP-4,L5_S1,B,true\n`, { mode: 'REPLACE' });
+    expect(r.status).toBe('DONE');
+    expect(active(db)).toEqual(['OP-1', 'OP-4']);
+    expect(db.t.roster.size).toBe(4); // history kept, nothing deleted
+    expect(r.message).toMatch(/2 operators not in the file marked inactive/);
+  });
+
+  it('the check before confirming reports how many would become inactive, and writes nothing', async () => {
+    const db = await setup();
+    const r = await importFile(db, 'roster', `${header}\nOP-1,L5_S1,A,true\n`, { mode: 'REPLACE', checkOnly: true });
+    expect(r.status).toBe('CHECKED');
+    expect(JSON.parse(r.message).deactivate).toBe(2);
+    expect(active(db)).toEqual(['OP-1', 'OP-2', 'OP-3']);
+  });
+
+  it('never touches the demo factory roster, and Undo brings the operators back', async () => {
+    const db = await setup();
+    db.t.roster.set('OP-D|demo', { operator: 'OP-D', stationId: [...db.t.roster.values()][0].stationId, shift: 'A', active: true, demo: true, batchId: 'demo' });
+    const r = await importFile(db, 'roster', `${header}\nOP-1,L5_S1,A,true\n`, { mode: 'REPLACE' });
+    expect(active(db)).toEqual(['OP-1', 'OP-D']);
+    expect(await db.reactivateRoster(r.batch_id)).toBe(2);
+    expect(active(db)).toEqual(['OP-1', 'OP-2', 'OP-3', 'OP-D']);
+  });
+
+  it('only a roster import can choose a mode', async () => {
+    const r = await startImport({ kind: 'line', header: 'station_code,week_start,shift,parts,defects', totalChunks: 1, mode: 'REPLACE' }, 'a', fakeDb());
+    expect(r.error).toMatch(/Only a roster import/);
+  });
+});

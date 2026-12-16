@@ -72,7 +72,7 @@ export async function openSignals(from, to, limit = 200) {
     `SELECT s.id, s.station_id, st.code AS station_code, s.shift, s.defect_code, s.series_code, s.week_start, s.rule, s.rate,
             s.baseline_rate, s.status, s.capa_key, s.parts, s.defects, s.details_json
      FROM signals s LEFT JOIN stations st ON st.id = s.station_id
-     WHERE s.status IN ('WATCH', 'CAPA', 'ATTACHED') AND s.week_start >= ? AND s.week_start <= ?
+     WHERE s.status IN ('WATCH', 'REVIEW', 'CAPA', 'ATTACHED') AND s.week_start >= ? AND s.week_start <= ?
      ORDER BY s.week_start DESC LIMIT ${Math.max(1, Math.min(500, Number(limit) || 200))}`,
     [from, to],
   );

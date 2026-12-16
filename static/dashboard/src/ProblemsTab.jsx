@@ -83,7 +83,7 @@ export default function ProblemsTab() {
 
       <Section
         title="Being watched"
-        subtitle="Weeks above normal, but with too few parts made to be sure (fewer than 5 bad parts expected). ClosedLoop keeps checking; no CAPA is opened."
+        subtitle="Weeks above normal, but with too few parts made to be sure (fewer than 5 bad parts expected), and spikes found on a simulated date (marked For review). ClosedLoop opens no CAPA for these."
       >
         {data.watch.length ? (
           <Card flush>
@@ -92,7 +92,10 @@ export default function ProblemsTab() {
               <tbody>
                 {data.watch.map((w) => (
                   <tr key={w.id}>
-                    <td><P strong>{stationLabel(w.stationCode)}</P>{w.shift && <Small>Shift {w.shift}</Small>}</td>
+                    <td>
+                      <Row gap="xs"><P strong>{stationLabel(w.stationCode)}</P>{w.review && <Lozenge appearance="moved">For review</Lozenge>}</Row>
+                      {w.shift && <Small>Shift {w.shift}</Small>}
+                    </td>
                     <td>{dateText(w.week)}</td>
                     <td className="r">{fmt(w.defects)} of {fmt(w.parts)}</td>
                     <td className="r">{w.expected === null ? '–' : Number(w.expected).toFixed(1)}</td>

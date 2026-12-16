@@ -8,7 +8,7 @@ export {
   loadStations, loadProduction, loadDefects, loadCapas, updateCapa, updateSignal, setScannedThrough,
   loadSignalsForStations,
 } from './detectionQueries.js';
-export { getImport } from './importQueries.js';
+export { getImport, reactivateRoster } from './importQueries.js';
 
 const run = (query, params = []) => sql.prepare(query).bindParams(...params).execute();
 const marks = (n) => Array.from({ length: n }, () => '?').join(', ');

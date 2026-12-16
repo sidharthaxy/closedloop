@@ -218,6 +218,15 @@ export function verdictComment({ capa, ev, d, simulated }) {
   return doc(...content.filter(Boolean));
 }
 
+/** An import corrected weeks a closed CAPA's numbers used. The CAPA itself is left as it was. */
+export function correctedClosedComment({ stationCode, weeks, fileNames }) {
+  const list = weeks.length > 6 ? `${weeks.slice(0, 6).join(', ')} and ${weeks.length - 6} more` : weeks.join(', ');
+  return doc(
+    para(strong('Past data corrected'), `: ${fileNames.length ? fileNames.join(', ') : 'an import'} changed ${stationCode} for the week${weeks.length === 1 ? '' : 's'} of ${list}, which this CAPA's numbers used.`),
+    para('This CAPA is closed, so ClosedLoop did not reopen it or change its verdict: it keeps the numbers it was decided on. If the correction matters, review it and raise a new CAPA.'),
+  );
+}
+
 /** The import a CAPA came from was undone. */
 export function undoneComment({ fileNames, reason }) {
   return doc(para(strong('Import undone'), `: ${fileNames.length ? fileNames.join(', ') : 'an import'} was removed from ClosedLoop. ${reason}`));

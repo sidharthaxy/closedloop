@@ -171,8 +171,10 @@ export function openSignals({ signals, capas, line, asOf, includeWatch = false }
       status: s.status,
       meaning: s.status === 'WATCH'
         ? 'Watching: too few parts for a CAPA (fewer than 5 bad parts expected at the normal rate).'
-        : `CAPA ${s.capaKey} is open for it.`,
-      capaKey: s.status === 'WATCH' ? null : s.capaKey,
+        : s.status === 'REVIEW'
+          ? 'For review: found while the time slider set a simulated date, so no CAPA was opened for it.'
+          : `CAPA ${s.capaKey} is open for it.`,
+      capaKey: s.status === 'WATCH' || s.status === 'REVIEW' ? null : s.capaKey,
       series: code,
     });
   }

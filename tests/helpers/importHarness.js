@@ -17,8 +17,9 @@ export function fakeDb() {
   const db = {
     t,
     writes: 0,
-    async createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING', checkOnly = false, demo = false }) {
+    async createImport({ id, kind, fileName, header, totalChunks, createdBy, runDetection = true, batchId = null, status = 'RECEIVING', checkOnly = false, demo = false, mode = null }) {
       t.imports.set(id, {
+        mode,
         demo: demo ? 1 : 0,
         id, kind, file_name: fileName, header, status, batch_id: batchId ?? id, total_chunks: totalChunks, chunks_received: 0,
         rows_total: 0, rows_to_write: 0, rows_written: 0, error_count: 0, errors_json: null, message: null, created_by: createdBy, run_detection: runDetection ? 1 : 0, check_only: checkOnly ? 1 : 0, found: null,
@@ -56,7 +57,18 @@ export function fakeDb() {
     async loadRoster() { return [...t.roster.values()]; },
     async upsertRoster(rows, batchId = null, demo = false) {
       db.writes += 1;
-      for (const r of rows) t.roster.set(pk(r.operator, r.stationId, r.shift), { operator: r.operator, stationId: r.stationId, shift: r.shift, active: r.active, batchId, demo });
+      for (const r of rows) t.roster.set(pk(r.operator, r.stationId, r.shift), { operator: r.operator, stationId: r.stationId, shift: r.shift, active: r.active, batchId, demo, deactivatedBy: null });
+    },
+    async deactivateRoster(keys, batchId) {
+      for (const k of keys) {
+        const r = t.roster.get(pk(k.operator, k.stationId, k.shift));
+        if (r && r.active && !r.demo) Object.assign(r, { active: false, deactivatedBy: batchId });
+      }
+    },
+    async reactivateRoster(batchId) {
+      let n = 0;
+      for (const r of t.roster.values()) if (r.deactivatedBy === batchId) { Object.assign(r, { active: true, deactivatedBy: null }); n += 1; }
+      return n;
     },
     async loadTraining() { return [...t.training.values()]; },
     async upsertTraining(rows, batchId = null, demo = false) {
@@ -68,11 +80,11 @@ export function fakeDb() {
 }
 
 /** Does what the Data tab and resolver do, then runs the queued events (in a shuffled order). */
-export async function importFile(db, kind, csvText, { order = 'shuffled', runDetection, hooks, batchId, checkOnly } = {}) {
+export async function importFile(db, kind, csvText, { order = 'shuffled', runDetection, hooks, batchId, checkOnly, mode } = {}) {
   const lines = splitLines(stripBom(csvText));
   const [header, ...data] = lines;
   const chunks = chunkLines(data, 2, BROWSER_CHUNK_BYTES);
-  const started = await startImport({ kind, fileName: `${kind}.csv`, header, totalChunks: chunks.length, runDetection, batchId, checkOnly }, 'acc-1', db);
+  const started = await startImport({ kind, fileName: `${kind}.csv`, header, totalChunks: chunks.length, runDetection, batchId, checkOnly, mode }, 'acc-1', db);
   expect(started.error).toBeUndefined();
   const events = [];
   for (const [seq, c] of chunks.entries()) {
@@ -144,6 +156,24 @@ export function withDetection(db) {
     async updateSignal(id, { status, capaKey }) { Object.assign(t.signals.get(id), { status, capaKey }); },
     async deleteSignal(id) { t.signals.delete(id); },
     async setImportFound(id, found) { t.imports.get(id).found = found; },
+    async correctionsOfBatch(importId) {
+      const batch = t.imports.get(importId)?.batch_id;
+      return [...t.imports.values()]
+        .filter((i) => i.batch_id === batch && i.status === 'DONE' && i.corrected_json)
+        .flatMap((i) => JSON.parse(i.corrected_json).map((c) => ({ ...c, fileName: i.file_name })));
+    },
+    async setBatchFound(batchId, found) {
+      for (const i of t.imports.values()) {
+        if (i.batch_id === batchId && !i.found && i.status === 'DONE' && i.kind === 'defects') i.found = found;
+      }
+    },
+    async markPendingImportsChecked(before, text = 'Checked') {
+      let n = 0;
+      for (const i of t.imports.values()) {
+        if (!i.found && i.status === 'DONE' && ['line', 'defects'].includes(i.kind) && Number(i.run_detection) === 1 && String(i.updated_at ?? i.created_at ?? '') < String(before)) { i.found = text; n += 1; }
+      }
+      return n;
+    },
     async loadOpeningSignals() { return [...t.signals.values()].filter((s) => s.status === 'OPENING').map((s) => JSON.parse(JSON.stringify(s))); },
   });
   return db;

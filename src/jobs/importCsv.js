@@ -19,7 +19,7 @@
 import { randomUUID } from 'node:crypto';
 import * as sqlDb from '../db/importQueries.js';
 import {
-  FORMATS, MAX_ROWS, checkRows, parseChunk, planWrite, readHeaderLine, shiftKey, sortErrors,
+  FORMATS, MAX_ROWS, ROSTER_MODES, checkRows, parseChunk, planWrite, readHeaderLine, rosterToDeactivate, shiftKey, sortErrors, correctedWeeks,
 } from '../engine/importFormats.js';
 
 export const MAX_EVENT_BYTES = 90_000; // queue limit is 100 KB per event; the browser aims for 64 KB
@@ -38,8 +38,11 @@ const fmt = (n) => Number(n).toLocaleString('en-US');
 // ---------- resolver side ----------
 
 /** Checks a new import and creates its row. Returns { importId } or { error }. */
-export async function startImport({ kind, fileName, header, totalChunks, runDetection, batchId, checkOnly }, accountId, db = sqlDb) {
+export async function startImport({ kind, fileName, header, totalChunks, runDetection, batchId, checkOnly, mode }, accountId, db = sqlDb) {
   if (!FORMATS[kind]) return { error: `Unknown import type "${kind}".` };
+  if (mode !== undefined && mode !== null && !(kind === 'roster' && Object.values(ROSTER_MODES).includes(mode))) {
+    return { error: 'Only a roster import can choose "Add or update" or "Replace roster".' };
+  }
   const chunks = Number(totalChunks);
   if (!Number.isInteger(chunks) || chunks < 1) return { error: 'The file has no data rows.' };
   if (chunks > MAX_CHUNKS) return { error: 'The file is too large; split it into smaller files.' };
@@ -65,6 +68,7 @@ export async function startImport({ kind, fileName, header, totalChunks, runDete
     // the defects file, so the CAPA is keyed by the right defect code, not QC_FAIL.
     runDetection: runDetection !== false,
     checkOnly: checkOnly === true,
+    mode: kind === 'roster' ? (mode ?? ROSTER_MODES.ADD) : null,
   });
   return { importId, ignoredColumns: h.ignored };
 }
@@ -226,6 +230,8 @@ export async function finishImport(imp, db, today) {
 
   const plan = planWrite(kind, rows, state.existing, state.unbatched);
   const batchId = imp.batch_id ?? id;
+  const deactivate = kind === 'roster' && imp.mode === ROSTER_MODES.REPLACE
+    ? rosterToDeactivate(rows, state.roster ?? [], state.codeOf ?? new Map()) : [];
   if (isTrue(imp.check_only)) {
     // "Check files": report what the import would do and keep the chunks for confirmImport.
     const codes = new Set(rows.map((r) => r.station).filter(Boolean));
@@ -239,7 +245,7 @@ export async function finishImport(imp, db, today) {
       rows_unchanged: c.unchanged,
       rows_removed: c.removed,
       stations_created: newStations,
-      message: JSON.stringify({ rows: total, stations: codes.size, newStations }),
+      message: JSON.stringify({ rows: total, stations: codes.size, newStations, ...(imp.mode === ROSTER_MODES.REPLACE ? { deactivate: deactivate.length } : {}) }),
     });
     console.log(`[import] ${id} ${kind}: checked, ${total} rows, nothing written`);
     return false;
@@ -249,12 +255,18 @@ export async function finishImport(imp, db, today) {
     await db.updateImport(id, { rows_written: written });
   });
 
+  if (deactivate.length) await db.deactivateRoster(deactivate, batchId);
+  const corrected = kind === 'line' || kind === 'defects' ? correctedWeeks(kind, rows, state.existing) : [];
+
   const c = plan.counts;
   const parts = [`${fmt(c.new)} new`, `${fmt(c.changed)} changed`, `${fmt(c.unchanged)} unchanged`];
   if (kind === 'defects' && c.removed) parts.push(`${fmt(c.removed)} old defect code rows removed`);
   if (c.claimed) parts.push(`${fmt(c.claimed)} older rows added to this batch`);
   let message = `${fmt(total)} rows checked: ${parts.join(', ')}.`;
   if (stationsCreated) message += ` ${fmt(stationsCreated)} new station${stationsCreated === 1 ? '' : 's'} created.`;
+  if (imp.mode === ROSTER_MODES.REPLACE) {
+    message += ` Replace roster: ${fmt(deactivate.length)} operator${deactivate.length === 1 ? '' : 's'} not in the file marked inactive (kept for history).`;
+  }
   await db.updateImport(id, {
     status: 'DONE',
     rows_written: plan.write.length,
@@ -264,6 +276,7 @@ export async function finishImport(imp, db, today) {
     rows_removed: c.removed,
     stations_created: stationsCreated,
     message,
+    ...(corrected.length ? { corrected_json: JSON.stringify(corrected.slice(0, 2000)) } : {}),
   });
   await db.deleteChunks(id);
   console.log(`[import] ${id} ${kind}: done, ${message}`);
@@ -333,7 +346,7 @@ async function loadState(kind, rows, db, pendingLine = []) {
     const roster = await db.loadRoster();
     const rk = (r) => `${r.operator}|${codeOf.get(r.stationId)}|${r.shift}`;
     const existing = new Map(roster.map((r) => [rk(r), r.active]));
-    return { ctx: { stations: stationSet }, existing, byCode, unbatched: new Set(roster.filter((r) => !r.batchId).map(rk)) };
+    return { ctx: { stations: stationSet }, existing, byCode, unbatched: new Set(roster.filter((r) => !r.batchId).map(rk)), roster, codeOf };
   }
   if (kind === 'training') {
     const operators = new Set((await db.loadRoster()).map((r) => r.operator));

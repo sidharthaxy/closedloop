@@ -416,6 +416,11 @@ export const MIGRATIONS = [
   ],
   // The round in which the daily check last flagged the CAPA as closed without proof (flag once).
   ['v066_capas_add_unproven_flagged_round', 'ALTER TABLE capas ADD COLUMN unproven_flagged_round INT NULL'],
+  // ---- Pre-video fixes: roster "Replace" (operators not in the file become inactive, Undo restores them) ----
+  ['v067_imports_add_mode', 'ALTER TABLE imports ADD COLUMN mode VARCHAR(16) NULL'],
+  ['v068_roster_add_deactivated_by', 'ALTER TABLE roster ADD COLUMN deactivated_by VARCHAR(64) NULL'],
+  // Weeks an import changed that were already stored (JSON [{ station, week, codes }]): detection checks them again.
+  ['v069_imports_add_corrected_json', 'ALTER TABLE imports ADD COLUMN corrected_json MEDIUMTEXT NULL'],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */

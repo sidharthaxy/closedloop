@@ -116,6 +116,8 @@ function CheckResult({ checks, onImport, onCancel, writing }) {
           {first?.sum.stations !== null && first?.sum.stations !== undefined
             && stat(fmt(first.sum.stations), `stations${first.sum.newStations ? `, ${fmt(first.sum.newStations)} of them new` : ''}`)}
           {stat(fmt(bad), bad === 1 ? 'row needs fixing' : 'rows need fixing', bad ? 'cl-danger' : 'cl-faint')}
+          {first?.sum.deactivate !== undefined && first?.sum.deactivate !== null
+            && stat(fmt(first.sum.deactivate), first.sum.deactivate === 1 ? 'operator not in the file becomes inactive' : 'operators not in the file become inactive', first.sum.deactivate ? 'cl-danger' : 'cl-faint')}
         </Row>
         {sums.filter((c) => c.row.status === 'FAILED').map((c) => (
           <Notice key={c.row.id} tone="danger" title={`${c.row.file_name} could not be checked`}>{c.row.message ?? 'Try again.'}</Notice>
@@ -173,6 +175,7 @@ function useImport(onSaved) {
         setProgress({ phase: 'sending', name, done: 0, total: 1 });
         const row = await checkFile(f.kind, f.file, {
           runDetection: f.runDetection ?? true,
+          mode: f.mode ?? null,
           batchId: f.withLine ? out[0]?.row.id : null,
           onProgress: (p) => setProgress({ ...p, name }),
         });
@@ -224,7 +227,8 @@ function savedText(rows) {
       Number(r.rows_changed) ? `${fmt(r.rows_changed)} changed` : null,
       Number(r.rows_unchanged) ? `${fmt(r.rows_unchanged)} already there` : null,
     ].filter(Boolean);
-    return `${r.file_name}: ${fmt(r.rows_to_write ?? r.rows_total)} rows saved${parts.length ? ` (${parts.join(', ')})` : ''}.`;
+    const inactive = /Replace roster: ([\d,]+ operators? not in the file marked inactive)/.exec(r.message ?? '')?.[1];
+    return `${r.file_name}: ${fmt(r.rows_to_write ?? r.rows_total)} rows saved${parts.length ? ` (${parts.join(', ')})` : ''}.${inactive ? ` ${inactive}.` : ''}`;
   }).join(' ');
 }
 
@@ -237,13 +241,16 @@ function foundLook(r) {
   if (r.kind === 'roster') return { text: 'Roster updated' };
   if (r.kind === 'training') return { text: 'Training records updated' };
   if (r.kind !== 'line' && r.kind !== 'defects') return { text: r.message ?? 'Imported' };
-  if (!r.found) return { text: r.kind === 'line' && !isTrue(r.run_detection) ? 'Checked with its bad parts file' : 'Checking stations…' };
+  if (!r.found && !isTrue(r.run_detection)) return { text: r.kind === 'line' ? 'Checked with its bad parts file' : 'Checked' };
+  if (!r.found) return { text: 'Checking stations…' };
   return { text: r.found, lozenge: /new problem|known problem/.test(r.found) ? 'removed' : null };
 }
 
 function PeopleCard({ kind, flow, disabled, onTemplate }) {
   const t = KIND_TEXT[kind];
-  const [input, open] = useFilePicker((file) => file && flow.check([{ kind, file }]));
+  const [mode, setMode] = useState('ADD'); // roster only
+  const [input, open] = useFilePicker((file) => file && flow.check([{ kind, file, ...(kind === 'roster' ? { mode } : {}) }]));
+  const idle = !flow.checks && !flow.progress;
   return (
     <Card>
       {input}
@@ -259,7 +266,20 @@ function PeopleCard({ kind, flow, disabled, onTemplate }) {
         {flow.checks && <CheckResult checks={flow.checks} writing={flow.writing} onImport={flow.confirm} onCancel={flow.cancel} />}
         {flow.error && <Notice tone="danger">{flow.error}</Notice>}
         {flow.saved && <Row gap="sm"><span className="cl-success"><Icon name="check" /></span><Small>{savedText(flow.saved)}</Small></Row>}
-        {!flow.checks && !flow.progress && <div><LinkButton onClick={onTemplate}>Download template</LinkButton></div>}
+        {kind === 'roster' && idle && (
+          <fieldset className="cl-choice">
+            <legend className="cl-small cl-strong">When the file is imported</legend>
+            <label>
+              <input type="radio" name="roster-mode" value="ADD" checked={mode === 'ADD'} onChange={() => setMode('ADD')} disabled={disabled} />
+              <span><span className="cl-strong">Add or update</span><span className="cl-muted"> · operators not in the file stay as they are</span></span>
+            </label>
+            <label>
+              <input type="radio" name="roster-mode" value="REPLACE" checked={mode === 'REPLACE'} onChange={() => setMode('REPLACE')} disabled={disabled} />
+              <span><span className="cl-strong">Replace roster</span><span className="cl-muted"> · operators not in the file become inactive (kept for history); they no longer count towards training or get training tasks</span></span>
+            </label>
+          </fieldset>
+        )}
+        {idle && <div><LinkButton onClick={onTemplate}>Download template</LinkButton></div>}
       </Stack>
     </Card>
   );
@@ -400,6 +420,7 @@ export default function DataTab() {
             <div>
               <Stack gap="lg">
                 <P muted>One row per station, week and shift. A new station code such as L2_S32 adds Line 2, Station 32. Importing the same file again never adds duplicates.</P>
+                <P muted>Corrected a past week? ClosedLoop checks that station and week again; a closed CAPA is never reopened or changed, but gets a Jira comment if its numbers used that week.</P>
                 {(overview?.formats ?? []).map((f) => (
                   <Stack key={f.kind} gap="xs">
                     <Row gap="sm"><P strong>{KIND_TEXT[f.kind]?.title ?? f.label}</P><Small faint>{f.fileName}</Small></Row>
