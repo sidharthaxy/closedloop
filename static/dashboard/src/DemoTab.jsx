@@ -428,7 +428,7 @@ export default function DemoTab({ appState, refreshAppState }) {
       </Stack>
 
       <Stack gap="lg">
-        <Card>
+        <Card data-tour="slider">
           <Stack gap="xl">
             <Row between top gap="lg">
               <Stack gap="xs">

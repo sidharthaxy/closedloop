@@ -8,6 +8,8 @@ import { listMigrations, pendingMigrations, EXPECTED_TABLES } from '../db/migrat
 import { deleteSetting, getSetting, listTables, setSetting } from '../db/queries.js';
 import { dataSummary, getImport, listImports } from '../db/importQueries.js';
 import { recentSignals } from '../db/detectionQueries.js';
+import { readTourStatus, writeTourStatus } from '../db/prefsQueries.js';
+import { TOUR, isClientStatus, nextTourStatus, tourView } from '../engine/tour.js';
 import { FORMATS, KINDS, templateCsv } from '../engine/importFormats.js';
 import { runStep } from '../setup/steps.js';
 import { STEPS, STEP_IDS } from '../setup/content.js';
@@ -173,6 +175,34 @@ const readJson = async (key) => {
 };
 
 /** Shown on every page: the simulated date (if any), today, and whether dev-only tools show. */
+// ---------- guided tour (per user; accountId from the invocation context only) ----------
+
+resolver.define('getTourState', async ({ context }) => {
+  const accountId = context?.accountId;
+  if (!accountId) return { status: TOUR.DONE, autoOpen: false, dot: false };
+  try {
+    const { stored, firstVisit } = await readTourStatus(accountId);
+    return tourView(stored, firstVisit);
+  } catch (e) {
+    // Before Setup has created user_prefs: no popover by itself; the i button still starts the tour.
+    return { status: TOUR.NEW, autoOpen: false, dot: false };
+  }
+});
+
+resolver.define('setTourStatus', async ({ payload, context }) => {
+  const accountId = context?.accountId;
+  if (!accountId) return { error: 'No user.' };
+  let stored = null;
+  try {
+    ({ stored } = await readTourStatus(accountId));
+  } catch (e) {
+    return { error: 'Run Setup first.' };
+  }
+  const next = nextTourStatus(stored, payload?.event);
+  if (next && isClientStatus(next)) await writeTourStatus(accountId, next);
+  return tourView(next ?? stored, false);
+});
+
 resolver.define('getAppState', async () => {
   let simDate = null;
   try {

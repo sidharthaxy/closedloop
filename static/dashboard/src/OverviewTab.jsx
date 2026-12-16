@@ -113,7 +113,7 @@ export default function OverviewTab({ go }) {
 
   return (
     <Stack gap="xxl">
-      <Section title="Where every problem stands" subtitle="Each problem moves left to right. It only closes when the data proves the fix held.">
+      <Section tour="stages" title="Where every problem stands" subtitle="Each problem moves left to right. It only closes when the data proves the fix held.">
         <Pipeline stages={data.stages} go={go} />
       </Section>
 
@@ -122,15 +122,17 @@ export default function OverviewTab({ go }) {
           <Stack gap="md" style={{ alignItems: 'center' }}>
             <H2>No problems yet</H2>
             <P muted>Import your line data and ClosedLoop checks every station and shift. A station making more bad parts than its normal range opens a CAPA by itself.</P>
-            <Row gap="sm">
-              <Button appearance="primary" onClick={() => go('data')}>Import data</Button>
-              <Button onClick={() => go('demo')}>Try the demo</Button>
-            </Row>
+            <div data-tour="start" className="cl-tour-target">
+              <Row gap="sm">
+                <Button appearance="primary" onClick={() => go('data')}>Import data</Button>
+                <Button onClick={() => go('demo')}>Try the demo</Button>
+              </Row>
+            </div>
           </Stack>
         </Card>
       ) : (
         <div className="cl-split">
-          <Section title="Needs your attention" subtitle={data.attention.length ? `${data.attention.length} item${data.attention.length === 1 ? '' : 's'}` : null}>
+          <Section tour="attention" title="Needs your attention" subtitle={data.attention.length ? `${data.attention.length} item${data.attention.length === 1 ? '' : 's'}` : null}>
             {data.attention.length ? (
               <Stack gap="md">{data.attention.map((a) => <AttentionCard key={`${a.kind}-${a.key}`} a={a} />)}</Stack>
             ) : (
@@ -145,7 +147,7 @@ export default function OverviewTab({ go }) {
           </Section>
           <Stack gap="lg">
             {data.chart?.points?.length > 0 && (
-              <Card>
+              <Card data-tour="chart">
                 <Stack gap="md">
                   <Stack gap="xs">
                     <H3>{data.chart.title}</H3>

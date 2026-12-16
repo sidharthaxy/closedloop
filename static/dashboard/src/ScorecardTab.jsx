@@ -69,6 +69,7 @@ export default function ScorecardTab() {
   const oe = data.operatorError;
 
   return (
+    <div data-tour="scorecard">
     <Stack gap="xxl">
       <Card>
         <Stack gap="md">
@@ -150,5 +151,6 @@ export default function ScorecardTab() {
         </Card>
       </Columns>
     </Stack>
+    </div>
   );
 }

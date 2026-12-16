@@ -1064,3 +1064,17 @@ Tests: 281 passing. `forge lint`: no issues.
 
 ### Known issues
 - None new. Live checks are in Part C.
+
+## Pre-video Part B: guided tour (done 16 Dec 2026, dev 6.21.0)
+
+### What was built
+- **i button** at the top right of the page header: ADS `IconButton` with the `information-circle` icon, aria-label "About ClosedLoop and guided tour", 44 × 44 px. It opens an ADS `Popup`: "New to ClosedLoop?", "Take a 1-minute tour of how a quality problem goes from spike to proof.", Later (subtle) and Show me (primary).
+- **Status per user** in the new Forge SQL table `user_prefs` (account_id PK, tour_status NEW | LATER | DONE | SKIPPED, updated_at), migration v070. Resolvers `getTourState` and `setTourStatus` read the account id from the invocation context only. The first read inserts NEW with `INSERT IGNORE`; only the read that inserted it opens the popover by itself. Later leaves a blue dot on the button until the tour is finished or skipped. The rules are a pure function (`src/engine/tour.js`). Remove demo data and Undo never touch the table.
+- **Tour** with `@atlaskit/onboarding` 15.4.14 (`SpotlightManager`, `Spotlight` with `targetNode`, `Modal` for the centred step and the ending, `SpotlightTransition`). 8 steps with the agreed texts; "Step N of 8"; Next (Done on step 8), Back, Skip tour; Esc skips. Each step switches tab itself and waits up to 5 s for its target (`data-tour` attributes); a target not on screen is skipped. On an empty site step 1 is "Start here: load the demo factory or import your data", pointing at Import data and Try the demo. Step 6 has "Open the agent" (`rovo.open({ type: 'forge', agentName, agentKey: 'closedloop-agent', prompt: 'Investigate the newest CAPA' })`), shown only when `rovo.open` exists and `rovo.isEnabled()` is true. Focus moves to each step's primary button and back to the i button at the end. With prefers-reduced-motion: no pulse, no animations.
+
+### Docs checked
+- Forge MCP: the bridge `rovo.open` signature and `rovo.isEnabled` (supported in all Jira modules).
+- ADS MCP server: did not respond (two calls timed out after 300 s). The onboarding API was taken from the installed package's type definitions. They mark `Spotlight` as deprecated in favour of `@atlaskit/spotlight`; it still works, and the brief asked for `@atlaskit/onboarding`.
+
+### How it was checked
+- Unit tests for the status rules: first visit, Later, Done, Skipped, restart, what the page may write. Tests: 301 passing. `forge lint`: no issues. Deployed 6.21.0. Live checks are in Part C.

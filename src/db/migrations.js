@@ -421,6 +421,16 @@ export const MIGRATIONS = [
   ['v068_roster_add_deactivated_by', 'ALTER TABLE roster ADD COLUMN deactivated_by VARCHAR(64) NULL'],
   // Weeks an import changed that were already stored (JSON [{ station, week, codes }]): detection checks them again.
   ['v069_imports_add_corrected_json', 'ALTER TABLE imports ADD COLUMN corrected_json MEDIUMTEXT NULL'],
+  // ---- Guided tour: one row per user (NEW | LATER | DONE | SKIPPED). Not demo data: Remove demo data keeps it. ----
+  [
+    'v070_create_user_prefs',
+    `CREATE TABLE IF NOT EXISTS user_prefs (
+      account_id VARCHAR(128) NOT NULL,
+      tour_status VARCHAR(16) NOT NULL,
+      updated_at DATETIME NOT NULL,
+      PRIMARY KEY (account_id)
+    )`,
+  ],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */
@@ -434,6 +444,7 @@ export const EXPECTED_TABLES = [
   'lines', 'stations', 'production_weekly', 'signals', 'capas', 'sop_changes', 'roster',
   'training', 'verdicts', 'field_complaints', 'ml_station_scores', 'ml_part_scores', 'settings',
   'defects_weekly', 'sop_training', 'imports', 'import_chunks', 'root_cause_proposals', 'audit_packs',
+  'user_prefs',
 ];
 
 // Default settings from guide part 4 / 6.4. Inserted only if missing, so a user's change survives

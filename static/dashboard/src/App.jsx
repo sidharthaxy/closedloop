@@ -10,6 +10,8 @@ import DataTab from './DataTab.jsx';
 import ScorecardTab from './ScorecardTab.jsx';
 import DemoTab from './DemoTab.jsx';
 import SetupTab from './SetupTab.jsx';
+import { SpotlightManager } from '@atlaskit/onboarding';
+import { TourButton, TourSteps, useTour } from './Tour.jsx';
 import { Button, H1, Icon, Logo, P, Row, Stack, dateText, errorText } from './ui.jsx';
 
 const TABS = [
@@ -90,8 +92,10 @@ export default function App() {
     }
   };
   const go = useCallback((id) => setTab(TABS.findIndex((t) => t.id === id)), []);
+  const tour = useTour({ go });
 
   return (
+    <SpotlightManager blanketIsTinted>
     <div className="cl-page">
       <header className="cl-header">
         <Row between gap="lg" wrap>
@@ -107,6 +111,7 @@ export default function App() {
               <span className="cl-chip"><span className="cl-dot" /> Live data · {dateText(appState.today)}</span>
             )}
             {TABS[tab].id !== 'data' && <Button appearance="primary" onClick={() => go('data')}>Import data</Button>}
+            <TourButton tour={tour} />
           </Row>
         </Row>
         <SimulatedBanner appState={appState} onBack={backToToday} busy={backBusy} error={backError} />
@@ -125,6 +130,8 @@ export default function App() {
           ))}
         </Tabs>
       </div>
+      <TourSteps tour={tour} />
     </div>
+    </SpotlightManager>
   );
 }

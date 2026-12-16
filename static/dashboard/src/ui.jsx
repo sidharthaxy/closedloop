@@ -62,9 +62,9 @@ export const Small = ({ children, faint, className }) => <p className={cx('cl-sm
 export const Eyebrow = ({ children }) => <span className="cl-eyebrow">{children}</span>;
 
 /** A section with a heading and an optional line under it. */
-export function Section({ title, subtitle, aside, card, children }) {
+export function Section({ title, subtitle, aside, card, tour, children }) {
   return (
-    <section className="cl-section">
+    <section className="cl-section" data-tour={tour}>
       <div className="cl-section-head">
         <Stack gap="xs">
           <H2>{title}</H2>

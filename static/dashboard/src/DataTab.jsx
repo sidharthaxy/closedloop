@@ -386,7 +386,7 @@ export default function DataTab() {
         <Notice tone="warn">The database needs an update. It runs by itself when you check a file, or from the Setup tab.</Notice>
       )}
 
-      <Section title="Bring in your line data" subtitle="How many parts each station made per week, and how many were bad. ClosedLoop checks every station after each import.">
+      <Section tour="imports" title="Bring in your line data" subtitle="How many parts each station made per week, and how many were bad. ClosedLoop checks every station after each import.">
         <Stack gap="lg">
           {lineImport.checks ? (
             <CheckResult
@@ -443,7 +443,7 @@ export default function DataTab() {
         </Columns>
       </Section>
 
-      <Section title="Past imports" subtitle="Undo removes the rows of an import (a production file and its bad parts file count as one), checks the stations again and closes a CAPA that came only from that data. Jira issues are never deleted.">
+      <Section tour="past" title="Past imports" subtitle="Undo removes the rows of an import (a production file and its bad parts file count as one), checks the stations again and closes a CAPA that came only from that data. Jira issues are never deleted.">
         {undoError && <Notice tone="danger">{undoError}</Notice>}
         {overview?.undo && (
           <Notice tone={overview.undo.status === 'DONE' ? 'info' : 'danger'} title={`Last undo · ${when(overview.undo.at)}`}>{overview.undo.message}</Notice>
