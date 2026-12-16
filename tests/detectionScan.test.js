@@ -126,9 +126,9 @@ describe('planActions', () => {
 });
 
 describe('pct', () => {
-  it('shows small rates with three decimals', () => {
-    expect(pct(80 / 15600)).toBe('0.513%');
-    expect(pct(48 / 1950)).toBe('2.46%');
+  it('says per 100 parts, as every screen does (two decimals under 1)', () => {
+    expect(pct(80 / 15600)).toBe('0.51 per 100 parts');
+    expect(pct(48 / 1950)).toBe('2.5 per 100 parts');
     expect(pct(null)).toBe('–');
   });
 });

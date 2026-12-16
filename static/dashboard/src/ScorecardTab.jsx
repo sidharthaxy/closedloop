@@ -101,7 +101,7 @@ export default function ScorecardTab({ go }) {
             </>
           )}
           <Small faint>
-            A fix holds when its day-90 check is FIXED: the defect rate per part made is back to the rate before the spike.
+            A fix holds when its day-90 check is FIXED: bad parts per 100 parts made are back to the rate before the spike.
             It fails when a check finds it Not fixed; the problem reopens and its next fix counts on its own. As of {dateText(data.asOf)}{data.simulated ? ' (simulated)' : ''}.
           </Small>
         </Stack>

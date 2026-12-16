@@ -52,7 +52,7 @@ describe('M4 fixture: L2_S32 shift B spike on TORQUE_LOW, L2_S40 low volume', ()
     const [issue] = [...s.jira.issues.values()];
     expect(issue.key).toBe('CAPA-1');
     expect(issue.issueTypeId).toBe('10050');
-    expect(issue.summary).toBe('L2_S32 shift B: TORQUE_LOW defect rate 2.46% vs baseline 0.513%');
+    expect(issue.summary).toBe('Line 2 · Station 32, shift B: Torque low at 2.5 per 100 parts (normal 0.51)');
 
     // Guide 6.2 property shape, with the defect code.
     expect(issue.property).toMatchObject({
@@ -80,7 +80,7 @@ describe('M4 fixture: L2_S32 shift B spike on TORQUE_LOW, L2_S40 low volume', ()
     expect(s.db.t.capas[0].ps).toBeCloseTo(48 / 1950, 12);
 
     const text = adfText(issue.description);
-    for (const t of ['L2_S32', 'TORQUE_LOW', '15,600', '1,950', '0.513%', '2.46%', '10.0 defects were expected', 'one week above the 3σ limit', 'Total defect rate']) {
+    for (const t of ['Line 2 · Station 32', 'TORQUE_LOW', 'Torque low', '15,600', '1,950', '0.51 per 100 parts', '2.5 per 100 parts', '10.0 defects were expected', 'one week above the 3σ limit', 'All defects']) {
       expect(text).toContain(t);
     }
 
@@ -277,7 +277,7 @@ describe('corrected past weeks', () => {
     expect(run.created).toEqual([]); // the closed CAPA's own signals are known: nothing new opens
     expect(run.correctedClosed).toEqual(['CAPA-1']);
     const note = s.jira.comments.filter((c) => c.key === 'CAPA-1').map((c) => adfText(c.body)).find((t) => /Past data corrected/.test(t));
-    expect(note).toMatch(new RegExp(`L2_S32 for the week of ${capa.baselineStart}`));
+    expect(note).toMatch(new RegExp(`Line 2 · Station 32 for the week of ${capa.baselineStart}`));
     expect(note).toMatch(/did not reopen it or change its verdict/);
     expect(s.db.t.capas.find((x) => x.issueKey === 'CAPA-1')).toMatchObject({ stage: 'CLOSED', outcome: 'FIXED', closedOn: '2026-12-01' });
   });

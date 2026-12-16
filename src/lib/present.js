@@ -107,7 +107,7 @@ const VERDICT_BADGE = {
   NONE: { text: 'Waiting', appearance: 'default' },
   NOT_ENOUGH_DATA: { text: 'Not enough data', appearance: 'default' },
   HOLDING: { text: 'Holding', appearance: 'moved' },
-  INCONCLUSIVE: { text: 'Unclear', appearance: 'moved' },
+  INCONCLUSIVE: { text: 'Inconclusive', appearance: 'moved' },
   NOT_FIXED: { text: 'Not fixed', appearance: 'removed' },
   FIXED: { text: 'Fixed', appearance: 'success' },
 };
@@ -230,7 +230,7 @@ export function rateChart(capa, rows, weeks = 12) {
   const p0 = capa.n0 ? capa.x0 / capa.n0 : null;
   const shown = rows.filter((r) => r.parts > 0).slice(-weeks);
   return {
-    title: `Bad parts per 100 · ${stationLabel(capa.stationCode)}`,
+    title: `Bad parts per 100 parts · ${stationLabel(capa.stationCode)}`,
     sub: `${defectLabel(capa.defectCode)} · Shift ${capa.shift}`,
     p0,
     points: shown.map((r) => {
@@ -263,7 +263,7 @@ export function demoSteps({ factory, capas, verdicts, sopChanges, proposals = []
     || Boolean(story.rootCauseCategory && !HUMAN_CAUSES.has(story.rootCauseCategory)));
   const steps = [
     { title: 'Load the demo factory', sub: 'Line data, SOPs, roster, training and 10 past CAPAs', done: loaded },
-    { title: 'See the spike', sub: story ? `${key} opened by itself: Line 2, Station 32, Shift B` : 'Line 2, Station 32, Shift B opens a CAPA by itself', done: Boolean(story), key },
+    { title: 'See the spike', sub: story ? `${key} opened by itself: Line 2 · Station 32, shift B` : 'Line 2 · Station 32, shift B opens a CAPA by itself', done: Boolean(story), key },
     { title: 'Ask the agent why', sub: 'In Rovo Chat. Try telling it “operator error”.', done: systemic },
     { title: 'Approve the SOP change', sub: 'On the CAPA. Training tasks follow.', done: mine(sopChanges).some((c) => c.status === 'APPROVED') },
     { title: 'Move time forward', sub: 'Use the slider to run the day 30, 60 and 90 checks', done: mine(verdicts).length > 0 },
@@ -357,7 +357,7 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
     return {
       day,
       badge: verdictBadge(v?.verdict),
-      text: v ? `${per100(v.p1)} per 100` : date ? `On ${longDate(date)}` : 'Waiting',
+      text: v ? `${per100(v.p1)} per 100 parts` : date ? `On ${longDate(date)}` : 'Waiting',
       simulated: Boolean(v?.simulated),
     };
   });
@@ -440,7 +440,7 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
     proof: {
       days,
       sentence: verdictSentence(capa, last),
-      note: `The clock starts when the new SOP is live and 90% of the affected operators are trained. Each check compares bad parts with the normal ${per100(p0) ?? '–'} per 100.`,
+      note: `The clock starts when the new SOP is live and 90% of the affected operators are trained. Each check compares bad parts with the normal ${per100(p0) ?? '–'} per 100 parts.`,
       effectiveDate: capa.effectiveDate,
       eReason: capa.effectiveDate ? null : capa.eReason,
     },
@@ -448,7 +448,7 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
       p0 !== null ? `Normal: ${capa.x0.toLocaleString('en-US')} bad of ${capa.n0.toLocaleString('en-US')} parts (${baseWeeks}, zero-output weeks skipped)` : null,
       capa.spikeN ? `Spike: ${capa.spikeX.toLocaleString('en-US')} bad of ${capa.spikeN.toLocaleString('en-US')} parts (${spikeWeeks?.toLowerCase()})` : null,
       rules.length ? `Rule: ${rules.join('; ')} of the p-chart` : null,
-      ...verdicts.map((v) => `Day ${v.checkpoint}${v.simulated ? ' (simulated)' : ''}: ${v.x1.toLocaleString('en-US')} bad of ${v.n1.toLocaleString('en-US')} parts = ${per100(v.p1)} per 100; `
+      ...verdicts.map((v) => `Day ${v.checkpoint}${v.simulated ? ' (simulated)' : ''}: ${v.x1.toLocaleString('en-US')} bad of ${v.n1.toLocaleString('en-US')} parts = ${per100(v.p1)} per 100 parts; `
         + `95% upper ${per100(v.upper95)}; p = ${v.pValue === null ? '–' : v.pValue < 0.0001 ? v.pValue.toExponential(1) : v.pValue.toFixed(4)} → ${verdictBadge(v.verdict).text}`),
       `Verdict rules: binomial test against the normal rate (alpha ${cfg.alphaEarly} before day 90, ${cfg.alpha} at day 90), 95% Wilson upper bound, margin ${cfg.margin}×, at least ${cfg.minExpected} expected defects`,
     ].filter(Boolean),

@@ -3,6 +3,7 @@
 // Numbers only, never names (CLAUDE.md): no operator appears anywhere here.
 
 import { RULES, TOTAL } from '../engine/detection.js';
+import { defectLabel, per100, stationLabel, verdictBadge } from '../lib/present.js';
 
 export const PROPERTY_KEY = 'closedloop';
 export const STAGE = Object.freeze({
@@ -17,10 +18,10 @@ export const RULE_TEXT = {
 };
 
 export const fmtInt = (n) => Number(n).toLocaleString('en-US');
+/** A rate as everywhere else in ClosedLoop: "2.8 per 100 parts" (two decimals under 1). */
 export function pct(r) {
   if (r === null || r === undefined || Number.isNaN(r)) return '–';
-  const v = r * 100;
-  return `${v < 1 ? v.toFixed(3) : v.toFixed(2)}%`;
+  return `${per100(r)} per 100 parts`;
 }
 const weeksText = (start, end, n) => (start === end ? `${start} (1 week)` : `${start} to ${end} (${n} weeks with output)`);
 
@@ -44,11 +45,11 @@ export const doc = (...content) => ({ type: 'doc', version: 1, content });
 
 /** One line per signal: which series, which week, which rules, rate against the 3σ limit. */
 export function signalLine(s) {
-  const series = s.seriesCode === TOTAL ? 'Total defect rate' : `${s.seriesCode} rate`;
+  const series = s.seriesCode === TOTAL ? 'All defects' : defectLabel(s.seriesCode);
   const rules = s.rules.map((r) => RULE_TEXT[r] ?? r).join('; ');
-  const driver = s.seriesCode === TOTAL ? ` ${s.defectCode} added the most defects above its own baseline.` : '';
-  return `${series}, shift ${s.shift}, week of ${s.weekStart}: ${rules} (${pct(s.rate)} = ${fmtInt(s.defects)} of ${fmtInt(s.parts)} parts; `
-    + `baseline ${pct(s.baseline.p0)}, 3σ limit ${pct(s.ucl3)}).${driver}`;
+  const driver = s.seriesCode === TOTAL ? ` ${defectLabel(s.defectCode)} added the most defects above its own normal rate.` : '';
+  return `${series}, shift ${s.shift}, week of ${s.weekStart}: ${rules} (${fmtInt(s.defects)} of ${fmtInt(s.parts)} parts = ${pct(s.rate)}; `
+    + `normal ${pct(s.baseline.p0)}, 3σ limit ${pct(s.ucl3)}).${driver}`;
 }
 
 // ---------- a new CAPA ----------
@@ -59,7 +60,7 @@ export function signalLine(s) {
  */
 export function capaSummary(c) {
   const n = c.numbers;
-  return `${c.stationCode} shift ${c.shift}: ${c.defectCode} defect rate ${pct(n.ps)} vs baseline ${pct(n.p0)}`.slice(0, 255);
+  return `${stationLabel(c.stationCode)}, shift ${c.shift}: ${defectLabel(c.defectCode)} at ${pct(n.ps)} (normal ${per100(n.p0) ?? '–'})`.slice(0, 255);
 }
 
 export function capaDescription(c) {
@@ -68,11 +69,11 @@ export function capaDescription(c) {
   return doc(
     heading(3, 'Defect spike found by ClosedLoop'),
     para(
-      'Station ', strong(c.stationCode), ', shift ', strong(c.shift), ', defect code ', strong(c.defectCode),
-      `: in the week of ${c.weekStart} the defect rate was ${pct(n.ps)} of parts made, against ${pct(n.p0)} before the spike.`,
+      strong(stationLabel(c.stationCode)), ', shift ', strong(c.shift), ', ', strong(defectLabel(c.defectCode)), ` (code ${c.defectCode})`,
+      `: in the week of ${c.weekStart} it reached ${pct(n.ps)}, against ${pct(n.p0)} before the spike.`,
     ),
     table(
-      ['Window', 'Weeks', 'Parts made', `${c.defectCode} defects`, 'Rate'],
+      ['Window', 'Weeks', 'Parts made', `${defectLabel(c.defectCode)} defects`, 'Rate'],
       [
         ['Baseline (before the spike)', n.baselineStart ? weeksText(n.baselineStart, n.baselineEnd, n.baselineWeeks) : 'none', fmtInt(n.n0), fmtInt(n.x0), pct(n.p0)],
         ['Spike', weeksText(n.spikeStart, n.spikeEnd, n.spikeWeeks), fmtInt(n.spikeN), fmtInt(n.spikeX), pct(n.ps)],
@@ -84,8 +85,8 @@ export function capaDescription(c) {
     heading(4, 'What happens next'),
     para(
       'ClosedLoop keeps this CAPA open until the data proves the fix. The clock starts when the corrected SOP is '
-      + 'published and 90% of the affected operators are trained; at day 30, 60 and 90 the defect rate is compared '
-      + 'with the baseline above. Rates are defects per part made; weeks with no output are skipped.',
+      + 'published and 90% of the affected operators are trained; at day 30, 60 and 90 the rate is compared '
+      + 'with the baseline above. Rates are defects per 100 parts made; weeks with no output are skipped.',
     ),
     para(
       `Detection: p-chart on weekly rates per station and shift, Western Electric rules 1 to 3, baseline of `
@@ -142,13 +143,10 @@ export function attachComment(capa, signals, spike) {
 
 // ---------- verification (M7) ----------
 
-export const VERDICT_TEXT = Object.freeze({
-  NOT_ENOUGH_DATA: 'Not enough data',
-  NOT_FIXED: 'Not fixed',
-  INCONCLUSIVE: 'Inconclusive',
-  HOLDING: 'Holding',
-  FIXED: 'Fixed',
-});
+/** The verdict names every screen, comment and page uses (one table: src/lib/present.js). */
+export const VERDICT_TEXT = Object.freeze(Object.fromEntries(
+  ['NOT_ENOUGH_DATA', 'NOT_FIXED', 'INCONCLUSIVE', 'HOLDING', 'FIXED'].map((v) => [v, verdictBadge(v).text]),
+));
 
 const num4 = (v) => (v === null || v === undefined ? '–' : v < 0.0001 ? v.toExponential(2) : v.toFixed(4));
 const simNote = (sim) => (sim ? para(text(`Simulated date ${sim}: made with the time slider on the Demo tab, not on a real day.`, [{ type: 'em' }])) : null);
@@ -222,7 +220,7 @@ export function verdictComment({ capa, ev, d, simulated }) {
 export function correctedClosedComment({ stationCode, weeks, fileNames }) {
   const list = weeks.length > 6 ? `${weeks.slice(0, 6).join(', ')} and ${weeks.length - 6} more` : weeks.join(', ');
   return doc(
-    para(strong('Past data corrected'), `: ${fileNames.length ? fileNames.join(', ') : 'an import'} changed ${stationCode} for the week${weeks.length === 1 ? '' : 's'} of ${list}, which this CAPA's numbers used.`),
+    para(strong('Past data corrected'), `: ${fileNames.length ? fileNames.join(', ') : 'an import'} changed ${stationLabel(stationCode)} for the week${weeks.length === 1 ? '' : 's'} of ${list}, which this CAPA's numbers used.`),
     para('This CAPA is closed, so ClosedLoop did not reopen it or change its verdict: it keeps the numbers it was decided on. If the correction matters, review it and raise a new CAPA.'),
   );
 }

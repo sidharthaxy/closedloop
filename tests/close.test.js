@@ -71,7 +71,7 @@ describe('closing a CAPA from the panel', () => {
     expect(f.log.find((x) => x[0] === 'transition')[1]).toBe('MANAGER');
     expect(f.property().closure).toMatchObject({ basis: 'MANAGER', systemic: true, round: 0, reason: REASON, by: 'acc-m' });
     expect(f.rows[0]).toMatchObject({ basis: 'MANAGER', simulated: true, status: 'DONE', demo: true });
-    expect(f.pages[0].title).toBe('Audit pack · CAPA-39 · L2_S32 shift B TORQUE_LOW · closed without proof');
+    expect(f.pages[0].title).toBe('Audit pack · CAPA-39 · Line 2 · Station 32, shift B, Torque low · closed without proof');
     expect(f.pages[0].parentId).toBe('77');
     const html = f.pages[0].storage;
     expect(html.indexOf('Closed without proof')).toBeLessThan(html.indexOf('The spike and the baseline'));
@@ -116,12 +116,12 @@ describe('audit packs', () => {
     expect(html).toContain('ac:name="info"');
     expect(html).not.toContain('Closed without proof');
     expect(html).toMatch(/Holding.*Fixed/s);
-    expect(html).toContain('0.500%');
+    expect(html).toContain('0.50 per 100 parts');
     // A second write of the same pack (say a resolver timed out after Confluence made the page) adopts it.
     f.rows[0].status = 'FAILED';
     await writePendingAuditPacks({}, f.deps);
     expect(f.pages).toHaveLength(1);
-    expect(auditPackTitle({ capaKey: 'CAPA-1', stationCode: 'L1_S1', shift: 'A', defectCode: null, round: 1, basis: 'FIXED' })).toBe('Audit pack · CAPA-1 · L1_S1 shift A QC_FAIL · round 2');
+    expect(auditPackTitle({ capaKey: 'CAPA-1', stationCode: 'L1_S1', shift: 'A', defectCode: null, round: 1, basis: 'FIXED' })).toBe('Audit pack · CAPA-1 · Line 1 · Station 1, shift A, Failed QC · round 2');
   });
 
   it('never names people: no display names, only account mentions and operator ids', () => {

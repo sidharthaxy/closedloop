@@ -308,7 +308,7 @@ function DataSource({ summary }) {
               A measurement is named like <code className="cl-code">L3_S32_F3850</code>:
               {' '}<span className="cl-strong">L3</span> is the line, <span className="cl-strong">S32</span> the station on that line, and
               {' '}<span className="cl-strong">F3850</span> one measurement taken there.
-              ClosedLoop works per station, so it keeps <code className="cl-code">L3_S32</code> as the station code (Line 3, Station 32) and leaves the
+              ClosedLoop works per station, so it keeps <code className="cl-code">L3_S32</code> as the station code (Line 3 · Station 32) and leaves the
               F part out: a part counts once at each station it went through, and it counts as bad when it failed.
             </Small>
             <Small>
@@ -430,7 +430,7 @@ export default function DataTab() {
             <summary>What should the files look like?</summary>
             <div>
               <Stack gap="lg">
-                <P muted>One row per station, week and shift. A new station code such as L2_S32 adds Line 2, Station 32. Importing the same file again never adds duplicates.</P>
+                <P muted>One row per station, week and shift. A new station code such as L2_S32 adds Line 2 · Station 32. Importing the same file again never adds duplicates.</P>
                 <P muted>Corrected a past week? ClosedLoop checks that station and week again; a closed CAPA is never reopened or changed, but gets a Jira comment if its numbers used that week.</P>
                 {(overview?.formats ?? []).map((f) => (
                   <Stack key={f.kind} gap="xs">

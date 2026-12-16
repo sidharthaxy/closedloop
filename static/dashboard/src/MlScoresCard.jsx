@@ -24,7 +24,7 @@ function InUse({ inUse }) {
     return (
       <Stack gap="xs">
         <P strong>Using plain failure rate</P>
-        <Small>No station scores are loaded, so the agent ranks stations by their failure rate.</Small>
+        <Small>No station scores are loaded, so the agent ranks stations by bad parts per 100 parts.</Small>
       </Stack>
     );
   }
@@ -41,7 +41,7 @@ function InUse({ inUse }) {
         <Small>
           {inUse.source === 'UPLOADED'
             ? `Uploaded by ${inUse.uploadedBy} · ${when(inUse.uploadedAt)}${inUse.modelVersion ? ` · model version ${inUse.modelVersion} from retrain.py` : ''}`
-            : 'Loaded with the demo factory. Uploaded scores replace them.'}
+            : 'Loaded with the demo factory, from its synthetic part data. Uploaded scores replace them.'}
         </Small>
       </Stack>
       <Row gap="xxl" wrap>
@@ -183,7 +183,7 @@ export default function MlScoresCard({ onChanged }) {
 
   const back = state?.switchBack;
   return (
-    <Section title="ML station scores" subtitle="Which scores the agent uses to rank stations. Retrain with ml/retrain.py about every 90 days and upload its output here.">
+    <Section title="ML station scores" subtitle="Which scores the agent uses to rank stations. Scores show where to look, not why. Retrain with ml/retrain.py about every 90 days and upload its output here.">
       <Card>
         {updating ? (
           <Row gap="sm"><Spinner size="small" label="Updating" /><Small>Updating the database for station scores. This takes a few seconds.</Small></Row>

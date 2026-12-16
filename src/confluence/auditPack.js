@@ -23,7 +23,7 @@ const int = (n) => (n === null || n === undefined ? '–' : Number(n).toLocaleSt
 export function auditPackTitle(c) {
   const round = c.round > 0 ? ` · round ${c.round + 1}` : '';
   const kind = c.basis === 'MANAGER' ? ' · closed without proof' : '';
-  return `Audit pack · ${c.capaKey} · ${c.stationCode} shift ${c.shift} ${c.defectCode ?? 'QC_FAIL'}${round}${kind}`;
+  return `Audit pack · ${c.capaKey} · ${stationLabel(c.stationCode)}, shift ${c.shift}, ${defectLabel(c.defectCode ?? 'QC_FAIL')}${round}${kind}`;
 }
 
 /**
@@ -51,7 +51,7 @@ export function auditPackStorage(c) {
     out.push(macro('info', 'Closed with proof', p(`ClosedLoop closed ${c.capaKey} on ${c.decidedOn}: the day-90 verdict is FIXED (${last ? `${pct(last.p1)} after the fix against ${pct(p0)} before the spike` : 'see the verdicts below'}).`)));
   }
   if (c.simulated) out.push(p(`Some dates are simulated: made with the time slider on the Demo tab, not on a real day (as of ${c.decidedOn}).`));
-  out.push(p(`${where}. Rates are defects per part made; weeks with no output are skipped. Operators appear by id only.`));
+  out.push(p(`${where}. Rates are defects per 100 parts made; weeks with no output are skipped. Operators appear by id only.`));
 
   out.push(h(2, 'The spike and the baseline'));
   out.push(table(['Window', 'Weeks', 'Parts made', 'Defects', 'Rate'], [

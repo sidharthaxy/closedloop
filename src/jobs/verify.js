@@ -28,6 +28,7 @@ import {
   clockStartedComment, clockWaitingComment, verdictComment, VERDICT_TEXT,
 } from '../jira/capaText.js';
 import { todayUtc } from '../lib/asOf.js';
+import { stationLabel } from '../lib/present.js';
 
 export const BATCH_SIZE = 5;
 export const RUN_KEY = 'verification.run';
@@ -210,7 +211,7 @@ async function verifyCapa(capa, ctx, { db, jira, recordClosure }) {
     : defects.filter((d) => d.stationId === capa.stationId && d.shift === capa.shift).map((d) => d.week));
 
   const neighbours = own.filter((s) => s.code === code && s.shift !== capa.shift)
-    .map((s) => ({ label: `${stationCode} shift ${s.shift}`, rows: s.rows }));
+    .map((s) => ({ label: `${stationLabel(stationCode)}, shift ${s.shift}`, rows: s.rows }));
   if (next) {
     const theirs = buildSeries(production.filter((p) => p.stationId === next.id), defects.filter((d) => d.stationId === next.id));
     const rows = seriesFor(theirs, capa.shift, code);

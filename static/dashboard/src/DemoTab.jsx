@@ -20,7 +20,7 @@ const addDays = (iso, d) => new Date(Date.parse(`${iso}T00:00:00Z`) + d * DAY_MS
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
 const per100 = (r) => (r === null || r === undefined ? '–' : (r * 100 < 1 ? (r * 100).toFixed(2) : (r * 100).toFixed(1)));
 const pv = (p) => (p === null || p === undefined ? '–' : p < 0.0001 ? Number(p).toExponential(1) : Number(p).toFixed(4));
-const VERDICT = { NOT_ENOUGH_DATA: 'Not enough data', NOT_FIXED: 'Not fixed', INCONCLUSIVE: 'Unclear', HOLDING: 'Holding', FIXED: 'Fixed' };
+const VERDICT = { NOT_ENOUGH_DATA: 'Not enough data', NOT_FIXED: 'Not fixed', INCONCLUSIVE: 'Inconclusive', HOLDING: 'Holding', FIXED: 'Fixed' };
 const BADGE_ACCENT = {
   success: 'var(--ds-icon-success, #6A9A23)', removed: 'var(--ds-icon-danger, #C9372C)', moved: 'var(--ds-icon-warning, #E06C00)',
   inprogress: 'var(--cl-brand)', default: 'var(--cl-border)',
