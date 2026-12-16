@@ -27,6 +27,7 @@ import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js'
 import { definePageResolvers } from './pages.js';
 import { defineCapaResolvers } from './capaActions.js';
 import { defineDemoResolvers } from './demo.js';
+import { DEV_ONLY_REFUSAL, isDev } from './devOnly.js';
 import { defineMlScoreResolvers } from './mlScores.js';
 import { activeVersionWithRows } from '../db/mlScoreQueries.js';
 import { sliderOrigin } from '../lib/present.js';
@@ -113,6 +114,7 @@ resolver.define('getDataOverview', async () => {
 
 /** "Run detection": queues the detection job (it may call Jira many times, too long for a resolver). */
 resolver.define('runDetection', async () => {
+  if (!isDev()) return { error: DEV_ONLY_REFUSAL };
   const pending = pendingMigrations(await appliedMigrationNames());
   if (pending.length) {
     await enqueueJob('setup', { reason: 'detection' });
@@ -168,13 +170,6 @@ resolver.define('getImport', async ({ payload }) => {
 const MAX_SIM_DAYS = 400;
 const BEFORE_BATCHES = 'This file was imported before imports had batches, so ClosedLoop cannot tell its rows apart. '
   + 'Import the same file again (unchanged rows are added to the new import), then undo the new import.';
-const isDev = () => {
-  try {
-    return getAppContext().environmentType === 'DEVELOPMENT';
-  } catch (e) {
-    return false;
-  }
-};
 const readJson = async (key) => {
   try {
     const raw = await getSetting(key);
@@ -261,6 +256,7 @@ resolver.define('clearSimDate', async () => {
 
 /** "Run verification now", as of the working date. */
 resolver.define('runVerification', async () => {
+  if (!isDev()) return { error: DEV_ONLY_REFUSAL };
   const pending = pendingMigrations(await appliedMigrationNames());
   if (pending.length) {
     await enqueueJob('setup', { reason: 'verification' });
@@ -336,7 +332,7 @@ resolver.define('undoImport', async ({ payload }) => {
  * QMS space as the user, then queues the import of the four files. Refused outside development.
  */
 resolver.define('loadAgentFixture', async () => {
-  if (!isDev()) return { error: 'The test fixture exists only in the development environment.' };
+  if (!isDev()) return { error: DEV_ONLY_REFUSAL };
   const pending = pendingMigrations(await appliedMigrationNames());
   if (pending.length) {
     await enqueueJob('setup', { reason: 'fixture' });
@@ -376,21 +372,21 @@ const planSummary = (p) => ({
 // Dev only: runs what the daily scheduled trigger runs (stale uploads, verification as of the working
 // date, then detection queued), so the simulated-date rules can be checked without waiting a day.
 resolver.define('runDailyNow', async () => {
-  if (!isDev()) return { error: 'This exists only in the development environment.' };
+  if (!isDev()) return { error: DEV_ONLY_REFUSAL };
   await onDaily();
   return { queued: true, asOf: (await getSimDate()) ?? todayUtc() };
 });
 resolver.define('getDetectionRun', async () => {
-  if (!isDev()) return { error: 'This exists only in the development environment.' };
+  if (!isDev()) return { error: DEV_ONLY_REFUSAL };
   try { return { run: JSON.parse((await getSetting('detection.lastRun')) ?? 'null') }; } catch (e) { return { run: null }; }
 });
 
 resolver.define('planTestLeftovers', async () => {
-  if (!isDev()) return { error: 'This exists only in the development environment.' };
+  if (!isDev()) return { error: DEV_ONLY_REFUSAL };
   return planSummary(await planLeftovers(await leftoverDeps()));
 });
 resolver.define('removeTestLeftovers', async ({ payload }) => {
-  if (!isDev()) return { error: 'This exists only in the development environment.' };
+  if (!isDev()) return { error: DEV_ONLY_REFUSAL };
   const deps = await leftoverDeps();
   const plan = await planLeftovers(deps);
   if (planSummary(plan).fingerprint !== String(payload?.fingerprint ?? '')) return { error: 'The list changed since it was shown. Check it again.' };
@@ -404,7 +400,7 @@ resolver.define('removeTestLeftovers', async ({ payload }) => {
 
 /** Dev only: the M7 verification fixture (line L9). Refused outside the development environment. */
 resolver.define('loadM7Fixture', async () => {
-  if (!isDev()) return { error: 'The test fixture exists only in the development environment.' };
+  if (!isDev()) return { error: DEV_ONLY_REFUSAL };
   const pending = pendingMigrations(await appliedMigrationNames());
   if (pending.length) {
     await enqueueJob('setup', { reason: 'fixture' });
