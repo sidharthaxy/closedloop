@@ -19,8 +19,9 @@ export async function planLeftovers(deps) {
   return {
     issues,
     capas: inv.capas.filter((c) => !demo.has(c.key)),
-    stations: inv.stations,
+    stations: [...inv.stations, ...(inv.preBatch?.stations ?? []).filter((s) => !inv.stations.some((x) => x.id === s.id))],
     imports: inv.imports,
+    preBatch: inv.preBatch ?? { imports: [], stations: [], production: 0, defects: 0 },
     rows: inv.rows,
   };
 }
@@ -45,6 +46,8 @@ export async function removeLeftovers(plan, deps) {
     capaKeys: plan.capas.map((c) => c.key),
     stationIds: plan.stations.map((s) => s.id),
     importIds: plan.imports.map((i) => i.id),
+    preBatchImportIds: (plan.preBatch?.imports ?? []).map((i) => i.id),
+    preBatchRows: (plan.preBatch?.production ?? 0) + (plan.preBatch?.defects ?? 0) > 0,
   });
   return { ...out, rows };
 }

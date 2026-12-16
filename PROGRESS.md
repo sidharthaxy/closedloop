@@ -1037,9 +1037,13 @@ Tests: 281 passing. `forge lint`: no issues.
 - "Accepted with the SOP change" was wrong for a cause with no change; fixed a double period.
 - Data tab counted demo rows as yours; the panel's "closed without proof" label appeared twice; the Scorecard's CAPA lists broke into the sentence; the slider card said "Reopened" after a manager close; the removal confirm text did not mention audit packs.
 
+### Dev site cleanup (16 Dec)
+- The dev-only "Test leftovers" tool now also covers non-demo imports from before batch tracking, which Undo cannot remove. It lists first, then removes their rows, import records, and the stations and lines left empty; the stale "Last undo" note is cleared too.
+- Removed from the dev site: 5,000 production rows, 6 import records (`line_data_5000.csv` ×2, `line_data_bad.csv`, `m4_production.csv`, `m4_defects.csv`, `m4_week2_production.csv`), 25 stations (L5, L6), 2 lines. A second check lists nothing; the Data tab shows 0 rows and no imports.
+- The site now has no ClosedLoop data. Setup's project, workflow (with the close rule), QMS space and its pages remain.
+
 ### Known issues
-- The dev site still holds non-demo test imports from 12 Dec (`line_data_5000.csv`, `m4_*.csv`, `m4_week2_production.csv`). Part A only removed the undone ones. "Check test leftovers" on the Demo tab lists them.
 - In Past imports, the defects-file rows keep saying "Checking stations…" (an earlier display issue, not M9).
 
 ### Next step
-- Reload the demo and run the whole story once more on a clean demo, then M10.
+- Load the demo on the now-clean site and run the whole story once more, then M10.

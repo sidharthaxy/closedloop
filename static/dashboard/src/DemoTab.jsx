@@ -396,7 +396,7 @@ export default function DemoTab({ appState, refreshAppState }) {
             <Stack gap="sm">
               <Row gap="sm"><Lozenge appearance="new">Dev only</Lozenge><H3>Test leftovers</H3></Row>
               <Small>
-                Issues in the CAPA project and rows that earlier tests left and that are not demo data. Check lists them; nothing is
+                Issues in the CAPA project, rows and imports that earlier tests left and that are not demo data (including imports from before Undo existed). Check lists them; nothing is
                 removed until you click Remove. Issues are deleted (closed with a comment if Jira refuses).
               </Small>
               <div><Button loading={Boolean(leftovers?.loading)} disabled={busy || leftovers?.removing} onClick={checkLeftovers}>Check test leftovers</Button></div>
@@ -407,6 +407,10 @@ export default function DemoTab({ appState, refreshAppState }) {
                   <Small>With them: {Object.entries(leftovers.plan.rows).map(([k, v]) => `${v} ${k}`).join(', ')}</Small>
                   <Small>Empty stations: {leftovers.plan.stations.join(', ') || 'none'}</Small>
                   <Small>Undone imports: {leftovers.plan.imports.length ? `${leftovers.plan.imports.length} (${leftovers.plan.imports.join(', ')})` : 'none'}</Small>
+                  <Small>
+                    Imports from before Undo existed: {leftovers.plan.preBatch?.imports.length ? leftovers.plan.preBatch.imports.join(', ') : 'none'}
+                    {leftovers.plan.preBatch?.production || leftovers.plan.preBatch?.defects ? ` · ${leftovers.plan.preBatch.production} production and ${leftovers.plan.preBatch.defects} bad-parts rows` : ''}
+                  </Small>
                   <div><Button appearance="danger" loading={Boolean(leftovers.removing)} disabled={busy} onClick={removeLeftovers}>Remove these</Button></div>
                 </Stack>
               )}

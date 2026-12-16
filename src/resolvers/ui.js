@@ -329,7 +329,9 @@ const leftoverDeps = async () => ({
 });
 const planSummary = (p) => ({
   issues: p.issues, capas: p.capas, stations: p.stations.map((s) => s.code), imports: p.imports.map((i) => i.file), rows: p.rows,
-  fingerprint: [p.issues.map((i) => i.key).join(','), p.capas.map((c) => c.key).join(','), p.stations.map((s) => s.id).join(','), p.imports.map((i) => i.id).join(',')].join('|'),
+  preBatch: { imports: p.preBatch.imports.map((i) => `${i.file} (${i.rows} rows)`), production: p.preBatch.production, defects: p.preBatch.defects },
+  fingerprint: [p.issues.map((i) => i.key).join(','), p.capas.map((c) => c.key).join(','), p.stations.map((s) => s.id).join(','), p.imports.map((i) => i.id).join(','),
+    p.preBatch.imports.map((i) => i.id).join(','), p.preBatch.production, p.preBatch.defects].join('|'),
 });
 resolver.define('planTestLeftovers', async () => {
   if (!isDev()) return { error: 'This exists only in the development environment.' };
@@ -343,6 +345,7 @@ resolver.define('removeTestLeftovers', async ({ payload }) => {
   const r = await removeLeftovers(plan, deps);
   await deleteSetting('fixture.lastRun');
   await deleteSetting(AGENT_FIXTURE_KEY);
+  await deleteSetting('undo.lastRun'); // its note names the test imports and CAPAs just removed
   console.log(`[leftovers] deleted ${r.deleted.join(', ') || 'no issues'}; closed ${r.closed.join(', ') || 'none'}; rows ${JSON.stringify(r.rows)}`);
   return r;
 });

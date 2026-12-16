@@ -48,12 +48,34 @@ describe('test leftovers (dev only)', () => {
     expect(r).toMatchObject({ deleted: ['CAPA-1'], closed: ['CAPA-2'], errors: [] });
     expect(d.log).toContainEqual(['comment', 'CAPA-2', '403 no permission']);
     expect(d.log).toContainEqual(['move', 'CAPA-2', 'done']);
-    expect(d.log.at(-1)).toEqual(['rows', { capaKeys: ['CAPA-2'], stationIds: ['s9'], importIds: ['i1'] }]);
+    expect(d.log.at(-1)).toEqual(['rows', { capaKeys: ['CAPA-2'], stationIds: ['s9'], importIds: ['i1'], preBatchImportIds: [], preBatchRows: false }]);
   });
 
   it('never searches Jira with a project key that is not a plain key', async () => {
     const d = { ...deps(), projectKey: 'CAPA OR project = X' };
     expect((await planLeftovers(d)).issues).toEqual([]);
     expect(d.log.find((x) => x[0] === 'search')).toBeUndefined();
+  });
+});
+
+describe('test leftovers: imports from before batch tracking', () => {
+  it('lists them with their stations and removes their rows and import records', async () => {
+    const d = deps();
+    const inv = await d.db.leftoverInventory();
+    d.db.leftoverInventory = async () => ({
+      ...inv,
+      preBatch: { imports: [{ id: 'p1', file: 'line_data_5000.csv', rows: 5000 }], stations: [{ id: 's9', code: 'L9_S1' }, { id: 's1', code: 'L1_S1' }], production: 5000, defects: 0 },
+    });
+    const plan = await planLeftovers(d);
+    expect(plan.stations.map((s) => s.code)).toEqual(['L9_S1', 'L1_S1']); // no duplicate s9
+    await removeLeftovers(plan, d);
+    const rows = d.log.find((x) => x[0] === 'rows')[1];
+    expect(rows).toMatchObject({ preBatchImportIds: ['p1'], preBatchRows: true, stationIds: ['s9', 's1'] });
+  });
+
+  it('touches no rows when there are none', async () => {
+    const d = deps();
+    await removeLeftovers(await planLeftovers(d), d);
+    expect(d.log.find((x) => x[0] === 'rows')[1]).toMatchObject({ preBatchImportIds: [], preBatchRows: false });
   });
 });
