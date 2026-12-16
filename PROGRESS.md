@@ -1228,3 +1228,34 @@ ClosedLoop must not credit or claim to use the Hosted "outside competition" data
 - Demo left loaded at day 90: spike CAPA-100 Fixed and closed, old operator-error closure CAPA-97 reopened.
 
 **Next step**: wait for Sidhartha.
+
+## Release v1.0.0 (done 16 Dec 2026; dev 6.35.0, production 2.0.0)
+**Built**
+- Problems row and Demo card show a reopened CAPA's latest event: "SOP change approved after reopening.
+  Training under way." or "New SOP change drafted after reopening. Waiting for approval.", instead of
+  repeating the reopen line (`problemSentence` in `src/lib/present.js`; 5 tests in `tests/present.test.js`).
+- Confirmed in code and tests (`tests/uiAffordances.test.js`): Scorecard numbers styled as links with
+  aria-labels, "Choose a corrected file", "Record the cause yourself" under Likely cause.
+- Version 1.0.0 (package.json), tag `v1.0.0`, pushed. `forge deploy -e production` (Forge version 2.0.0).
+  Production is not installed on the dev site.
+- `docs/devpost-testing-instructions.md` (Devpost testing text); README install link placeholder and
+  release notes.
+
+**Checked**
+- Vitest 34 files, 395 tests pass; pytest `ml/tests` 11 pass; `forge lint` no issues.
+- Dev-only controls: `tests/devOnly.test.js` runs every dev-only resolver as production, staging and
+  unknown and expects a refusal; the Demo tab renders DevTools only when `isDev` is exactly true.
+- Live on the dev site: CAPA-97's row read "SOP change approved after reopening. Training under way."
+  Then Remove demo data: 15 Jira issues, 9010 rows and 15 Confluence pages removed, date back to today,
+  Data tab shows 0 demo rows. ML scores: none active (plain failure rate); history keeps the deleted v1.
+- Manifest: no preview or development-only modules, no org-admin scopes, no external egress.
+  Every module (globalPage, issuePanel, workflowValidator, rovo:agent + 10 actions, consumer, lifecycle
+  trigger, daily scheduledTrigger, sql) is GA and works in production. Forge SQL production limit
+  1 GiB per install. The site needs Rovo enabled for the agent; everything else works without it.
+
+**Known issues**
+- The distribution link must be created by hand in the developer console (Distribution → Edit → Sharing →
+  Jira and Confluence); README and the Devpost text carry `<INSTALL_LINK>` until then.
+- Spotlight (guided tour) not migrated to the newer ADS component (from M10).
+
+**Next step**: Sidhartha creates the installation link, replaces `<INSTALL_LINK>`, submits on Devpost.

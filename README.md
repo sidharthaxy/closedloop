@@ -18,6 +18,28 @@
 
 ---
 
+## Install
+
+**Install link:** `<INSTALL_LINK>` (Jira and Confluence; you must be a site admin). Then open **Apps → ClosedLoop → Setup**,
+click **Set up ClosedLoop**, and **Demo → Load demo factory**. Full testing steps: [docs/devpost-testing-instructions.md](docs/devpost-testing-instructions.md).
+
+## Release notes
+
+### v1.0.0 (16 Dec 2026) — Codegeist 2026 release
+- A CAPA closes only when defect data proves the fix held at day 30, 60 and 90 against the pre-spike baseline
+  (exact binomial test and Wilson bound, rates per part made). A Jira workflow validator blocks every other close
+  except a manager's, with a systemic cause and a written reason.
+- Detection on each station and defect code (p-chart, three Western Electric rules) opens CAPAs by itself
+  and attaches repeats to the open one.
+- ClosedLoop Quality Agent in Rovo: 10 JSON actions over precomputed data. It refuses "operator error"
+  without a systemic cause, drafts SOP step changes with evidence ids, and never closes, approves or publishes.
+- Approve publishes the new SOP version in Confluence, creates training tasks and an English/Hindi shift brief.
+  The clock starts once 90% of the affected shift is trained.
+- Demo factory, time slider, Scorecard, audit packs, CSV import with a pre-import check, ML station scores
+  with version history, and a guided tour on every screen.
+- Production-hardened: development-only controls are refused by the server and hidden in production
+  (`tests/devOnly.test.js`); no org-admin scopes; no outside server.
+
 ## Table of Contents
 
 1. [The Problem We Are Solving](#the-problem-we-are-solving)
@@ -249,7 +271,7 @@ npm --prefix static/dashboard install
 # Builds both static/dashboard/build and static/capa-panel/build
 npm run build:ui
 
-# Run all offline engine & job tests (28 test files, 334 tests)
+# Run all offline engine & job tests (34 test files, 395 tests)
 npm test
 ```
 
