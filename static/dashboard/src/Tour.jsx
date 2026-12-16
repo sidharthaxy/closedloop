@@ -17,7 +17,7 @@ const InformationCircleIcon = InformationCircleModule?.default ?? InformationCir
 
 const AGENT = { type: 'forge', agentName: 'ClosedLoop Quality Agent', agentKey: 'closedloop-agent', prompt: 'Investigate the newest CAPA' };
 const TOTAL = 8;
-const WAIT_MS = 5000; // a tab loads its data before its targets appear
+const WAIT_MS = 8000; // longest wait for a tab to load its data
 
 export const STEPS = [
   {
@@ -38,11 +38,20 @@ const ENDING = 'Open any CAPA to see its ClosedLoop panel: the evidence, the SOP
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
-async function waitFor(selector, ms = WAIT_MS) {
-  const end = Date.now() + ms;
+/**
+ * The step's target on its tab, or null. Waits for the tab to finish loading (data-tour-tab), then
+ * a moment more; a target still missing then is not on this site (an empty site), so the step is skipped.
+ */
+async function findTarget(tab, selector) {
+  const end = Date.now() + WAIT_MS;
+  let readyAt = null;
   for (;;) {
     const el = document.querySelector(selector);
     if (el) return el;
+    if (document.querySelector(`[data-tour-tab="${tab}"]`)) {
+      readyAt = readyAt ?? Date.now();
+      if (Date.now() - readyAt > 400) return null;
+    }
     if (Date.now() > end) return null;
     await sleep(100);
   }
@@ -106,6 +115,7 @@ export function useTour({ go }) {
   const show = useCallback(async (from, dir = 1) => {
     const id = ++runId.current;
     setBusy(true);
+    setShown(null); // the old step goes while the next one is found
     for (let i = from; i >= 0 && i < STEPS.length; i += dir) {
       const step = STEPS[i];
       if (step.centred) {
@@ -116,7 +126,7 @@ export function useTour({ go }) {
         return;
       }
       go(step.tab);
-      const node = await waitFor(`[data-tour="${step.target}"]`);
+      const node = await findTarget(step.tab, `[data-tour="${step.target}"]`);
       if (id !== runId.current) return;
       if (!node) continue;
       const emptyNode = step.empty ? document.querySelector(`[data-tour="${step.empty.target}"]`) : null;

@@ -380,6 +380,7 @@ export default function DataTab() {
   ]);
 
   return (
+    <div data-tour-tab="data">
     <Stack gap="xxl">
       {loadError && <Notice tone="danger" title="Could not load the Data tab">{loadError}</Notice>}
       {overview?.pending?.length > 0 && (
@@ -487,5 +488,6 @@ export default function DataTab() {
         ) : <Card className="cl-empty"><P muted>No imports yet.</P></Card>}
       </Section>
     </Stack>
+    </div>
   );
 }

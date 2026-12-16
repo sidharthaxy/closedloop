@@ -318,6 +318,7 @@ export default function DemoTab({ appState, refreshAppState }) {
   const doneCount = state.steps.filter((s) => s.done).length;
 
   return (
+    <div data-tour-tab="demo">
     <div className="cl-split left">
       <Stack gap="lg">
         <Card>
@@ -428,7 +429,7 @@ export default function DemoTab({ appState, refreshAppState }) {
       </Stack>
 
       <Stack gap="lg">
-        <Card data-tour="slider">
+        <Card>
           <Stack gap="xl">
             <Row between top gap="lg">
               <Stack gap="xs">
@@ -445,6 +446,7 @@ export default function DemoTab({ appState, refreshAppState }) {
             {noFix ? (
               <Notice tone="info">No fix has gone live yet, so there is nothing to check. The clock starts when the new SOP is live and 90% of the affected operators are trained.</Notice>
             ) : (
+              <div data-tour="slider">
               <Stack gap="sm">
                 <Range
                   min={minDay} max={maxDay} step={1} value={shownDay} isDisabled={busy}
@@ -464,6 +466,7 @@ export default function DemoTab({ appState, refreshAppState }) {
                 </div>
                 {busy && !wait?.factory && !wait?.m7 && !wait?.agent && <Row gap="sm"><Spinner size="small" /><Small>Running the checks as of this date…</Small></Row>}
               </Stack>
+              </div>
             )}
             {error && <Notice tone="danger">{error}</Notice>}
           </Stack>
@@ -518,6 +521,7 @@ export default function DemoTab({ appState, refreshAppState }) {
           </Stack>
         )}
       </Stack>
+    </div>
     </div>
   );
 }

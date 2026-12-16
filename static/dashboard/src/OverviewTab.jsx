@@ -112,6 +112,7 @@ export default function OverviewTab({ go }) {
   const empty = data.stages.every((s) => s.count === 0);
 
   return (
+    <div data-tour-tab="overview">
     <Stack gap="xxl">
       <Section tour="stages" title="Where every problem stands" subtitle="Each problem moves left to right. It only closes when the data proves the fix held.">
         <Pipeline stages={data.stages} go={go} />
@@ -167,5 +168,6 @@ export default function OverviewTab({ go }) {
         {data.demo ? ' · demo data based on the outside competition dataset (Hosted)' : ''}
       </Small>
     </Stack>
+    </div>
   );
 }
