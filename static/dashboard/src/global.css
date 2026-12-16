@@ -161,6 +161,9 @@ button, input, select, textarea { font-family: inherit; }
 .cl-count[aria-expanded="true"] .cl-chev { transform: rotate(90deg); }
 .cl-count-big .cl-chev { font-size: 0.5em; align-self: center; }
 @media (prefers-reduced-motion: reduce) { .cl-count .cl-chev { transition: none; } }
+/* A secondary action written as a link (the panel's "Record the cause yourself"): always underlined. */
+.cl-actionlink { display: inline-flex; align-items: baseline; gap: 4px; font-size: 14px; color: var(--cl-link); text-decoration: underline; text-underline-offset: 3px; }
+.cl-actionlink:hover { text-decoration-thickness: 2px; }
 .cl-linkbtn:disabled { color: var(--ds-text-disabled, #080F214A); cursor: default; text-decoration: none; }
 .cl-bar { height: 8px; border-radius: 4px; background: var(--ds-background-neutral, #0515240F); overflow: hidden; display: flex; gap: 2px; }
 .cl-bar > span { display: block; height: 100%; border-radius: 4px; }

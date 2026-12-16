@@ -554,7 +554,11 @@ export default function CapaPanel() {
         )}
         {cause.proposedBy && <Small>{cause.proposedBy}</Small>}
         {data.canInvestigate && rovoOn !== false && !investigating && (
-          <div><LinkButton onClick={() => setInvestigating(true)}><Small>Record the cause yourself</Small></LinkButton></div>
+          <div>
+            <button type="button" className="cl-linkbtn cl-actionlink" onClick={() => setInvestigating(true)}>
+              Record the cause yourself<span className="cl-chev" aria-hidden="true">›</span>
+            </button>
+          </div>
         )}
         {data.canInvestigate && (rovoOn === false || investigating) && (
           <InvestigationForm rovoOff={rovoOn === false} onSaved={() => { setInvestigating(false); load(); }} onCancel={rovoOn === false ? null : () => setInvestigating(false)} />

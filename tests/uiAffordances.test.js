@@ -39,6 +39,9 @@ describe('CAPA panel investigation form', () => {
   it('has "Record the cause yourself" under Likely cause whenever the CAPA can be investigated and Rovo is on', () => {
     const cause = panel.slice(panel.indexOf('<H3>Likely cause</H3>'), panel.indexOf('{change ? <ChangeBox'));
     expect(cause).toMatch(/data\.canInvestigate && rovoOn !== false && !investigating[\s\S]*Record the cause yourself/);
+    // Looks like a link: its own class in link colour, underlined, not wrapped in grey small text.
+    expect(cause).toMatch(/className="cl-linkbtn cl-actionlink"[\s\S]*Record the cause yourself<span className="cl-chev"/);
+    expect(cause).not.toMatch(/<Small>Record the cause yourself/);
     expect(cause).toMatch(/data\.canInvestigate && \(rovoOn === false \|\| investigating\)[\s\S]*<InvestigationForm/);
   });
   it('does not hide the form behind an SOP change already on screen', () => {
