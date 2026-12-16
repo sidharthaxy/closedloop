@@ -7,10 +7,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, rovo } from '@forge/bridge';
 import { IconButton } from '@atlaskit/button/new';
-import InformationCircleIcon from '@atlaskit/icon/core/information-circle';
+import InformationCircleModule from '@atlaskit/icon/core/information-circle';
 import Popup from '@atlaskit/popup';
 import { Modal, Spotlight, SpotlightTransition } from '@atlaskit/onboarding';
 import { Button, Row, Stack } from './ui.jsx';
+
+// The icon file is CommonJS: the bundler may hand back { default: Component }.
+const InformationCircleIcon = InformationCircleModule?.default ?? InformationCircleModule;
 
 const AGENT = { type: 'forge', agentName: 'ClosedLoop Quality Agent', agentKey: 'closedloop-agent', prompt: 'Investigate the newest CAPA' };
 const TOTAL = 8;
@@ -20,7 +23,7 @@ export const STEPS = [
   {
     tab: 'overview', target: 'stages', title: 'From spike to proof',
     body: 'Every quality problem moves through these stages. It only reaches Closed when the data proves the fix held.',
-    empty: { target: 'start', title: 'Start here', body: 'Start here: load the demo factory or import your data.' },
+    empty: { target: 'start', title: 'Start here', body: 'Load the demo factory or import your data.' },
   },
   { tab: 'overview', target: 'attention', title: 'Needs your attention', body: 'Problems ClosedLoop found or reopened by itself, each with one next step.' },
   { tab: 'overview', target: 'chart', title: 'Normal range', body: 'The grey band is normal. Weeks outside it open a problem automatically.' },
@@ -247,7 +250,7 @@ export function TourSteps({ tour }) {
       <SpotlightTransition>
         <Modal heading={title} actions={actions}>
           <Stack gap="md">
-            {counter}
+            <span className="cl-tour-count cl-tour-modal-count">Step {n} of {TOTAL}</span>
             <p className="cl-p">{body}</p>
             {canRovo && (
               <div>
