@@ -54,4 +54,4 @@ data, and does not use it to train any model.
 
 ## Changes and contact
 Changes to this policy will be posted on this page with a new effective date. For questions about this policy
-or your data, contact: <CONTACT>.
+or your data, open an issue at https://github.com/sidharthaxy/closedloop/issues.
