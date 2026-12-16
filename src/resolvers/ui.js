@@ -18,6 +18,7 @@ import { closeRuleKey } from '../jira/workflowDefinition.js';
 import { confluenceSetupClient } from '../confluence/setup.js';
 import { getSimDate, isIsoDate, setSimDate, todayUtc } from '../lib/asOf.js';
 import { RUN_KEY, runVerification } from '../jobs/verify.js';
+import { onDaily } from '../jobs/daily.js';
 import { loadCapas } from '../db/detectionQueries.js';
 import { recentVerdicts } from '../db/verificationQueries.js';
 import { auditPagesOfBatch, briefPagesOfBatch, importsOfBatch, setBatchStatus } from '../db/undoQueries.js';
@@ -363,6 +364,18 @@ const planSummary = (p) => ({
   fingerprint: [p.issues.map((i) => i.key).join(','), p.capas.map((c) => c.key).join(','), p.stations.map((s) => s.id).join(','), p.imports.map((i) => i.id).join(','),
     p.preBatch.imports.map((i) => i.id).join(','), p.preBatch.production, p.preBatch.defects].join('|'),
 });
+// Dev only: runs what the daily scheduled trigger runs (stale uploads, verification as of the working
+// date, then detection queued), so the simulated-date rules can be checked without waiting a day.
+resolver.define('runDailyNow', async () => {
+  if (!isDev()) return { error: 'This exists only in the development environment.' };
+  await onDaily();
+  return { queued: true, asOf: (await getSimDate()) ?? todayUtc() };
+});
+resolver.define('getDetectionRun', async () => {
+  if (!isDev()) return { error: 'This exists only in the development environment.' };
+  try { return { run: JSON.parse((await getSetting('detection.lastRun')) ?? 'null') }; } catch (e) { return { run: null }; }
+});
+
 resolver.define('planTestLeftovers', async () => {
   if (!isDev()) return { error: 'This exists only in the development environment.' };
   return planSummary(await planLeftovers(await leftoverDeps()));

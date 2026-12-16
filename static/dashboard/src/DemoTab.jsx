@@ -116,6 +116,44 @@ function RunNotice({ run }) {
   );
 }
 
+/** Dev only: runs the daily trigger's work now, then shows the detection run it queued. */
+function DailyNow() {
+  const [state, setState] = useState(null);
+  const run = async () => {
+    setState({ loading: true });
+    try {
+      const r = await invoke('runDailyNow');
+      if (r.error) { setState({ error: r.error }); return; }
+      setState({ text: `Daily check run as of ${r.asOf}; detection queued. Show the result in a few seconds.` });
+    } catch (e) {
+      setState({ error: errorText(e) });
+    }
+  };
+  const show = async () => {
+    try {
+      const r = await invoke('getDetectionRun');
+      const d = r.run;
+      setState({ text: d ? `Last detection (${d.reason}, as of ${d.asOf ?? '?'}, ${d.at}): ${d.message}` + (d.review?.length ? ` For review: ${d.review.map((x) => `${x.station} ${x.shift} ${x.defectCode} ${x.week}`).join(', ')}.` : '') : 'No detection run yet.' });
+    } catch (e) {
+      setState({ error: errorText(e) });
+    }
+  };
+  return (
+    <Card look="sunken" tight>
+      <Stack gap="sm">
+        <Row gap="sm"><Lozenge appearance="new">Dev only</Lozenge><H3>Daily check</H3></Row>
+        <Small>Runs what the daily trigger runs (verification, then detection) as of the working date.</Small>
+        <Row gap="sm">
+          <Button loading={Boolean(state?.loading)} onClick={run}>Run the daily check now</Button>
+          <Button appearance="subtle" onClick={show}>Show the last detection</Button>
+        </Row>
+        {state?.text && <Small>{state.text}</Small>}
+        {state?.error && <Notice tone="danger">{state.error}</Notice>}
+      </Stack>
+    </Card>
+  );
+}
+
 export default function DemoTab({ appState, refreshAppState }) {
   const [state, setState] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -392,6 +430,7 @@ export default function DemoTab({ appState, refreshAppState }) {
             </Stack>
           </Card>
         )}
+        {appState?.isDev && <DailyNow />}
         {appState?.isDev && (
           <Card look="sunken" tight>
             <Stack gap="sm">
