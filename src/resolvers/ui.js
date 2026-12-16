@@ -468,7 +468,10 @@ resolver.define('runSetupStep', async ({ payload, context }) => {
 definePageResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 defineCapaResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 defineDemoResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
-defineMlScoreResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
+defineMlScoreResolvers(resolver, {
+  pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()),
+  queueSetup: () => enqueueJob('setup', { reason: 'ml-scores' }),
+});
 
 export const uiResolver = resolver.getDefinitions();
 

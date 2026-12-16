@@ -48,8 +48,8 @@ function InUse({ inUse }) {
         {stat(inUse.mcc.toFixed(2), 'MCC')}
         {stat(fmt(inUse.rowsScored), 'parts scored')}
         {stat(fmt(inUse.stations), 'stations')}
-        {stat(range(inUse), 'training range')}
       </Row>
+      <Small>Trained on part data from {range(inUse)}.</Small>
     </Stack>
   );
 }
@@ -99,16 +99,24 @@ export default function MlScoresCard({ onChanged }) {
   const [check, setCheck] = useState(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const [updating, setUpdating] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await invoke('getMlScores');
+      if (r.needsSetup) { setError(null); setUpdating(true); return; }
+      setUpdating(false);
       if (r.ok === false) setError(r.errors?.join(' ')); else { setState(r); setError(null); }
     } catch (e) {
       setError(errorText(e));
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!updating) return undefined;
+    const t = setTimeout(load, 4000);
+    return () => clearTimeout(t);
+  }, [updating, load]);
 
   const [csvInput, pickCsv] = usePicker('.csv,text/csv', (f) => { setFiles((x) => ({ ...x, csv: f })); setCheck(null); setDone(null); });
   const [cardInput, pickCard] = usePicker('.json,application/json', (f) => { setFiles((x) => ({ ...x, card: f })); setCheck(null); setDone(null); });
@@ -162,7 +170,9 @@ export default function MlScoresCard({ onChanged }) {
   return (
     <Section title="ML station scores" subtitle="Which scores the agent uses to rank stations. Retrain with ml/retrain.py about every 90 days and upload its output here.">
       <Card>
-        {!state && !error ? <Spinner label="Loading" /> : (
+        {updating ? (
+          <Row gap="sm"><Spinner size="small" label="Updating" /><Small>Updating the database for station scores. This takes a few seconds.</Small></Row>
+        ) : !state && !error ? <Spinner label="Loading" /> : (
           <Stack gap="lg">
             {state && <InUse inUse={state.inUse} />}
             {back && state.canSwitch && (

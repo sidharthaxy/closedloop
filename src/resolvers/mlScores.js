@@ -33,10 +33,14 @@ async function isAdmin() {
 const deps = () => ({ db, loadStations, displayNames, isAdmin });
 const str = (v) => (typeof v === 'string' ? v : '');
 
-export function defineMlScoreResolvers(resolver, { pendingMigrations }) {
+export function defineMlScoreResolvers(resolver, { pendingMigrations, queueSetup }) {
   const guard = (fn) => async ({ payload, context }) => {
     const pending = await pendingMigrations();
-    if (pending.length) return { ok: false, needsSetup: true, errors: ['ClosedLoop needs its setup run again (Setup tab) before scores can be uploaded.'] };
+    if (pending.length) {
+      // Like an import: the database update runs by itself; the card waits and asks again.
+      if (queueSetup) await queueSetup();
+      return { ok: false, needsSetup: true, errors: ['Updating the database for station scores. This takes a few seconds.'] };
+    }
     try {
       return await fn({ payload: payload ?? {}, accountId: context?.accountId ?? null });
     } catch (e) {
