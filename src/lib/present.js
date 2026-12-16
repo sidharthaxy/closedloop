@@ -382,6 +382,8 @@ export function capaPanel({ capa, verdicts, sopChanges, coverage, cfg, rules = [
     // Something a click started is still finishing in the background: the panel polls until it lands.
     waitingFor: trainingClock?.waiting ? 'effectiveDate' : change?.status === 'PUBLISHING' ? 'publishing' : null,
     stage, stageLozenge, progress: progressIndex(stage),
+    // The investigation can be filled in on the panel (no Rovo) while the CAPA is open and has no change waiting.
+    canInvestigate: (stage === 'DETECTED' || stage === 'INVESTIGATING') && !(change && ['DRAFT', 'PUBLISHING'].includes(change.status)),
     headline: headline(capa),
     numbers: {
       normal: { value: per100(p0), sub: '8 weeks before' },

@@ -9,6 +9,7 @@ import {
 } from '../capa/approval.js';
 import { approvalDeps } from '../capa/approvalDeps.js';
 import { closeCapa } from '../capa/close.js';
+import { formFor, submitForm } from '../capa/investigationForm.js';
 import { backfillFixedClosures, writePendingAuditPacks } from '../capa/auditPack.js';
 import { rosterShifts } from '../db/approvalQueries.js';
 import { getSetting, setSetting } from '../db/queries.js';
@@ -49,6 +50,11 @@ export function defineCapaResolvers(resolver, { pendingMigrations }) {
   // M9: close a CAPA (with proof, or a manager's close without proof and with a systemic cause).
   resolver.define('closeCapa', decision('close the CAPA', pendingMigrations, ({ capaKey, accountId, payload }) => (
     closeCapa({ capaKey, accountId, reason: String(payload.reason ?? '').slice(0, 2000) }))));
+
+  // Rovo unavailable: the investigation filled in on the panel runs the agent's own actions' code.
+  resolver.define('getInvestigationForm', decision('open the investigation form', pendingMigrations, ({ capaKey }) => formFor(capaKey)));
+  resolver.define('submitInvestigation', decision('save the investigation', pendingMigrations, ({ capaKey, accountId, payload }) => (
+    submitForm({ capaKey, accountId, form: payload ?? {} }))));
 
   // Audit pack pages waiting to be written, written now as the user who has ClosedLoop open.
   resolver.define('writeAuditPacks', async ({ context }) => {

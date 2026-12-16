@@ -264,3 +264,6 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
     animation: none !important; transition: none !important; scroll-behavior: auto !important;
   }
 }
+.cl-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--ds-text, #172B4D); cursor: pointer; }
+.cl-check input { margin-top: 3px; }
+select.cl-input { min-height: 36px; }

@@ -5,13 +5,94 @@
 // still to come.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { invoke, router } from '@forge/bridge';
+import { invoke, rovo, router } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import {
   Button, Card, Columns, Eyebrow, H2, H3, IssueLink, LinkButton, Lozenge, Notice, P, Row, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
 const STEPS = ['Detected', 'Investigating', 'Fixing', 'Proving', 'Closed'];
+
+/**
+ * The investigation filled in here when Rovo is not on for the site (or a person prefers it): the
+ * root cause and the SOP step to change. The server runs the agent's own actions, so the same rules
+ * apply (no blame-only cause, a systemic cause for operator error, one step, no invented numbers).
+ */
+function InvestigationForm({ onSaved, onCancel, rovoOff }) {
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [v, setV] = useState({ category: '', systemicCause: '', reasoning: '', stepNo: '', newText: '', reason: '', keepRecordedCause: false });
+  useEffect(() => {
+    invoke('getInvestigationForm').then((r) => {
+      if (r?.ok === false) { setError(r.message); return; }
+      setForm(r);
+      if (r.causeOnRecord) setV((x) => ({ ...x, keepRecordedCause: true }));
+    }).catch((e) => setError(errorText(e)));
+  }, []);
+  const set = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+  const step = form?.steps.find((s) => String(s.stepNo) === String(v.stepNo));
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await invoke('submitInvestigation', v);
+      if (r?.ok === false) {
+        setError(r.causeSaved ? `The root cause is saved. The SOP change was not: ${r.message}` : r.message);
+        if (r.causeSaved) setV((x) => ({ ...x, keepRecordedCause: true }));
+      } else onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (!form) return error ? <Notice tone="danger">{error}</Notice> : <Spinner size="small" label="Loading the form" />;
+  const keep = v.keepRecordedCause && form.causeOnRecord;
+  return (
+    <Card tight>
+      <Stack gap="sm">
+        <H3>Record the investigation</H3>
+        <Small>{rovoOff ? 'Rovo is not turned on for this site, so fill in what the agent would. ' : ''}The same rules apply: a cause that only blames a person is refused, and the new step can only use numbers that are in the SOP or this CAPA's data. A person still approves the change.</Small>
+        {form.causeOnRecord && (
+          <label className="cl-check"><input type="checkbox" checked={v.keepRecordedCause} onChange={set('keepRecordedCause')} /> Keep the root cause on record: {form.causeOnRecord.systemicCause}</label>
+        )}
+        {!keep && (
+          <>
+            <label htmlFor="cl-inv-cat"><Small strong>Cause category</Small></label>
+            <select id="cl-inv-cat" className="cl-input" value={v.category} onChange={set('category')}>
+              <option value="">Choose…</option>
+              {form.categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+            <label htmlFor="cl-inv-sys"><Small strong>Systemic cause</Small></label>
+            <textarea id="cl-inv-sys" className="cl-input" rows={2} maxLength={2000} value={v.systemicCause} onChange={set('systemicCause')}
+              placeholder="What in the method, tooling or organisation let the defect happen" />
+            <label htmlFor="cl-inv-why"><Small strong>Why (optional)</Small></label>
+            <textarea id="cl-inv-why" className="cl-input" rows={2} maxLength={4000} value={v.reasoning} onChange={set('reasoning')} />
+          </>
+        )}
+        <label htmlFor="cl-inv-step"><Small strong>SOP step to change{form.sopTitle ? ` (${form.sopTitle})` : ''}</Small></label>
+        {form.steps.length ? (
+          <select id="cl-inv-step" className="cl-input" value={v.stepNo} onChange={set('stepNo')}>
+            <option value="">Choose…</option>
+            {form.steps.map((s) => <option key={s.stepNo} value={s.stepNo}>Step {s.stepNo}: {s.instruction.slice(0, 80)}</option>)}
+            <option value={form.steps.length + 1}>Add step {form.steps.length + 1}</option>
+          </select>
+        ) : <Small>The SOP page for this station could not be read. Open the Setup tab and run its checks.</Small>}
+        {step && <Small faint>Now: {step.instruction}</Small>}
+        <label htmlFor="cl-inv-new"><Small strong>New wording of the step</Small></label>
+        <textarea id="cl-inv-new" className="cl-input" rows={3} maxLength={1500} value={v.newText} onChange={set('newText')} />
+        <label htmlFor="cl-inv-reason"><Small strong>Reason for the change, with the numbers behind it</Small></label>
+        <textarea id="cl-inv-reason" className="cl-input" rows={2} maxLength={2000} value={v.reason} onChange={set('reason')} />
+        {error && <Notice tone="danger">{error}</Notice>}
+        <Row gap="sm">
+          <Button appearance="primary" loading={saving} disabled={saving || !form.steps.length} onClick={save}>Save as a draft change</Button>
+          {onCancel && <Button appearance="subtle" disabled={saving} onClick={onCancel}>Cancel</Button>}
+        </Row>
+      </Stack>
+    </Card>
+  );
+}
 
 function Progress({ index }) {
   return (
@@ -381,9 +462,12 @@ export default function CapaPanel() {
       setError(errorText(e));
     }
   };
+  const [rovoOn, setRovoOn] = useState(null);
+  const [investigating, setInvestigating] = useState(false);
   useEffect(() => {
     document.documentElement.classList.add('cl-in-panel');
     load();
+    Promise.resolve().then(() => rovo.isEnabled()).then((on) => setRovoOn(Boolean(on))).catch(() => setRovoOn(null));
   }, []);
 
   // An audit pack still to be written (a FIXED close made by the daily check, without a person
@@ -464,7 +548,9 @@ export default function CapaPanel() {
       <Stack gap="sm">
         <H3>Likely cause</H3>
         {cause.text ? <P>{cause.text}</P> : (
-          <P muted>Not found yet. Ask the ClosedLoop agent in Rovo Chat why this station’s bad parts went up.</P>
+          <P muted>{rovoOn === false
+            ? 'Not found yet. Rovo is not turned on for this site: record the investigation below.'
+            : 'Not found yet. Ask the ClosedLoop agent in Rovo Chat why this station’s bad parts went up.'}</P>
         )}
         {cause.proposedBy && <Small>{cause.proposedBy}</Small>}
         {!cause.training && cause.coverage.length > 0 && (
@@ -477,11 +563,14 @@ export default function CapaPanel() {
         )}
       </Stack>
 
-      {change ? <ChangeBox change={change} onChanged={load} /> : (
+      {change ? <ChangeBox change={change} onChanged={load} /> : (data.canInvestigate && (rovoOn === false || investigating)) ? (
+        <InvestigationForm rovoOff={rovoOn === false} onSaved={() => { setInvestigating(false); load(); }} onCancel={rovoOn === false ? null : () => setInvestigating(false)} />
+      ) : (
         <Card look="dashed" tight>
           <Stack gap="xs">
             <H3>SOP change</H3>
             <Small>No change proposed yet. The agent drafts one once the cause is found; a person approves it here.</Small>
+            {data.canInvestigate && <div><LinkButton onClick={() => setInvestigating(true)}>Or fill in the investigation here</LinkButton></div>}
           </Stack>
         </Card>
       )}

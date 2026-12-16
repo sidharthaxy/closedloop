@@ -36,12 +36,12 @@ const t = (s, marks) => ({ type: 'text', text: s, ...(marks ? { marks } : {}) })
 const para = (...c) => ({ type: 'paragraph', content: c });
 
 /** The Jira comment the user posts through the agent (ADF). Station and step only, never people. */
-export function proposalComment({ capa, category, systemicCause, reasoning }) {
+export function proposalComment({ capa, category, systemicCause, reasoning, via = 'agent' }) {
   return {
     type: 'doc',
     version: 1,
     content: [
-      para(t('Root cause proposed by the ClosedLoop agent (for review, not decided)', [{ type: 'strong' }])),
+      para(t(via === 'panel' ? 'Root cause entered in the ClosedLoop CAPA panel (for review, not decided)' : 'Root cause proposed by the ClosedLoop agent (for review, not decided)', [{ type: 'strong' }])),
       para(t('Where: '), t(`${stationLabel(capa.stationCode)}, shift ${capa.shift}`)),
       para(t('Category: '), t(CATEGORIES[category] ?? category)),
       para(t('Systemic cause: '), t(systemicCause)),
@@ -51,7 +51,7 @@ export function proposalComment({ capa, category, systemicCause, reasoning }) {
   };
 }
 
-export async function proposeRootCauseBody(payload, { accountId }, db = sqlDb, jira = agentJira, sopSteps = sopStepsOf) {
+export async function proposeRootCauseBody(payload, { accountId }, db = sqlDb, jira = agentJira, sopSteps = sopStepsOf, { via = 'agent' } = {}) {
   const found = await findCapa(db, capaKeyFrom(payload), { allowClosed: false });
   if (!found.capa) return found;
   const { capa } = found;
@@ -82,7 +82,7 @@ export async function proposeRootCauseBody(payload, { accountId }, db = sqlDb, j
   await db.insertProposal({ id, capaKey: capa.issueKey, round, category: checked.category, systemicCause, reasoning, proposedBy: accountId, batchId: capa.batchId ?? null, demo: Boolean(capa.demo) });
   let commented = false;
   try {
-    commented = await jira.addComment(capa.issueKey, proposalComment({ capa, category: checked.category, systemicCause, reasoning }));
+    commented = await jira.addComment(capa.issueKey, proposalComment({ capa, category: checked.category, systemicCause, reasoning, via }));
   } catch (e) {
     console.warn(`[action] propose-root-cause: comment on ${capa.issueKey} failed: ${e.message}`);
   }
