@@ -1,6 +1,7 @@
 // rank-stations: the stations of a line ranked by ML SHAP share when the notebook's scores are
 // loaded (with model MCC, rows scored and training range), otherwise by plain failure rate. Says
-// which one it used. Reads production_weekly, defects_weekly and ml_station_scores.
+// which one it used. Reads production_weekly, defects_weekly and the scores in use: the active
+// uploaded version (ml_score_versions), else the demo factory's bundled ml_station_scores.
 
 import * as sqlDb from '../db/agentQueries.js';
 import { action, fail, workingDate } from './common.js';
@@ -21,10 +22,10 @@ export async function rankStationsBody(payload, _ctx, db = sqlDb, when = working
   const prevFrom = addDays(from, -56);
   const prevTo = addDays(from, -7);
   const [now, prev, defects, ml] = await Promise.all([
-    db.productionTotals(ids, from, latest), db.productionTotals(ids, prevFrom, prevTo), db.defectTotals(ids, from, latest), db.mlScores(ids),
+    db.productionTotals(ids, from, latest), db.productionTotals(ids, prevFrom, prevTo), db.defectTotals(ids, from, latest), db.activeMlScores(stations),
   ]);
   return {
-    ...rankStations({ line, from, to: latest, stations, now, prev, defects, ml, asOf, includeLowVolume: truthy(payload.includeLowVolume) }),
+    ...rankStations({ line, from, to: latest, stations, now, prev, defects, ml: ml.rows, mlSource: { source: ml.source, version: ml.version, uploadedAt: ml.uploadedAt ?? null }, asOf, includeLowVolume: truthy(payload.includeLowVolume) }),
     weeks,
     comparedWith: { from: prevFrom, to: prevTo, note: 'previous8WeeksPer100 is the same station over the 8 weeks before the window' },
     simulatedDate: simDate ?? null,

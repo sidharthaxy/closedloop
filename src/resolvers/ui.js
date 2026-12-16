@@ -27,6 +27,8 @@ import { addDays, daysBetween, nextCheckpoint } from '../engine/verification.js'
 import { definePageResolvers } from './pages.js';
 import { defineCapaResolvers } from './capaActions.js';
 import { defineDemoResolvers } from './demo.js';
+import { defineMlScoreResolvers } from './mlScores.js';
+import { activeVersionWithRows } from '../db/mlScoreQueries.js';
 import { sliderOrigin } from '../lib/present.js';
 import { qmsSpace, sopClient } from '../confluence/sop.js';
 import { AGENT_FIXTURE_KEY } from '../jobs/loadAgentFixture.js';
@@ -81,6 +83,11 @@ resolver.define('getSetupStatus', async () => {
 // ---------- Data tab ----------
 
 /** Formats and templates, what is stored, and recent imports. */
+const uploadedForCredit = async () => {
+  const v = await activeVersionWithRows();
+  return v ? { version: v.version, mcc: Math.round(v.mcc * 100) / 100, trainedFrom: v.trainedFrom, trainedTo: v.trainedTo } : null;
+};
+
 resolver.define('getDataOverview', async () => {
   const pending = pendingMigrations(await appliedMigrationNames());
   const formats = KINDS.map((kind) => ({
@@ -97,7 +104,7 @@ resolver.define('getDataOverview', async () => {
   return {
     formats,
     pending,
-    summary: { ...summary, mlCredit: mlCredit(summary.mlStations) },
+    summary: { ...summary, mlCredit: mlCredit({ uploaded: await uploadedForCredit(), demoStations: summary.mlStations }) },
     imports: await listImports(10),
     detection: { lastRun: raw ? JSON.parse(raw) : null, signals: await recentSignals(30) },
     undo: await readJson('undo.lastRun'),
@@ -461,6 +468,7 @@ resolver.define('runSetupStep', async ({ payload, context }) => {
 definePageResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 defineCapaResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 defineDemoResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
+defineMlScoreResolvers(resolver, { pendingMigrations: async () => pendingMigrations(await appliedMigrationNames()) });
 
 export const uiResolver = resolver.getDefinitions();
 

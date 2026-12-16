@@ -229,7 +229,7 @@ describe('action results', () => {
     const ml = [{ stationId: 's36', shapShare: 0.4, modelMcc: 0.312, rowsScored: 1183747, trainedFrom: '2026-01-01', trainedTo: '2026-06-30' }];
     const r = rankStations({ line: 'L2', from: '2026-11-16', to: '2026-12-07', stations, now, prev, defects, ml, asOf: TODAY });
     expect(r.method).toBe('ML_SHAP');
-    expect(r.model).toEqual({ kind: 'LightGBM with SHAP', trainedOn: "this plant's part data", mcc: 0.31, rowsScored: 1183747, trainedFrom: '2026-01-01', trainedTo: '2026-06-30' });
+    expect(r.model).toEqual({ kind: 'LightGBM with SHAP', trainedOn: "this plant's part data", scores: "the demo factory's bundled scores", version: null, source: 'DEMO', mcc: 0.31, rowsScored: 1183747, trainedFrom: '2026-01-01', trainedTo: '2026-06-30' });
     expect(r.methodNote).toMatch(/MCC 0\.31/);
     expect(r.methodNote).toMatch(/where to look, not why/);
   });

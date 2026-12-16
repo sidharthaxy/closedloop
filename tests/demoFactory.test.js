@@ -271,3 +271,26 @@ describe('the daily trigger on a simulated date (slider past day 56)', () => {
     expect(s.capa(oeKey)).toMatchObject(spike);
   });
 });
+
+describe('bundled demo scores vs uploaded (real) scores', () => {
+  const today = '2026-12-14';
+  const bundled = [{ stationCode: 'L2_S32', shapShare: 0.6, modelMcc: 0.45, rowsScored: 5000, trainedFrom: '2026-06-15', trainedTo: '2026-12-07' },
+    { stationCode: 'L2_S15', shapShare: 0.4, modelMcc: 0.45, rowsScored: 5000, trainedFrom: '2026-06-15', trainedTo: '2026-12-07' }];
+
+  it('loads the bundled scores when no uploaded scores are in use', async () => {
+    const s = await site(today);
+    s.deps.mlScores = bundled;
+    s.deps.realScoresActive = async () => false;
+    await s.load();
+    expect(s.db.t.ml.map((r) => r.stationCode)).toEqual(['L2_S32', 'L2_S15']);
+  });
+
+  it('does not load them while uploaded scores are in use', async () => {
+    const s = await site(today);
+    s.deps.mlScores = bundled;
+    s.deps.realScoresActive = async () => true;
+    const state = await s.load();
+    expect(s.db.t.ml).toBeUndefined();
+    expect(JSON.stringify(state.steps)).toMatch(/uploaded station scores are in use, so the bundled demo scores were not loaded/);
+  });
+});

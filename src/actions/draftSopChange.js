@@ -48,7 +48,7 @@ export async function unresolvedEvidence(ids, { db, page, sop, capa }) {
       }
       case 'ml': {
         const s = await db.stationByCode(e.station);
-        ok = Boolean(s && await db.mlScoreExists(s.id));
+        ok = Boolean(s && await db.mlScoreExists(s.id, s.code ?? e.station));
         break;
       }
       case 'sop-step': ok = e.pageId === page.id && sop.steps.some((s) => s.stepNo === e.stepNo); break;

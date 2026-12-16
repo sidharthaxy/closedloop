@@ -4,6 +4,8 @@
 
 import { sql } from '@forge/sql';
 import { isoDate, nowUtc } from './importQueries.js';
+import { activeVersionWithRows } from './mlScoreQueries.js';
+import { rowsForStations } from '../engine/mlScores.js';
 
 export { getCapa, loadCapas } from './detectionQueries.js';
 export { activeRosterByShift, allSopChanges } from './verificationQueries.js';
@@ -121,7 +123,17 @@ export async function trainingOf(sopCode, asOf) {
   return r.rows.map((x) => ({ operatorId: x.operator_id, version: Number(x.sop_version), completedOn: date(x.completed_on) }));
 }
 
-/** ML station scores for these stations (empty if the notebook's export was never loaded). */
+/**
+ * The scores in use for these stations ({ id, code }): the active uploaded version if there is one,
+ * otherwise the demo factory's bundled scores. source: UPLOADED (with its version) or DEMO.
+ */
+export async function activeMlScores(stations) {
+  const v = await activeVersionWithRows();
+  if (v) return { source: 'UPLOADED', version: v.version, uploadedAt: v.uploadedAt, rows: rowsForStations(v, stations) };
+  return { source: 'DEMO', version: null, rows: await mlScores(stations.map((s) => s.id)) };
+}
+
+/** The demo factory's bundled ML station scores for these stations (empty if not loaded). */
 export async function mlScores(stationIds) {
   if (!stationIds.length) return [];
   const r = await run(
@@ -140,7 +152,12 @@ const exists = async (query, params) => (await run(query, params)).rows.length >
 export const signalExists = (id) => exists('SELECT 1 FROM signals WHERE id = ?', [id]);
 export const verdictExists = (id) => exists('SELECT 1 FROM verdicts WHERE id = ?', [id]);
 export const proposalExists = (id) => exists('SELECT 1 FROM root_cause_proposals WHERE id = ?', [id]);
-export const mlScoreExists = (stationId) => exists('SELECT 1 FROM ml_station_scores WHERE station_id = ?', [stationId]);
+/** Does the station have a score in the scores in use (the active upload, else the demo's bundled ones)? */
+export async function mlScoreExists(stationId, stationCode) {
+  const v = await activeVersionWithRows();
+  if (v) return v.rows.some((r) => r.stationCode === stationCode);
+  return exists('SELECT 1 FROM ml_station_scores WHERE station_id = ?', [stationId]);
+}
 
 // ---------- root-cause proposals ----------
 

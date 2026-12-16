@@ -34,9 +34,9 @@ describe('rank-stations with the bundled scores', () => {
     const r = rankStations({ line: 'L2', from: '2026-11-16', to: '2026-12-07', stations, now, prev: [], defects: [], ml, asOf: '2026-12-16' });
     expect(r.method).toBe('ML_SHAP');
     expect(r.ranked[0]).toMatchObject({ rank: 1, station: 'L2_S32', shapShare: 0.13, shapSharePercent: 12.75 });
-    expect(r.model).toEqual({ kind: 'LightGBM with SHAP', trainedOn: "this plant's part data", mcc: 0.45, rowsScored: 5000, trainedFrom: '2026-06-15', trainedTo: '2026-12-07' });
+    expect(r.model).toEqual({ kind: 'LightGBM with SHAP', trainedOn: "this plant's part data", scores: "the demo factory's bundled scores", version: null, source: 'DEMO', mcc: 0.45, rowsScored: 5000, trainedFrom: '2026-06-15', trainedTo: '2026-12-07' });
     expect(r.methodNote).toBe(mlRankingNote(0.45));
-    expect(r.methodNote).toMatch(/trained on this plant's part data \(MCC 0\.45\)/);
+    expect(r.methodNote).toMatch(/trained on this plant's part data \(the demo factory's bundled scores, MCC 0\.45\)/);
     expect(r.methodNote).toMatch(/where to look, not why/);
     expect(r.source).toContain('ml_station_scores');
   });
@@ -53,9 +53,14 @@ describe('rank-stations with the bundled scores', () => {
 
 describe('the Data tab ML credit', () => {
   it('is shown only when station scores are loaded', () => {
-    expect(mlCredit(0)).toBeNull();
-    expect(mlCredit(undefined)).toBeNull();
-    expect(mlCredit(25)).toBe(ML_CREDIT_TEXT);
+    expect(mlCredit({ demoStations: 0 })).toBeNull();
+    expect(mlCredit()).toBeNull();
+    expect(mlCredit({ demoStations: 25 })).toBe(ML_CREDIT_TEXT);
+    // An uploaded version has its own credit (not the demo model's MCC 0.45), still crediting SECOM.
+    const up = mlCredit({ uploaded: { version: 2, mcc: 0.25, trainedFrom: '2026-06-15', trainedTo: '2026-12-07' }, demoStations: 25 });
+    expect(up).toMatch(/^Station scores come from version 2 of this plant's LightGBM model with SHAP explanations, uploaded on this tab \(MCC 0\.25, trained on part data from 2026-06-15 to 2026-12-07\)\./);
+    expect(up).toMatch(/SECOM semiconductor dataset \(UCI ML Repository, CC BY 4\.0, McCann & Johnston, 2008\): MCC 0\.18, against 0\.14/);
+    expect(up).not.toMatch(/0\.45/);
   });
 
   it('credits the demo model and SECOM exactly', () => {

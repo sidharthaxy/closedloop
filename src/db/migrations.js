@@ -431,6 +431,42 @@ export const MIGRATIONS = [
       PRIMARY KEY (account_id)
     )`,
   ],
+  // Uploaded ML station scores (Data tab): every version is kept (rows as JSON, by station code) so
+  // an admin can switch back. Real data: demo is always FALSE and Remove demo data never touches them.
+  [
+    'v071_create_ml_score_versions',
+    `CREATE TABLE IF NOT EXISTS ml_score_versions (
+      id VARCHAR(36) NOT NULL,
+      version INT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT FALSE,
+      model_mcc DOUBLE NOT NULL,
+      rows_scored INT NOT NULL,
+      trained_from DATE NOT NULL,
+      trained_to DATE NOT NULL,
+      station_count INT NOT NULL,
+      rows_json MEDIUMTEXT NOT NULL,
+      card_json TEXT NULL,
+      file_name VARCHAR(255) NULL,
+      uploaded_by VARCHAR(128) NOT NULL,
+      uploaded_at DATETIME NOT NULL,
+      demo BOOLEAN NOT NULL DEFAULT FALSE,
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_ml_score_version (version)
+    )`,
+  ],
+  [
+    'v072_create_ml_score_events',
+    `CREATE TABLE IF NOT EXISTS ml_score_events (
+      id VARCHAR(36) NOT NULL,
+      action VARCHAR(16) NOT NULL,
+      version_id VARCHAR(36) NULL,
+      previous_version_id VARCHAR(36) NULL,
+      account_id VARCHAR(128) NOT NULL,
+      at DATETIME NOT NULL,
+      PRIMARY KEY (id),
+      KEY idx_ml_score_events_at (at)
+    )`,
+  ],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */
@@ -444,7 +480,7 @@ export const EXPECTED_TABLES = [
   'lines', 'stations', 'production_weekly', 'signals', 'capas', 'sop_changes', 'roster',
   'training', 'verdicts', 'field_complaints', 'ml_station_scores', 'ml_part_scores', 'settings',
   'defects_weekly', 'sop_training', 'imports', 'import_chunks', 'root_cause_proposals', 'audit_packs',
-  'user_prefs',
+  'user_prefs', 'ml_score_versions', 'ml_score_events',
 ];
 
 // Default settings from guide part 4 / 6.4. Inserted only if missing, so a user's change survives

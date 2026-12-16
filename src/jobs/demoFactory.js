@@ -10,7 +10,8 @@
 //            the manual close as "operator error". Each CAPA gets a comment saying so.
 //   verify   real verification as of today: past fixes get their day 30, 60 and 90 verdicts from the
 //            line data and close FIXED; L2_S18's clock starts today
-//   finish   shift supervisors (the person who loaded, where none is set) and ML scores if bundled
+//   finish   shift supervisors (the person who loaded, where none is set) and the bundled ML scores,
+//            unless uploaded (real) scores are in use
 // The SOP pages were created by the resolver, as the user, before the first phase was queued.
 //
 // Remove: deletes the demo's Jira issues (ClosedLoop created them all for the demo; if Jira refuses a
@@ -27,6 +28,7 @@ import { deleteSetting, getSetting, setSetting } from '../db/queries.js';
 import { countSqlRequests } from '../db/sqlCount.js';
 import { buildDemoFactory, SHIFTS, SOP_PAGES } from '../demo/factory.js';
 import { ML_STATION_SCORES } from '../demo/mlStationScores.js';
+import { realScoresActive } from '../db/mlScoreQueries.js';
 import { capaJiraClient } from '../jira/capa.js';
 import { doc, pct, STAGE } from '../jira/capaText.js';
 import { CATEGORIES } from '../engine/rootCause.js';
@@ -72,6 +74,7 @@ export const defaultDeps = () => ({
     return deps.loadRun();
   },
   mlScores: ML_STATION_SCORES,
+  realScoresActive,
   countSql: countSqlRequests,
   today: todayUtc,
   now: () => new Date().toISOString(),
@@ -242,7 +245,10 @@ const PHASES = {
       notes.push('no supervisor set (unknown user)');
     }
     const scores = deps.mlScores ?? [];
-    if (scores.length) {
+    if (scores.length && deps.realScoresActive && await deps.realScoresActive()) {
+      notes.push('uploaded station scores are in use, so the bundled demo scores were not loaded');
+      state.ml = 0;
+    } else if (scores.length) {
       const ids = new Map((await deps.importDb.loadStations()).map((s) => [s.code, s.id]));
       const rows = scores.filter((x) => ids.has(x.stationCode)).map((x) => ({ ...x, stationId: ids.get(x.stationCode) }));
       await deps.db.insertMlScores(rows);

@@ -3,7 +3,7 @@
 // each number came from (evidence ids, src/engine/evidence.js). Never operator names: operators
 // appear only as counts.
 
-import { ML_TRAINED_ON, mlRankingNote } from '../lib/mlCredit.js';
+import { ML_TRAINED_ON, mlRankingNote, scoresLabel } from '../lib/mlCredit.js';
 import { defectLabel, headline, isoWeek, problemStage, stationLabel, verdictBadge, verdictSentence } from '../lib/present.js';
 import { evidenceId } from '../engine/evidence.js';
 import { isHumanCategory } from '../engine/rootCause.js';
@@ -51,7 +51,7 @@ const STAGE_WORDS = {
  */
 export const MIN_EXPECTED = 5;
 
-export function rankStations({ line, from, to, stations, now, prev, defects, ml, asOf, includeLowVolume = false, minExpected = MIN_EXPECTED }) {
+export function rankStations({ line, from, to, stations, now, prev, defects, ml, mlSource = { source: 'DEMO', version: null }, asOf, includeLowVolume = false, minExpected = MIN_EXPECTED }) {
   const byStation = (rows, id) => rows.filter((r) => r.stationId === id);
   const sum = (rows, k) => rows.reduce((s, r) => s + r[k], 0);
   const rows = [];
@@ -114,13 +114,16 @@ export function rankStations({ line, from, to, stations, now, prev, defects, ml,
     return {
       ...base,
       method: 'ML_SHAP',
-      methodNote: mlRankingNote(round2(model.modelMcc)),
-      model: { kind: 'LightGBM with SHAP', trainedOn: ML_TRAINED_ON, mcc: round2(model.modelMcc), rowsScored: model.rowsScored, trainedFrom: model.trainedFrom, trainedTo: model.trainedTo },
+      methodNote: mlRankingNote(round2(model.modelMcc), mlSource),
+      model: {
+        kind: 'LightGBM with SHAP', trainedOn: ML_TRAINED_ON, scores: scoresLabel(mlSource), version: mlSource.version ?? null, source: mlSource.source,
+        mcc: round2(model.modelMcc), rowsScored: model.rowsScored, trainedFrom: model.trainedFrom, trainedTo: model.trainedTo,
+      },
       ranked,
       notScoredByMl: rows.filter((r) => keep(r) && !stations.some((s) => s.code === r.station && shap.has(s.id))).map((r) => r.station),
       lowVolume,
       noOutput,
-      source: ['ml_station_scores', 'production_weekly', 'defects_weekly'],
+      source: [mlSource.source === 'UPLOADED' ? 'ml_score_versions' : 'ml_station_scores', 'production_weekly', 'defects_weekly'],
     };
   }
   return {

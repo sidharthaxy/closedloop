@@ -7,6 +7,7 @@ import { invoke } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import ProgressBar from '@atlaskit/progress-bar';
 import { cancelChecked, checkFile, checkSummary, confirmChecked } from './importFlow.js';
+import MlScoresCard from './MlScoresCard.jsx';
 import {
   Button, Card, Columns, H2, H3, Icon, LinkButton, Lozenge, Notice, P, Row, Section, Small, Stack,
   downloadText, errorText, fmt, when,
@@ -441,6 +442,8 @@ export default function DataTab() {
       </Section>
 
       <DataSource summary={overview?.summary} />
+
+      <MlScoresCard onChanged={refresh} />
 
       <Section title="People and training" subtitle="Who works where, and who is trained on which SOP version. ClosedLoop uses operator IDs only.">
         <Columns min={320}>
