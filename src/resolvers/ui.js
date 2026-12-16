@@ -159,7 +159,7 @@ resolver.define('confirmImport', async ({ payload }) => {
   return { queued: true };
 });
 
-/** "Fix the file first": drops a checked import. */
+/** "Choose a corrected file": drops a checked import. */
 resolver.define('cancelImport', async ({ payload }) => cancelImport(payload ?? {}));
 
 /** Status and progress of one import, with its error list. */

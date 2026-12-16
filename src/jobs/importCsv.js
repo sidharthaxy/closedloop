@@ -99,7 +99,7 @@ export async function confirmImport({ importId }, db = sqlDb) {
   return { event: { type: 'importFinish', importId: imp.id } };
 }
 
-/** "Fix the file first": drops a checked import and its staged chunks. */
+/** "Choose a corrected file": drops a checked import and its staged chunks. */
 export async function cancelImport({ importId }, db = sqlDb) {
   const imp = await db.getImport(String(importId ?? ''));
   if (!imp) return { error: 'Unknown import.' };

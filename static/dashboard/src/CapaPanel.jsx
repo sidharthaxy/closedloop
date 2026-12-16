@@ -553,6 +553,12 @@ export default function CapaPanel() {
             : 'Not found yet. Ask the ClosedLoop agent in Rovo Chat why this station’s bad parts went up.'}</P>
         )}
         {cause.proposedBy && <Small>{cause.proposedBy}</Small>}
+        {data.canInvestigate && rovoOn !== false && !investigating && (
+          <div><LinkButton onClick={() => setInvestigating(true)}><Small>Record the cause yourself</Small></LinkButton></div>
+        )}
+        {data.canInvestigate && (rovoOn === false || investigating) && (
+          <InvestigationForm rovoOff={rovoOn === false} onSaved={() => { setInvestigating(false); load(); }} onCancel={rovoOn === false ? null : () => setInvestigating(false)} />
+        )}
         {!cause.training && cause.coverage.length > 0 && (
           <Card tight>
             <Stack gap="sm">
@@ -563,14 +569,13 @@ export default function CapaPanel() {
         )}
       </Stack>
 
-      {change ? <ChangeBox change={change} onChanged={load} /> : (data.canInvestigate && (rovoOn === false || investigating)) ? (
-        <InvestigationForm rovoOff={rovoOn === false} onSaved={() => { setInvestigating(false); load(); }} onCancel={rovoOn === false ? null : () => setInvestigating(false)} />
-      ) : (
+      {change ? <ChangeBox change={change} onChanged={load} /> : !(data.canInvestigate && (rovoOn === false || investigating)) && (
         <Card look="dashed" tight>
           <Stack gap="xs">
             <H3>SOP change</H3>
-            <Small>No change proposed yet. The agent drafts one once the cause is found; a person approves it here.</Small>
-            {data.canInvestigate && <div><LinkButton onClick={() => setInvestigating(true)}>Or fill in the investigation here</LinkButton></div>}
+            <Small>{rovoOn === false
+              ? 'No change proposed yet. Record the investigation above; a person approves the change here.'
+              : 'No change proposed yet. The agent drafts one once the cause is found, or record the cause yourself above; a person approves it here.'}</Small>
           </Stack>
         </Card>
       )}

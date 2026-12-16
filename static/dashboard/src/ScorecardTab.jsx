@@ -7,17 +7,32 @@ import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import {
-  Card, Columns, EmptyState, H2, H3, IssueLink, LinkButton, Notice, P, Row, Section, Small, Stack, dateText, errorText,
+  Card, Columns, EmptyState, H2, H3, IssueLink, Notice, P, Row, Section, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
 const HELD = 'var(--ds-background-success-bold, #22A06B)';
 const FAILED = 'var(--ds-background-danger-bold, #C9372C)';
 
-/** A number that opens the CAPAs behind it. */
-function Count({ n, keys, tone, label, onOpen }) {
+const PHRASE = { held: 'that held', failed: 'that failed', 'came back': 'that came back' };
+
+/** "View 3 CAPAs that held": what a number's link opens, for screen readers. */
+export const countLabel = (n, label) => `View ${n} CAPA${n === 1 ? '' : 's'} ${PHRASE[label] ?? label}`;
+
+/** A clickable number: link colour, chevron, underline on hover; opens the CAPAs behind it. */
+export function CountLink({ n, open, onOpen, ariaLabel, big }) {
+  return (
+    <button type="button" className={`cl-linkbtn cl-count${big ? ' cl-count-big' : ''}`} onClick={onOpen}
+      aria-expanded={Boolean(open)} aria-label={ariaLabel}>
+      <span className="cl-strong">{n}</span><span className="cl-chev" aria-hidden="true">›</span>
+    </button>
+  );
+}
+
+/** A number that opens the CAPAs behind it; plain text when there are none. */
+function Count({ n, keys, tone, label, open, onOpen }) {
   const cls = tone === 'held' ? 'cl-success' : tone === 'failed' ? 'cl-danger' : '';
   if (!keys?.length) return <span className={`cl-strong ${cls}`}>{n ?? 0}</span>;
-  return <LinkButton onClick={onOpen}><span className={`cl-strong ${cls}`} aria-label={`${n} ${label}: show the CAPAs`}>{n}</span></LinkButton>;
+  return <CountLink n={n} open={open} onOpen={onOpen} ariaLabel={countLabel(n, label)} />;
 }
 
 /** The list behind whichever number of this line is open, shown under the line. */
@@ -151,7 +166,8 @@ export default function ScorecardTab({ go }) {
             {data.avgDays.value === null ? <Small>No fix proven yet.</Small> : (
               <Row baseline gap="sm">
                 <span className="cl-metric">
-                  <LinkButton onClick={toggle('avg')}><span aria-label={`${data.avgDays.value} days on average: show the CAPAs`}>{data.avgDays.value}</span></LinkButton>
+                  <CountLink big n={data.avgDays.value} open={open === 'avg'} onOpen={toggle('avg')}
+                    ariaLabel={`View the ${data.avgDays.keys.length} proven fix${data.avgDays.keys.length === 1 ? '' : 'es'} behind the ${data.avgDays.value}-day average`} />
                 </span>
                 <P muted>days on average, over {data.avgDays.keys.length} proven fix{data.avgDays.keys.length === 1 ? '' : 'es'}</P>
               </Row>

@@ -208,6 +208,11 @@ describe('capaPanel', () => {
     const reopened = capaPanel({ capa: capa({ reopenCount: 1, lastReopenOn: '2027-03-05' }), cfg: CFG, verdicts: [], coverage: [],
       sopChanges: [{ status: 'APPROVED', stepNo: 2, publishedOn: '2026-12-12', afterText: 'x' }] });
     expect(reopened.change.failed).toBe(true);
+    // CAPA-97's case: reopened with its old, failed change on screen; the cause can still be recorded on the panel.
+    expect(reopened.canInvestigate).toBe(true);
+    const drafted = capaPanel({ capa: capa({ reopenCount: 1, lastReopenOn: '2027-03-05' }), cfg: CFG, verdicts: [], coverage: [],
+      sopChanges: [{ status: 'APPROVED', stepNo: 2, publishedOn: '2026-12-12', afterText: 'x' }, { status: 'DRAFT', stepNo: 4, afterText: 'y' }] });
+    expect(drafted.canInvestigate).toBe(false);
     expect(view.stats[0]).toBe('Normal: 280 bad of 10,000 parts (weeks 41 to 48, zero-output weeks skipped)');
     expect(view.stats.some((s) => s.startsWith('Day 30 (simulated): 120 bad of 5,000 parts = 2.4 per 100'))).toBe(true);
   });

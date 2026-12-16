@@ -51,7 +51,7 @@ describe('check files, then import', () => {
     expect((await confirmImport({ importId: bad.id }, db)).error).toMatch(/rejected/);
   });
 
-  it('"Fix the file first" cancels a checked import and drops its staged chunks', async () => {
+  it('"Choose a corrected file" cancels a checked import and drops its staged chunks', async () => {
     const db = fakeDb();
     const line = await importFile(db, 'line', fixture.production(), { checkOnly: true });
     expect(await cancelImport({ importId: line.id }, db)).toEqual({ cancelled: true });

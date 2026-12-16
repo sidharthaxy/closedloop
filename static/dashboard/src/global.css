@@ -154,6 +154,13 @@ button, input, select, textarea { font-family: inherit; }
   font-weight: 500;
 }
 .cl-linkbtn:hover { text-decoration: underline; }
+/* Scorecard numbers that open their CAPAs: link colour, chevron that turns when the list is open. */
+.cl-count { display: inline-flex; align-items: baseline; gap: 2px; color: var(--cl-link); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.cl-count:hover { text-decoration-color: currentColor; }
+.cl-count .cl-chev { display: inline-block; font-size: 0.9em; line-height: 1; transition: transform 0.15s; }
+.cl-count[aria-expanded="true"] .cl-chev { transform: rotate(90deg); }
+.cl-count-big .cl-chev { font-size: 0.5em; align-self: center; }
+@media (prefers-reduced-motion: reduce) { .cl-count .cl-chev { transition: none; } }
 .cl-linkbtn:disabled { color: var(--ds-text-disabled, #080F214A); cursor: default; text-decoration: none; }
 .cl-bar { height: 8px; border-radius: 4px; background: var(--ds-background-neutral, #0515240F); overflow: hidden; display: flex; gap: 2px; }
 .cl-bar > span { display: block; height: 100%; border-radius: 4px; }

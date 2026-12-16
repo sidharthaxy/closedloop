@@ -89,7 +89,7 @@ function Progress({ p }) {
   );
 }
 
-/** "Ready to import" after a check: counts, problems, and Import / Fix the file first. */
+/** "Ready to import" after a check: counts, problems, and Import / Choose a corrected file. */
 function CheckResult({ checks, onImport, onCancel, writing }) {
   const [all, setAll] = useState(false);
   const sums = checks.map((c) => ({ ...c, sum: checkSummary(c.row) }));
@@ -148,7 +148,7 @@ function CheckResult({ checks, onImport, onCancel, writing }) {
               </>
             ) : (
               <>
-                <Button appearance="primary" onClick={onCancel}>Fix the file first</Button>
+                <Button appearance="primary" onClick={onCancel}>Choose a corrected file</Button>
                 <Small>Nothing was saved. Fix these rows and check the file again.</Small>
               </>
             )}
