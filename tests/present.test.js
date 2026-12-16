@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  blameNote, capaPanel, defectLabel, demoCards, demoSteps, headline, isoWeek, overview, per100, problemStage,
+  blameNote, capaPanel, defectLabel, demoCards, demoSteps, headline, isoWeek, overview, per100, problemSentence, problemStage,
   rateChart, sliderOrigin, stationLabel, timesNormal, verdictBadge, verdictSentence,
 } from '../src/lib/present.js';
 
@@ -238,5 +238,46 @@ describe('capaPanel', () => {
     expect(started.waitingFor).toBeNull();
     expect(started.cause.training.clock).toMatchObject({ started: true });
     expect(panel(capa({ shift: 'B', effectiveDate: null }), 3).waitingFor).toBeNull(); // not at 90% yet: nothing to wait for
+  });
+});
+
+describe('problemSentence: the latest event on the Problems row and Demo card', () => {
+  const notFixed = { verdict: 'NOT_FIXED', checkpoint: 60, asOf: '2027-02-14', effectiveDate: '2026-12-16' };
+  const reopened = (over = {}) => capa({ issueKey: 'CAPA-97', reopenCount: 1, lastReopenOn: '2027-02-14', effectiveDate: null, rootCauseCategory: 'METHOD', ...over });
+  const oldFix = { capaKey: 'CAPA-97', status: 'APPROVED', publishedOn: '2026-12-16', draftedAt: '2026-12-16 09:00:00' };
+
+  it('says the reopen while nothing has happened since', () => {
+    const c = reopened();
+    expect(problemSentence(c, notFixed, problemStage(c, [oldFix]), [oldFix])).toBe('Still above normal at day 60. Reopened automatically for a new cause.');
+  });
+
+  it('CAPA-97: a new SOP change approved after the reopen shows that, not the reopen', () => {
+    const c = reopened();
+    const changes = [oldFix, { capaKey: 'CAPA-97', status: 'APPROVED', publishedOn: '2027-02-15', draftedAt: '2027-02-15 10:00:00' }];
+    const stage = problemStage(c, changes);
+    expect(stage).toBe('FIXING');
+    expect(problemSentence(c, notFixed, stage, changes)).toBe('SOP change approved after reopening. Training under way.');
+  });
+
+  it('a new draft after the reopen waits for approval', () => {
+    const c = reopened();
+    const changes = [oldFix, { capaKey: 'CAPA-97', status: 'DRAFT', draftedAt: '2027-02-15 10:00:00' }];
+    expect(problemSentence(c, notFixed, problemStage(c, changes), changes)).toBe('New SOP change drafted after reopening. Waiting for approval.');
+  });
+
+  it('leaves CAPAs that were not reopened, new clocks and second reopens to the verdict sentence', () => {
+    const fixed = { verdict: 'FIXED', checkpoint: 90, asOf: '2027-03-16', effectiveDate: '2026-12-16' };
+    expect(problemSentence(capa({ effectiveDate: '2026-12-16' }), fixed, 'CLOSED', [])).toBe('Bad parts back to normal at day 90. Closed.');
+    const live = reopened({ effectiveDate: '2027-02-20' });
+    expect(problemSentence(live, null, 'PROVING', [])).toBe('No check yet. The first one is at day 30.');
+    const twice = reopened({ reopenCount: 2, escalated: true });
+    expect(problemSentence(twice, notFixed, 'MANAGER', [])).toBe('Still above normal at day 60, a second time. A manager decides.');
+  });
+
+  it('the Demo card uses the same line', () => {
+    const c = reopened({ demo: true, batchId: 'b1' });
+    const changes = [oldFix, { capaKey: 'CAPA-97', status: 'APPROVED', publishedOn: '2027-02-15', draftedAt: '2027-02-15 10:00:00' }];
+    const [card] = demoCards([c], new Map([['CAPA-97', notFixed]]), null, { demoBatchId: 'b1', sopChanges: changes });
+    expect(card.text).toBe('SOP change approved after reopening. Training under way.');
   });
 });

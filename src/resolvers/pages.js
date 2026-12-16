@@ -20,7 +20,7 @@ import { readDemoState } from '../jobs/demoFactory.js';
 import { publicDemoState } from './demo.js';
 import {
   addDays, blameNote, capaPanel, daysBetween, defectLabel, demoCards, demoSteps, headline, overview, problemStage, rateChart, stationLabel,
-  sliderOrigin, verdictBadge, verdictSentence,
+  sliderOrigin, problemSentence, verdictBadge,
 } from '../lib/present.js';
 
 const asOfNow = async () => (await getSimDate()) ?? todayUtc();
@@ -101,9 +101,10 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
     const view = overview({ capas, verdicts, sopChanges, asOf });
     const last = lastVerdicts(capas, verdicts);
     const rows = capas.map((c) => {
-      const stage = problemStage(c, sopChanges.filter((s) => s.capaKey === c.issueKey));
+      const mine = sopChanges.filter((s) => s.capaKey === c.issueKey);
+      const stage = problemStage(c, mine);
       return {
-        key: c.issueKey, stage, headline: headline(c), sentence: verdictSentence(c, last.get(c.issueKey) ?? null),
+        key: c.issueKey, stage, headline: headline(c), sentence: problemSentence(c, last.get(c.issueKey) ?? null, stage, mine),
         badge: verdictBadge(last.get(c.issueKey)?.verdict), note: blameNote(c), reopenCount: c.reopenCount,
         effectiveDate: c.effectiveDate, day: c.effectiveDate && asOf >= c.effectiveDate ? daysBetween(c.effectiveDate, asOf) : null,
       };
@@ -138,7 +139,7 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
       day: daysBetween(origin, simDate ?? today),
       steps: demoSteps({ factory, capas, verdicts, sopChanges, proposals }),
       factory: publicDemoState(factory),
-      cards: demoCards(capas, lastVerdicts(capas, verdicts), today, { demoBatchId: factory?.batchId ?? null }),
+      cards: demoCards(capas, lastVerdicts(capas, verdicts), today, { demoBatchId: factory?.batchId ?? null, sopChanges }),
       verdicts: verdicts.slice(0, 20),
       run: await readJson(RUN_KEY),
       fixture: await readJson('fixture.lastRun'),

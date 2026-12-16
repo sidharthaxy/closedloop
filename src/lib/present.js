@@ -144,6 +144,22 @@ export function verdictSentence(capa, last) {
   }
 }
 
+/**
+ * The Problems row and Demo card line: the CAPA's latest event. After a reopen the latest check is
+ * the old clock's Not fixed until a new fix goes live, so a CAPA that has moved on since (a new SOP
+ * change drafted or approved) says that instead of repeating the reopen.
+ * stage: problemStage(); changes: this CAPA's SOP changes (any status).
+ */
+export function problemSentence(capa, last, stage, changes = []) {
+  const afterReopen = Number(capa.reopenCount ?? 0) > 0 && !capa.effectiveDate && last && stage !== 'MANAGER' && capa.stage !== 'CLOSED_MANUAL';
+  if (!afterReopen) return verdictSentence(capa, last);
+  if (stage === 'FIXING') return 'SOP change approved after reopening. Training under way.';
+  const since = changes.filter((c) => !capa.lastReopenOn || !c.draftedAt || c.draftedAt.slice(0, 10) >= capa.lastReopenOn);
+  if (since.some((c) => c.status === 'PUBLISHING')) return 'New SOP change being published after reopening.';
+  if (since.some((c) => c.status === 'DRAFT' || c.status === 'PENDING')) return 'New SOP change drafted after reopening. Waiting for approval.';
+  return verdictSentence(capa, last);
+}
+
 /** "closed as “operator error”" when the CAPA was closed by hand with a person-blaming cause. */
 export function blameNote(capa) {
   const cause = ROOT_CAUSE[capa.rootCauseCategory];
@@ -285,7 +301,7 @@ export function onSliderBoard(c, demoBatchId = null) {
   return !CLOSED_STAGES.has(c.stage);
 }
 
-export function demoCards(capas, lastVerdicts, today = null, { demoBatchId = null } = {}) {
+export function demoCards(capas, lastVerdicts, today = null, { demoBatchId = null, sopChanges = [] } = {}) {
   return capas
     .filter((c) => c.effectiveDate || lastVerdicts.get(c.issueKey) || ['VERIFY', 'WAIT', 'CLOSED_MANUAL'].includes(c.stage))
     .filter((c) => c.stage !== 'UNDONE' && c.stage !== 'DELETED')
@@ -297,7 +313,10 @@ export function demoCards(capas, lastVerdicts, today = null, { demoBatchId = nul
       const badge = !c.effectiveDate && !last ? { text: 'Clock not started', appearance: 'default' } : verdictBadge(last?.verdict);
       return {
         key: c.issueKey, where: stationLabel(c.stationCode), note: blameNote(c),
-        text: verdictSentence(c, last), badge, effectiveDate: c.effectiveDate,
+        text: (() => {
+          const mine = sopChanges.filter((s) => s.capaKey === c.issueKey);
+          return problemSentence(c, last, problemStage(c, mine), mine);
+        })(), badge, effectiveDate: c.effectiveDate,
       };
     })
     .sort((a, b) => (a.key < b.key ? -1 : 1));
