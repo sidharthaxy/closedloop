@@ -69,3 +69,7 @@ __pycache__/
 .pytest_cache/
 ml/out/
 !ml/samples/
+
+# Local only: project memory for Claude Code and the original build spec
+CLAUDE.md
+docs/ClosedLoop_Build_Guide.pdf

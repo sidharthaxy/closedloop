@@ -20,7 +20,7 @@
 
 ## Install
 
-**Install link:** `<INSTALL_LINK>` (Jira and Confluence; you must be a site admin). Then open **Apps → ClosedLoop → Setup**,
+**[Install ClosedLoop](https://developer.atlassian.com/console/install/139919b1-6e3d-42b1-b684-43e2f97f02fc?signature=AYABeFucViLGJzbbSzdiji%2FXTO8AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBpJRuhH7cV9hxb47QIuud4AAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDH0JKwRueW1YpwguVAIBEIA790k5FOrRH4iZSC5wEfEPYaZ%2F8TdHf%2BIl4X%2B54%2BVm2%2Boy158njrW2blcR4Vweb7WjLwwSASYVK73YVBQAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHNF1AlEmUGA1qBBOEaq8ucAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMWKlIlPqYZxQxZGIlAgEQgDv9gCZFTaF%2Bnfb6MNg5N4sMDHTsc9cKiD0FiXD73z6vz437AJus%2BsXgLb3yPYOn9vuiYdytkSIP2rQsQwAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAScgEr51%2BzWVbxk0VGKWAcQAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAz61De4WIgDD7GoQHECARCAO5PYy%2BbyN60ufthftNi%2BvaYBTkcBDQiC2I%2FR6sAcjWV3v3rHnzJdKN9Z2exC1ZnjGLkUaX2aySzldz5eAgAAAAAMAAAQAAAAAAAAAAAAAAAAAAYGG869E88kX2bZR7UFYgj%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJ%2BXBqruHSjqMc5X2tO9CylfHav5rRLCaBZg%2BLsbSMMr%2F8lki6mMAggtwxA7DBAdQIMCvSr2ZD%2FjUmwk04pb6C1CAU%3D&product=jira&product=confluence)** (Jira and Confluence; you must be a site admin of the site). Then open **Apps → ClosedLoop → Setup**,
 click **Set up ClosedLoop**, and **Demo → Load demo factory**. Full testing steps: [docs/devpost-testing-instructions.md](docs/devpost-testing-instructions.md).
 
 ## Release notes
@@ -368,8 +368,7 @@ python ml/retrain.py --data <folder of part CSVs> --current ml/ml_station_scores
 ├── manifest.yml                 # Forge modules, Rovo agent & 10 actions, triggers, SQL, scopes
 ├── package.json                 # Root dependencies & scripts (test, build:ui, lint, fixtures)
 ├── prompts/agent.md             # System prompt for the ClosedLoop Quality Agent
-├── docs/
-│   └── ClosedLoop_Build_Guide.pdf  # Original hackathon build plan & statistical specification
+├── docs/                       # Devpost testing instructions, M10 walkthrough
 ├── assets/
 │   ├── closedloop-logo.png      # Brand logo icon
 │   └── devpost-thumbnail.png    # Devpost showcase thumbnail
@@ -403,6 +402,6 @@ All **28 test files (334 tests)** run offline in ~2 seconds via Vitest against a
 
 ## Build Plan vs. Shipped Scope
 
-The original hackathon blueprint is preserved in [`docs/ClosedLoop_Build_Guide.pdf`](docs/ClosedLoop_Build_Guide.pdf). Compared to the optional stretch items mentioned in the early plan:
+Compared to the optional stretch items mentioned in the early plan:
 - **Shipped & Verified:** All core milestones (**M0–M9**) are implemented and tested—Forge SQL schema (`19` tables), chunked CSV import + batch Undo, automated 11-step Setup with custom `ClosedLoop CAPA workflow` & `capa-close-rule` validator, p-chart detection, Rovo Quality Agent with 10 actions & anti-blame/citation guardrails, SOP diff approval/rejection, supervisor training tasks, bilingual English/Hindi shift briefs, Day 30/60/90/120 verification engine & time slider, daily unproven-closure flagger, Scorecard, Confluence Audit Packs, and synthetic Demo Factory.
 - **Left as Optional / Future Work:** Jira Service Management (JSM) field-complaint webhook ingestion, external NHTSA API pulls, and `rovo:mcp` external exposure are not enabled in the shipped `manifest.yml` (keeping the app 100% self-contained with zero external network calls).

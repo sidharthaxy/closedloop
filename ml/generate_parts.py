@@ -1,7 +1,7 @@
 """Deterministic synthetic part-level data generator for the ClosedLoop demo plant.
 
 All station codes, lines, shifts, weekly volumes, calendar alignment, and defect stories
-are derived from src/demo/factory.js. No Outside competition data is used.
+are derived from src/demo/factory.js. No outside dataset is used.
 """
 
 from __future__ import annotations

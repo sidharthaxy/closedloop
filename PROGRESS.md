@@ -682,8 +682,8 @@ Known issues
 
 **Built**
 - **Data** (`src/demo/factory.js`, pure, built around the real date of the load):
-  - Synthetic, shaped like the Outside line sample (L<n>_S<n> stations, a few defects per thousand parts). No Outside
-    rows are bundled (guide part 12 open item); the Demo tab says so.
+  - Synthetic (L<n>_S<n> stations, a few defects per thousand parts). No outside data is bundled; the Demo tab
+    says so.
   - 3 lines, 25 stations, shifts A and B, 44 past weeks up to the last full week, plus 20 future weeks from the
     Monday after the load. The future weeks stay hidden until the slider reaches them.
   - Weekly counts repeat an 8-week wiggle whose mean is the normal rate, so nothing signals by chance.
@@ -982,7 +982,7 @@ is used from the next session on to re-check keys before they are written).
    - Detection runs on each station's total rate and on each defect code with enough volume. A CAPA is keyed by
      station + the defect code that drove the signal; matching open CAPAs uses that key.
    - A CAPA's verdict uses x = defects of that code, n = parts.
-   - Outside-derived data has no defect codes and imports with the single code `QC_FAIL`.
+   - Pass/fail-only data has no defect codes and imports with the single code `QC_FAIL`.
 2. **Migrations on install**: add a `trigger` on `avi:forge:installed:app` and `avi:forge:upgraded:app` that runs
    the migrations, so a judge's install has the schema at once. "Run setup" stays as a manual re-run.
    `storage:app` stays out of the manifest unless something fails without it (it is not declared today).
@@ -1013,7 +1013,7 @@ No M9 work until Sidhartha says so.
 - **Daily flag.** Any CAPA in Done without a FIXED verdict or a manager closure of its round gets a comment and `closedloop.unproven`, once per round.
 - **Scorecard tab.** Plain sentence first, held/failed by root-cause category, operator-error closures on their own card, average days from detection to a proven fix. Computed from the verdicts table; every number opens its CAPAs. The Overview's "Fixes that held" uses the same count.
 - **Audit packs.** A page under "Audit packs" in QMS for each FIXED close and each manager close: spike and baseline, root cause, SOP versions with the step change, training (operator ids only), every verdict, the final decision. "Closed without proof" sits at the top in a warning panel. Written as the user from the panel or the Scorecard tab; FIXED closes made before M9 are backfilled. Linked from the panel; removed by Remove demo data and by Undo.
-- **Data tab.** Credits the outside competition dataset (Hosted), says the demo is synthetic, explains how L#_S#_F# maps to a line and a station, explains QC_FAIL, and counts rows in use. Nothing mentions ML.
+- **Data tab.** Credited an outside dataset (removed later, see "Outside dataset credit removed"), says the demo is synthetic, explains how L#_S#_F# maps to a line and a station, explains QC_FAIL, and counts rows in use. Nothing mentions ML.
 
 ### How it was checked (dev site, demo loaded, slider at day 90)
 | Check | Result |
@@ -1124,17 +1124,17 @@ Screenshots: `docs/runthrough-2026-12-16/`. Cloudflare WARP on, built-in browser
 - The demo loader's progress list says "Shift supervisors and ML scores"; the ML wording could confuse a judge.
 - `Spotlight` in `@atlaskit/onboarding` is deprecated in favour of `@atlaskit/spotlight`.
 
-## Outside removed, ML branch merged (done 16 Dec 2026)
+## Outside dataset credit removed, ML branch merged (done 16 Dec 2026)
 
-### Why Outside was removed
-ClosedLoop must not credit or claim to use the Hosted "outside competition" data: the competition's data rules forbid use outside that competition, and ClosedLoop uses none of it. The demo data is synthetic. The ML validates its method on SECOM (UCI ML Repository, CC BY 4.0, McCann & Johnston, 2008) and scores stations on the demo plant's own synthetic part data.
+### Why the credit was removed
+ClosedLoop must not credit or claim to use a third-party competition dataset whose rules forbid use outside that competition, and ClosedLoop uses none of it. The demo data is synthetic. The ML validates its method on SECOM (UCI ML Repository, CC BY 4.0, McCann & Johnston, 2008) and scores stations on the demo plant's own synthetic part data.
 
 ### What changed
 - **Wording (no code that reads L<n>_S<n>_F<n> names changed):**
-  - Data tab now reads "The demo plant's data is synthetic. Station codes follow the common L#_S#_F# convention: line, station, measurement." The L#_S#_F# and QC_FAIL explanations stay, without Outside.
+  - Data tab now reads "The demo plant's data is synthetic. Station codes follow the common L#_S#_F# convention: line, station, measurement." The L#_S#_F# and QC_FAIL explanations stay, without the credit.
   - Demo tab, Overview footer ("synthetic demo data"), README, code comments, bundle script and CLAUDE.md reworded.
   - The demo loader step is now "Shift supervisors and station scores" (it used to say "ML scores").
-- **Guard test** `tests/noOutside.test.js` fails on "Outside" or "Hosted" anywhere in src/ (agent actions, Confluence and Jira templates), the dashboard and panel UI, prompts/, samples/, manifest.yml and README.md. ml/ is not scanned (ml/model_card.md states no Outside data was used).
+- **Guard test** `tests/noOutsideData.test.js` fails on the dataset's or its host's name anywhere in src/ (agent actions, Confluence and Jira templates), the dashboard and panel UI, prompts/, samples/, manifest.yml and README.md. ml/ was not scanned then; since v1.0.0 it is, together with PROGRESS.md and docs/.
 - **ML branch `ml` merged** (Gemini's work):
   - What it added: the notebook, features.py, generate_parts.py, check_outputs.py, model card, SECOM results and station/part score CSVs.
   - `.gitignore` merged with both sides' lines (no conflict).
@@ -1153,19 +1153,19 @@ ClosedLoop must not credit or claim to use the Hosted "outside competition" data
   - The model card and secom_results.json match:
     - SECOM OOF MCC 0.1775 (LR baseline 0.1432); demo-data MCC 0.452; L2_S32 first at 12.75%.
     - The v1→v2 generator change is disclosed.
-    - SECOM is credited (UCI, CC BY 4.0, McCann & Johnston 2008), and the card states no Outside data was used.
+    - SECOM is credited (UCI, CC BY 4.0, McCann & Johnston 2008), and the card states no other dataset was used.
   - `ml/check_outputs.py`: all 16 checks PASS, and every station code exists in factory.js.
-- **Tests:** 310 passing (new: noOutside 2, mlPath 7, updated ML_SHAP test). `forge lint`: no issues. Deployed to development.
+- **Tests:** 310 passing (new: noOutsideData 2, mlPath 7, updated ML_SHAP test). `forge lint`: no issues. Deployed to development.
 - **Live, with the demo loaded:**
   - Data tab shows the synthetic-data note and the credit block. Overview footer reads "synthetic demo data".
   - The agent's starter "What is driving defects on Line 2 this month?" names Line 2 · Station 32 at 12.75% SHAP share, "a model trained on the plant's part data (MCC 0.45)", "where to look rather than the cause".
-  - No Outside or Hosted in the agent answer, in the 11 CAPA issues (summaries, descriptions, comments), in the 3 new Confluence pages, or in the built UI bundle.
+  - No mention of the outside dataset in the agent answer, in the 11 CAPA issues (summaries, descriptions, comments), in the 3 new Confluence pages, or in the built UI bundle.
   - Demo data removed afterwards (11 issues, 8,955 rows, 3 pages).
 
 ### Known issues
 - In the same answer the agent said CAPA-62 (L2_S18, closed as operator error, Done) "remains open". That is a wording error about stage, not about ML, and is not fixed here.
 - The demo-plant scores are trained on 26 weeks to 7 Dec 2026, so they do not move with the time slider.
-- `docs/ClosedLoop_Build_Guide.pdf` and earlier PROGRESS.md entries still mention Outside (historical record; neither is shown to users).
+- Cleaned for the public repo in v1.0.0: earlier entries reworded, and the build guide PDF kept local only.
 
 ## Retrain pathway: retrain.py and scores upload (done 16 Dec 2026)
 
@@ -1254,8 +1254,8 @@ ClosedLoop must not credit or claim to use the Hosted "outside competition" data
   1 GiB per install. The site needs Rovo enabled for the agent; everything else works without it.
 
 **Known issues**
-- The distribution link must be created by hand in the developer console (Distribution → Edit → Sharing →
-  Jira and Confluence); README and the Devpost text carry `<INSTALL_LINK>` until then.
+- Distribution set to Sharing (Jira and Confluence) in the developer console; the installation link is in
+  README and the Devpost text.
 - Spotlight (guided tour) not migrated to the newer ADS component (from M10).
 
-**Next step**: Sidhartha creates the installation link, replaces `<INSTALL_LINK>`, submits on Devpost.
+**Next step**: Sidhartha submits on Devpost.

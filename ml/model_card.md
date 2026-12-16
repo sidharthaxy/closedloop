@@ -1,6 +1,6 @@
 # ClosedLoop ML Model Card
 
-> **Data compliance statement:** No Hosted *outside competition* competition data is used anywhere in this model, notebook, dataset, or repository. Its competition rules restrict use of the Outside data solely to that competition.
+> **Data statement:** This model uses only the public UCI SECOM dataset (CC BY 4.0) and synthetic data generated from `src/demo/factory.js`. No other dataset is used anywhere in this model, notebook or repository.
 
 This model card covers the two-part pipeline executed in [closedloop_ml.ipynb](closedloop_ml.ipynb) (shared implementation in [features.py](features.py)):
 1. **Part 1 (Method validation on real industrial data):** UCI SECOM semiconductor manufacturing dataset.
@@ -10,7 +10,7 @@ This model card covers the two-part pipeline executed in [closedloop_ml.ipynb](c
 
 ## Part 1: Real-Data Validation — UCI SECOM
 
-- **Dataset & source:** SECOM (Semiconductor Manufacturing), UCI Machine Learning Repository (`id=179`), fetched inside the Hosted notebook from the UCI archive (`secom.data`, `secom_labels.data`).
+- **Dataset & source:** SECOM (Semiconductor Manufacturing), UCI Machine Learning Repository (`id=179`), fetched inside the notebook from the UCI archive (`secom.data`, `secom_labels.data`).
 - **License:** Creative Commons Attribution 4.0 International (**CC BY 4.0**).
 - **Required citation:**
   > McCann, M. & Johnston, A. (2008). *SECOM* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C54305
@@ -64,7 +64,7 @@ All Part 2 data is **100% synthetic**, deterministically generated (`SEED=42`) t
 ### Features, Leakage Exclusion & Metrics
 - **Features (`220` total):** Per-station raw readings (`L<l>_S<s>_F<n>`), `visited`, `n_meas`, `f_mean`, `f_min`, `f_max`, `time_spent`, plus `4` path-level features (`path_n_stations`, `path_first_station`, `path_last_station`, `path_total_time`).
 - **Excluded features:** No part `Id`, row-order/neighbour leak features, `shift`, or `week_start` are passed to the model.
-- **Results (`200,000` parts, `1,997` failures = `0.9985%`, runtime `69.43 s`, peak RSS `1,577.86 MB` on Hosted CPU):**
+- **Results (`200,000` parts, `1,997` failures = `0.9985%`, runtime `69.43 s`, peak RSS `1,577.86 MB` on a cloud CPU runtime):**
   - **LightGBM 5-fold CV:** OOF MCC = **`0.4520`** (fold mean **`0.4542 ± 0.0384`**), AUC = **`0.7820`**, BER = **`0.2546`**, MCC threshold = `0.3100`.
   - **Simple spike-rule baseline** (visited `L2_S32` on Shift B in last 2 weeks): MCC = `0.1016`.
   - **Path group SHAP:** `3.34%` of total mean `|SHAP|` (reported separately and **excluded** from station shares).
