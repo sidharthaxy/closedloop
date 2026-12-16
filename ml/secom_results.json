@@ -1,0 +1,126 @@
+{
+  "dataset": "UCI SECOM (id=179)",
+  "license": "CC BY 4.0",
+  "source": "UCI archive direct URL (id=179)",
+  "n_rows": 1567,
+  "n_failures": 104,
+  "failure_rate": 0.06636885768985322,
+  "n_features_raw": 590,
+  "n_features_clean": 446,
+  "n_features_dropped": 144,
+  "lightgbm": {
+    "oof_mcc": 0.177487,
+    "fold_mcc_mean": 0.178316,
+    "fold_mcc_std": 0.027423,
+    "oof_auc": 0.688249,
+    "oof_ber": 0.327804,
+    "threshold": 0.087159,
+    "fold_mccs": [
+      0.229144,
+      0.174915,
+      0.162077,
+      0.177127,
+      0.148316
+    ]
+  },
+  "logistic_regression_baseline": {
+    "oof_mcc": 0.143153,
+    "fold_mcc_mean": 0.14367,
+    "fold_mcc_std": 0.048315,
+    "oof_auc": 0.66496,
+    "oof_ber": 0.443947,
+    "threshold": 0.920739
+  },
+  "top_15_sensors": [
+    {
+      "rank": 1,
+      "sensor": "feature_59",
+      "mean_abs_shap": 0.10180183908836661,
+      "shap_share": 0.10831461232195615
+    },
+    {
+      "rank": 2,
+      "sensor": "feature_130",
+      "mean_abs_shap": 0.04738031758553696,
+      "shap_share": 0.05041147367204148
+    },
+    {
+      "rank": 3,
+      "sensor": "feature_103",
+      "mean_abs_shap": 0.038592872020872276,
+      "shap_share": 0.041061851227492584
+    },
+    {
+      "rank": 4,
+      "sensor": "feature_33",
+      "mean_abs_shap": 0.036504686707530515,
+      "shap_share": 0.038840074246875515
+    },
+    {
+      "rank": 5,
+      "sensor": "feature_519",
+      "mean_abs_shap": 0.01761059156291415,
+      "shap_share": 0.01873722925812384
+    },
+    {
+      "rank": 6,
+      "sensor": "feature_247",
+      "mean_abs_shap": 0.015500628409453102,
+      "shap_share": 0.016492281199942227
+    },
+    {
+      "rank": 7,
+      "sensor": "feature_489",
+      "mean_abs_shap": 0.01440836995098331,
+      "shap_share": 0.01533014550039127
+    },
+    {
+      "rank": 8,
+      "sensor": "feature_31",
+      "mean_abs_shap": 0.013475142539747463,
+      "shap_share": 0.01433721486022384
+    },
+    {
+      "rank": 9,
+      "sensor": "feature_200",
+      "mean_abs_shap": 0.011138909606804612,
+      "shap_share": 0.011851521412133584
+    },
+    {
+      "rank": 10,
+      "sensor": "feature_488",
+      "mean_abs_shap": 0.01084566344364716,
+      "shap_share": 0.011539514824023427
+    },
+    {
+      "rank": 11,
+      "sensor": "feature_115",
+      "mean_abs_shap": 0.010411807160053427,
+      "shap_share": 0.011077902582223858
+    },
+    {
+      "rank": 12,
+      "sensor": "feature_348",
+      "mean_abs_shap": 0.010093838324030754,
+      "shap_share": 0.010739591688111581
+    },
+    {
+      "rank": 13,
+      "sensor": "feature_58",
+      "mean_abs_shap": 0.009776007516725407,
+      "shap_share": 0.010401427653104605
+    },
+    {
+      "rank": 14,
+      "sensor": "feature_129",
+      "mean_abs_shap": 0.009492164244946413,
+      "shap_share": 0.01009942550640222
+    },
+    {
+      "rank": 15,
+      "sensor": "feature_19",
+      "mean_abs_shap": 0.009301733376790506,
+      "shap_share": 0.009896811822374996
+    }
+  ]
+}
