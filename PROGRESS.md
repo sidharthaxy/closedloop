@@ -1166,3 +1166,37 @@ ClosedLoop must not credit or claim to use the Hosted "outside competition" data
 - In the same answer the agent said CAPA-62 (L2_S18, closed as operator error, Done) "remains open". That is a wording error about stage, not about ML, and is not fixed here.
 - The demo-plant scores are trained on 26 weeks to 7 Dec 2026, so they do not move with the time slider.
 - `docs/ClosedLoop_Build_Guide.pdf` and earlier PROGRESS.md entries still mention Outside (historical record; neither is shown to users).
+
+## Retrain pathway: retrain.py and scores upload (done 16 Dec 2026)
+
+### What was built
+- **Part A, `ml/retrain.py`** (reuses `ml/features.py`; the per-station SHAP sum moved there as `station_shap_shares`):
+  - `python ml/retrain.py --data <folder> [--current ml/ml_station_scores.csv] [--out <folder>] [--weeks 26] [--dry-run] [--force]`.
+  - Input: part-level CSVs with `part_id, week_start, shift, fail` and `L<l>_S<s>_F<n>` measurement columns (documented in ml/README.md). `ml/samples/parts_sample.csv` has 5,000 parts from generate_parts.py.
+  - Refuses bad input with a clear message (exit 2): missing columns, labels not 0/1, dates not Mondays, duplicate part ids, non-numeric measurements. Reports stations new or missing against `--current`.
+  - Rolling window (default 26 weeks), the notebook's LightGBM, 5-fold CV, MCC threshold and SHAP per station.
+  - Champion/challenger on the most recent 4 weeks; switches only if the new MCC is higher, unless `--force`, and explains the decision.
+  - Writes `ml_station_scores.csv` (the 6 columns), `model.txt`, `model_card.json`; `--dry-run` writes nothing.
+  - `ml/tests/test_retrain.py`: 11 pytest tests.
+- **Part B, "ML station scores" card on the Data tab:**
+  - Shows the scores in use: an uploaded version (version, uploader, date, MCC, parts scored, stations, training range), the demo factory's bundled scores, or "Using plain failure rate".
+  - Upload `ml_station_scores.csv` plus an optional `model_card.json`. The server checks the exact 6 columns, `L<n>_S<n>` codes, shares in [0,1] summing to 1 (±0.001), one MCC, rows scored and dates; unknown stations are a warning. The card must say PROMOTE and match the CSV's MCC. "Nothing is saved until you confirm"; confirm re-checks the same files (token).
+  - New tables `ml_score_versions` (rows as JSON by station code, demo always FALSE) and `ml_score_events` (v071, v072). Every version is kept; "Switch back to …" undoes the last change in one click (CAPA project or Jira admins only); history list on the card.
+  - The card runs pending migrations itself, like an import.
+  - Precedence: active uploaded version > demo's bundled scores > plain failure rate. The demo factory skips its bundled scores when an uploaded version is active. Remove demo data never touches uploaded versions (test: only mlScoreQueries.js writes those tables, with no DELETE).
+  - rank-stations returns `model.version`, `model.source`, `model.scores`; its note and the Data tab credit name the version and MCC. The prompt tells the agent to say which scores and MCC it used.
+
+### How it was checked
+- **Tests:** Vitest 334 passing (new: mlScoreUpload 22, demoFactory 2, updated mlPath/agent), pytest 11 passing. `forge lint`: no issues. Deployed to development.
+- **Live on the dev site:**
+  - `retrain.py` on the sample: PROMOTE (no champion), model MCC 0.25, 25 stations.
+  - Empty site: card "Using plain failure rate". After Load demo factory: "The demo factory's bundled scores in use", MCC 0.45.
+  - Uploaded `ml/out/ml_station_scores.csv` + `model_card.json` (Sidhartha clicked the picker; it is inside the iframe): card "Version 1 in use", MCC 0.25, 5,000 parts, 25 stations, model version 1 from retrain.py; the credit names version 1.
+  - Agent ("What is driving defects on Line 2 this month?"): "model trained on the plant's part data (version 1, MCC 0.25)", L2_S32 at 7.98% (matches the file's 0.0798).
+  - Switch back: card shows the demo scores (MCC 0.45); agent: L2_S32 12.75%, "MCC 0.45, demo factory scores".
+  - Remove demo data (11 issues, 8,955 rows, 3 pages): card "Using plain failure rate", "Switch back to version 1" still offered, history shows both changes.
+
+### Known issues
+- 5,000 sample rows is too few for stable shares (the sample model's top station is L1_S3); the sample only shows the pipeline works.
+- The pinned ml/requirements.txt has no wheels for Python 3.15; the README notes unpinned installs.
+- Version 1 is left on the dev site (inactive). Uploaded versions are real data, so nothing removes them.

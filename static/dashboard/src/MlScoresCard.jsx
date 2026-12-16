@@ -178,7 +178,7 @@ export default function MlScoresCard({ onChanged }) {
             {back && state.canSwitch && (
               <Row gap="sm">
                 <Button appearance="default" disabled={busy} onClick={() => switchBack(back.targetId, back.label)}>
-                  {back.targetId ? `Switch back to ${back.label}` : 'Switch back to no uploaded scores'}
+                  {`Switch back to ${back.label}`}
                 </Button>
                 <Small>Undoes the last change.</Small>
               </Row>

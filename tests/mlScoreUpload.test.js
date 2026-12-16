@@ -128,6 +128,10 @@ describe('versions and the switch back', () => {
     card = await cardState({ accountId: 'acc-1' }, deps(s));
     expect(card.inUse).toBeNull();
     expect(card.switchBack).toEqual({ targetId: 'v1', label: 'version 1' });
+    await switchTo({ targetId: 'v1', accountId: 'acc-1' }, deps(s));
+    expect((await cardState({ accountId: 'acc-1' }, deps(s))).switchBack).toEqual({ targetId: null, label: 'plain failure rate' });
+    s.db.demoScoresSummary = async () => ({ stations: 25, mcc: 0.45, rowsScored: 5000, trainedFrom: '2026-06-15', trainedTo: '2026-12-07' });
+    expect((await cardState({ accountId: 'acc-1' }, deps(s))).switchBack).toEqual({ targetId: null, label: "the demo factory's bundled scores" });
   });
 
   it('lets only an admin switch', async () => {

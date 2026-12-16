@@ -57,7 +57,9 @@ export async function cardState({ accountId }, deps) {
   } else if (demo) {
     inUse = { source: 'DEMO', version: null, mcc: r2(demo.mcc), rowsScored: demo.rowsScored, trainedFrom: demo.trainedFrom, trainedTo: demo.trainedTo, stations: demo.stations };
   }
-  const back = previousTarget(versions, events);
+  const prev = previousTarget(versions, events);
+  // Off (null) means the demo's bundled scores where they are loaded, else plain failure rate.
+  const back = prev && !prev.targetId ? { ...prev, label: demo ? "the demo factory's bundled scores" : 'plain failure rate' } : prev;
   return {
     inUse,
     versions: versions.map((v) => ({ id: v.id, version: v.version, active: v.active, mcc: r2(v.mcc), rowsScored: v.rowsScored, trainedFrom: v.trainedFrom, trainedTo: v.trainedTo,

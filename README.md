@@ -119,7 +119,7 @@ Displayed automatically on issues carrying the `closedloop` entity property:
 | Action Key | Verb | Inputs | Purpose |
 |---|---|---|---|
 | `get-open-signals` | `GET` | `line?`, `includeWatch?` | Returns open signals from the last 8 weeks (excluding low-volume `WATCH` signals unless requested). |
-| `rank-stations` | `GET` | `line`, `weeks?`, `includeLowVolume?` | Ranks stations on a line by `ML_SHAP` (with MCC & training range) when ML scores are bundled, or `FAILURE_RATE` otherwise. |
+| `rank-stations` | `GET` | `line`, `weeks?`, `includeLowVolume?` | Ranks stations on a line by `ML_SHAP` (with the scores' version, MCC & training range) using the active uploaded scores, else the demo's bundled ones, or `FAILURE_RATE` when there are none. |
 | `get-capa-evidence` | `GET` | `capaKey` | Returns defect code, verdict basis (`PER_CODE`/`TOTAL`), normal/spike/post-fix rates per 100, shift rates, SOP version, shift training coverage, and tried causes with evidence IDs. |
 | `get-sop-steps` | `GET` | `capaKey?`, `pageId?` | Reads the station's Confluence SOP step table and Part Specification table (`sop-step:*`, `sop-spec:*`), plus `defectCheck` analysis. |
 | `propose-root-cause` | `UPDATE` | `capaKey`, `category`, `systemicCause`, `reasoning`, `stepNo?` | Saves a root-cause proposal and comments on the CAPA. Enforces systemic-cause, anti-blame, `METHOD_FIRST`, and no-repeat-after-reopen rules. |
@@ -249,7 +249,7 @@ npm --prefix static/dashboard install
 # Builds both static/dashboard/build and static/capa-panel/build
 npm run build:ui
 
-# Run all offline engine & job tests (23 test files, 279 tests)
+# Run all offline engine & job tests (28 test files, 334 tests)
 npm test
 ```
 
@@ -290,7 +290,7 @@ forge install --product confluence --site <your-site>.atlassian.net --environmen
 1. Open your Jira site and navigate to **Apps → ClosedLoop**.
 2. Open the **Setup** tab and click **Set up ClosedLoop**.
    - Requires **Administer Jira** (global permission) and Confluence **Create spaces** permission.
-   - Wait ~30–60 seconds for the Forge SQL migrations (`v001`–`v066`, 19 tables) and the 11 Jira/Confluence checklist items to turn green.
+   - Wait ~30–60 seconds for the Forge SQL migrations (`v001`–`v072`, 22 tables) and the 11 Jira/Confluence checklist items to turn green.
 3. *(Optional)* Import `roster.csv` on the **Data** tab and assign **Shift supervisors** on the **Setup** tab, or go straight to **Demo → Load demo factory** to test the full story immediately.
 
 ### Useful Development Commands
@@ -324,6 +324,20 @@ npm run ml:bundle    # Bundles ml/ml_station_scores.csv (if present) into src/de
 
 > **Note on the demo data:** the demo factory's data is 100% synthetic. Station codes follow the common `L#_S#_F#` convention (`L3_S32_F3850` → station `L3_S32`), and defects without a type import as `QC_FAIL`. It goes through the real import, detection and verification pipelines.
 
+## Retraining every 90 days
+
+The station scores the agent ranks by come from a LightGBM model with SHAP explanations. Retrain it about every 90 days on the plant's recent part-level data (see `ml/README.md` for the input format; `ml/samples/parts_sample.csv` is a 5,000-row example):
+
+```bash
+python ml/retrain.py --data <folder of part CSVs> --current ml/ml_station_scores.csv --out ml/out
+```
+
+- Trains on the last 26 weeks (`--weeks` to change) with the notebook's LightGBM, 5-fold CV, MCC threshold and SHAP-per-station steps.
+- Champion/challenger: the new model replaces the current one (`model.txt` beside `--current`) only if its MCC on the most recent 4 weeks is higher, unless `--force`. The output explains the decision.
+- Writes `ml_station_scores.csv`, `model.txt` and `model_card.json` to `--out`; `--dry-run` writes nothing. Bad input is refused with a clear message.
+- Upload `ml_station_scores.csv` (and optionally `model_card.json`) on **Data → ML station scores**. It is checked before saving; each upload becomes a new version, an admin can switch back in one click, and the card keeps a short history. Uploaded scores are real data: Remove demo data never touches them, and the demo factory loads its bundled scores only when no uploaded version is active.
+- Tests: `.venv/bin/python -m pytest ml/tests` (Python 3.12+; LightGBM on macOS needs `brew install libomp`).
+
 ---
 
 ## Project Structure & Testing
@@ -352,7 +366,7 @@ npm run ml:bundle    # Bundles ml/ml_station_scores.csv (if present) into src/de
 │   └── demo/                    # Synthetic demo factory & dev test fixtures
 ├── static/
 │   └── dashboard/               # React 18 + Vite + ADS Custom UI (builds both dashboard & capa-panel)
-└── tests/                       # 23 Vitest test files (279 tests)
+└── tests/                       # 28 Vitest test files (334 tests)
 ```
 
 ### Running Tests
@@ -361,7 +375,7 @@ npm run ml:bundle    # Bundles ml/ml_station_scores.csv (if present) into src/de
 npm test
 ```
 
-All **23 test files (279 tests)** run offline in ~2 seconds via Vitest against an in-memory database and mock Jira/Confluence adapters—covering exact rational-arithmetic verification of `stats.js`, all five verdicts, Western Electric p-chart rules, CSV chunking & undo, idempotent Setup across busy sites, Rovo agent guardrails, SOP approval & stale-page handling, Day 30/60/90 time-slider verification, workflow validator rules, scorecard calculations, and full end-to-end demo factory runs.
+All **28 test files (334 tests)** run offline in ~2 seconds via Vitest against an in-memory database and mock Jira/Confluence adapters—covering exact rational-arithmetic verification of `stats.js`, all five verdicts, Western Electric p-chart rules, CSV chunking & undo, idempotent Setup across busy sites, Rovo agent guardrails, SOP approval & stale-page handling, Day 30/60/90 time-slider verification, workflow validator rules, scorecard calculations, and full end-to-end demo factory runs.
 
 ---
 
