@@ -1187,7 +1187,7 @@ ClosedLoop must not credit or claim to use the Hosted "outside competition" data
   - rank-stations returns `model.version`, `model.source`, `model.scores`; its note and the Data tab credit name the version and MCC. The prompt tells the agent to say which scores and MCC it used.
 
 ### How it was checked
-- **Tests:** Vitest 334 passing (new: mlScoreUpload 22, demoFactory 2, updated mlPath/agent), pytest 11 passing. `forge lint`: no issues. Deployed to development.
+- **Tests:** Vitest 334 passing (new: mlScoreUpload 21, demoFactory 2, updated mlPath/agent), pytest 11 passing. `forge lint`: no issues. Deployed to development.
 - **Live on the dev site:**
   - `retrain.py` on the sample: PROMOTE (no champion), model MCC 0.25, 25 stations.
   - Empty site: card "Using plain failure rate". After Load demo factory: "The demo factory's bundled scores in use", MCC 0.45.
