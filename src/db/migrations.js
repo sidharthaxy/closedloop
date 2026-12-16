@@ -467,6 +467,12 @@ export const MIGRATIONS = [
       KEY idx_ml_score_events_at (at)
     )`,
   ],
+  [
+    // "Delete version" (M10): a deleted version keeps its number, MCC and dates for the history list;
+    // its rows are cleared and it can no longer be used.
+    'v073_ml_score_versions_deleted_at',
+    'ALTER TABLE ml_score_versions ADD COLUMN deleted_at DATETIME NULL',
+  ],
 ];
 
 /** Names of migrations not yet applied, given the names already applied. */

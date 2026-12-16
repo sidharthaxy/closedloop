@@ -1,6 +1,6 @@
 // Uploaded ML station scores: ml_score_versions (every version, rows as JSON by station code) and
 // ml_score_events (each change: upload or switch, who and when). Real data: never tagged demo, never
-// touched by Remove demo data or Undo. The demo factory's bundled scores stay in ml_station_scores.
+// touched by Remove demo data or Undo. "Delete version" (admins) is a soft delete, so the history keeps its line. The demo factory's bundled scores stay in ml_station_scores.
 
 import { randomUUID } from 'node:crypto';
 import { sql } from '@forge/sql';
@@ -24,15 +24,16 @@ function version(x, withRows = false) {
     fileName: x.file_name ?? null,
     uploadedBy: x.uploaded_by,
     uploadedAt: ts(x.uploaded_at),
+    deleted: Boolean(x.deleted_at),
     ...(withRows ? { rows: JSON.parse(x.rows_json) } : {}),
   };
 }
 
-const COLS = 'id, version, active, model_mcc, rows_scored, trained_from, trained_to, station_count, card_json, file_name, uploaded_by, uploaded_at';
+const COLS = 'id, version, active, model_mcc, rows_scored, trained_from, trained_to, station_count, card_json, file_name, uploaded_by, uploaded_at, deleted_at';
 
-/** Every uploaded version, newest first (without rows). */
-export async function listVersions() {
-  const r = await run(`SELECT ${COLS} FROM ml_score_versions ORDER BY version DESC LIMIT 50`);
+/** Uploaded versions, newest first (without rows); deleted ones only with includeDeleted (for numbers and history). */
+export async function listVersions({ includeDeleted = false } = {}) {
+  const r = await run(`SELECT ${COLS} FROM ml_score_versions ${includeDeleted ? '' : 'WHERE deleted_at IS NULL '}ORDER BY version DESC LIMIT 50`);
   return r.rows.map((x) => version(x));
 }
 
@@ -74,6 +75,13 @@ export async function switchVersion(targetId, accountId) {
   await run('UPDATE ml_score_versions SET active = FALSE WHERE active = TRUE');
   if (targetId) await run('UPDATE ml_score_versions SET active = TRUE WHERE id = ?', [targetId]);
   await addEvent('SWITCHED', targetId, before?.id ?? null, accountId);
+}
+
+/** "Delete version": clears the rows and marks it deleted (its number, MCC and dates stay for the history). */
+export async function deleteVersion(id, accountId) {
+  const before = await activeVersionWithRows();
+  await run("UPDATE ml_score_versions SET active = FALSE, rows_json = '[]', deleted_at = ? WHERE id = ? AND deleted_at IS NULL", [nowUtc(), id]);
+  await addEvent('DELETED', id, before?.id ?? null, accountId);
 }
 
 /** Is real (uploaded) scoring active? The demo factory loads its bundled scores only when not. */

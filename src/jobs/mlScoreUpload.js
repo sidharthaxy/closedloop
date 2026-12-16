@@ -13,7 +13,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 export async function checkUpload({ csv, card }, deps) {
   const knownCodes = (await deps.loadStations()).map((s) => s.code);
   const check = checkScores({ csvText: csv, cardText: card || null, knownCodes });
-  const versions = await deps.db.listVersions();
+  const versions = await deps.db.listVersions({ includeDeleted: true });
   return { ...check, rows: undefined, nextVersion: nextVersion(versions), token: check.ok ? tokenOf(csv, card) : null };
 }
 
@@ -24,7 +24,7 @@ export async function confirmUpload({ csv, card, fileName, token, accountId }, d
   const knownCodes = (await deps.loadStations()).map((s) => s.code);
   const check = checkScores({ csvText: csv, cardText: card || null, knownCodes });
   if (!check.ok) return { ok: false, errors: check.errors };
-  const version = nextVersion(await deps.db.listVersions());
+  const version = nextVersion(await deps.db.listVersions({ includeDeleted: true }));
   const parsedCard = card ? JSON.parse(card) : null;
   await deps.db.saveVersion({ version, summary: check.summary, rows: check.rows, card: parsedCard, fileName, accountId });
   return { ok: true, version, warnings: check.warnings };
@@ -42,13 +42,24 @@ export async function switchTo({ targetId, accountId }, deps) {
   return { ok: true, active: v ? v.version : null };
 }
 
+/** Deletes an uploaded version (admins only). Deleting the one in use switches uploaded scores off. */
+export async function deleteOne({ versionId, accountId }, deps) {
+  if (!accountId) return { ok: false, errors: ['Sign in to Jira to delete a version.'] };
+  if (!(await deps.isAdmin())) return { ok: false, errors: ['Only a CAPA project administrator or a Jira administrator can delete score versions.'] };
+  const v = (await deps.db.listVersions()).find((x) => x.id === versionId);
+  if (!v) return { ok: false, errors: ['That version is already deleted or does not exist.'] };
+  await deps.db.deleteVersion(versionId, accountId);
+  return { ok: true, deleted: v.version, wasActive: v.active };
+}
+
 /** What the card shows: the scores in use, every version, the last changes and the switch back. */
 export async function cardState({ accountId }, deps) {
-  const [versions, events, demo] = await Promise.all([deps.db.listVersions(), deps.db.listEvents(10), deps.db.demoScoresSummary()]);
-  const ids = [...new Set([...versions.map((v) => v.uploadedBy), ...events.map((e) => e.accountId)])];
+  const [all, events, demo] = await Promise.all([deps.db.listVersions({ includeDeleted: true }), deps.db.listEvents(10), deps.db.demoScoresSummary()]);
+  const versions = all.filter((v) => !v.deleted);
+  const ids = [...new Set([...all.map((v) => v.uploadedBy), ...events.map((e) => e.accountId)])];
   const names = await deps.displayNames(ids);
   const nameOf = (id) => names[id] ?? 'someone';
-  const numberOf = (id) => versions.find((v) => v.id === id)?.version ?? null;
+  const numberOf = (id) => all.find((v) => v.id === id)?.version ?? null;
   const act = activeVersion(versions);
   let inUse = null;
   if (act) {
@@ -70,8 +81,10 @@ export async function cardState({ accountId }, deps) {
       action: e.action,
       text: e.action === 'UPLOADED'
         ? `Version ${numberOf(e.versionId) ?? '?'} uploaded and made active`
-        : `Switched to ${e.versionId ? `version ${numberOf(e.versionId) ?? '?'}` : 'no uploaded scores'}`,
-      mcc: e.versionId ? r2(versions.find((v) => v.id === e.versionId)?.mcc) : null,
+        : e.action === 'DELETED'
+          ? `Version ${numberOf(e.versionId) ?? '?'} deleted`
+          : `Switched to ${e.versionId ? `version ${numberOf(e.versionId) ?? '?'}` : 'no uploaded scores'}`,
+      mcc: e.versionId ? r2(all.find((v) => v.id === e.versionId)?.mcc) : null,
     })),
     switchBack: back,
     canSwitch: accountId ? await deps.isAdmin() : false,

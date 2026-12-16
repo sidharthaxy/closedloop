@@ -100,6 +100,7 @@ export default function MlScoresCard({ onChanged }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [updating, setUpdating] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -166,6 +167,20 @@ export default function MlScoresCard({ onChanged }) {
     }
   }
 
+  async function deleteVersion(v) {
+    setBusy(true); setError(null); setConfirmDelete(null);
+    try {
+      const r = await invoke('deleteMlScores', { versionId: v.id });
+      if (!r.ok) { setError(r.errors?.join(' ')); return; }
+      setDone(`Version ${r.deleted} deleted.${r.wasActive ? ' It was in use, so uploaded scores are now off.' : ''} The history keeps its line.`);
+      await load(); onChanged?.();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const back = state?.switchBack;
   return (
     <Section title="ML station scores" subtitle="Which scores the agent uses to rank stations. Retrain with ml/retrain.py about every 90 days and upload its output here.">
@@ -215,15 +230,24 @@ export default function MlScoresCard({ onChanged }) {
                 </div>
               </details>
             )}
-            {state?.versions?.length > 1 && state.canSwitch && (
+            {state?.versions?.length > 0 && state.canSwitch && (
               <details className="cl-details">
-                <summary>All versions ({state.versions.length})</summary>
+                <summary>Uploaded versions ({state.versions.length})</summary>
                 <div>
                   <Stack gap="xs">
                     {state.versions.map((v) => (
-                      <Row key={v.id} gap="sm">
+                      <Row key={v.id} gap="sm" wrap>
                         <Small>Version {v.version} · MCC {v.mcc.toFixed(2)} · {range(v)} · {v.uploadedBy}, {when(v.uploadedAt)}</Small>
                         {v.active ? <Small faint>in use</Small> : <LinkButton disabled={busy} onClick={() => switchBack(v.id, `version ${v.version}`)}>Use this one</LinkButton>}
+                        {confirmDelete === v.id ? (
+                          <Row gap="xs">
+                            <Small>Delete version {v.version}{v.active ? ' (in use: uploaded scores switch off)' : ''}? This cannot be undone.</Small>
+                            <Button appearance="danger" spacing="compact" disabled={busy} onClick={() => deleteVersion(v)}>Delete</Button>
+                            <Button appearance="subtle" spacing="compact" onClick={() => setConfirmDelete(null)}>Keep</Button>
+                          </Row>
+                        ) : (
+                          <LinkButton disabled={busy} onClick={() => setConfirmDelete(v.id)}>Delete version</LinkButton>
+                        )}
                       </Row>
                     ))}
                   </Stack>

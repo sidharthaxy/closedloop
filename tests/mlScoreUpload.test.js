@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkScores, previousTarget, rowsForStations, SCORE_COLUMNS } from '../src/engine/mlScores.js';
-import { cardState, checkUpload, confirmUpload, switchTo } from '../src/jobs/mlScoreUpload.js';
+import { cardState, checkUpload, confirmUpload, deleteOne, switchTo } from '../src/jobs/mlScoreUpload.js';
 import { rankStations } from '../src/actions/views.js';
 
 const BUNDLED = readFileSync('ml/ml_station_scores.csv', 'utf8');
@@ -67,7 +67,13 @@ function fakeStore() {
   let n = 0;
   const event = (action, versionId, previousVersionId, accountId) => events.unshift({ id: `e${++n}`, action, versionId, previousVersionId, accountId, at: `2026-12-16 10:00:${String(n).padStart(2, '0')}` });
   const db = {
-    listVersions: async () => [...versions].sort((a, b) => b.version - a.version).map((v) => ({ ...v })),
+    listVersions: async ({ includeDeleted = false } = {}) => [...versions].filter((v) => includeDeleted || !v.deleted).sort((a, b) => b.version - a.version).map((v) => ({ ...v })),
+    deleteVersion: async (id, accountId) => {
+      const before = versions.find((v) => v.active)?.id ?? null;
+      const v = versions.find((x) => x.id === id);
+      Object.assign(v, { active: false, rows: [], deleted: true });
+      event('DELETED', id, before, accountId);
+    },
     listEvents: async () => events.map((e) => ({ ...e })),
     demoScoresSummary: async () => null,
     saveVersion: async ({ version, summary, rows, card, accountId }) => {
@@ -156,6 +162,38 @@ describe('versions and the switch back', () => {
   });
 });
 
+describe('delete version', () => {
+  const upload = async (s, file, who = 'acc-1') => {
+    const c = await checkUpload({ csv: file, card: '' }, deps(s));
+    return confirmUpload({ csv: file, card: '', token: c.token, accountId: who }, deps(s));
+  };
+  const other = csv([['L2_S32', 0.5, 0.31, 6000, '2026-09-07', '2027-03-01'], ['L2_S15', 0.5, 0.31, 6000, '2026-09-07', '2027-03-01']]);
+
+  it('admins only; the version leaves the list, its history line stays, and numbers are never reused', async () => {
+    const s = fakeStore();
+    await upload(s, GOOD);
+    expect(await deleteOne({ versionId: 'v1', accountId: 'acc-2' }, deps(s, false))).toMatchObject({ ok: false, errors: [expect.stringMatching(/administrator/)] });
+    expect(await deleteOne({ versionId: 'v1', accountId: 'acc-1' }, deps(s))).toEqual({ ok: true, deleted: 1, wasActive: true });
+    const card = await cardState({ accountId: 'acc-1' }, deps(s));
+    expect(card.inUse).toBeNull();
+    expect(card.versions).toEqual([]);
+    expect(card.switchBack).toBeNull();
+    expect(card.history.map((h) => h.text)).toEqual(['Version 1 deleted', 'Version 1 uploaded and made active']);
+    expect(await deleteOne({ versionId: 'v1', accountId: 'acc-1' }, deps(s))).toMatchObject({ ok: false });
+    expect(await upload(s, other)).toMatchObject({ ok: true, version: 2 });
+  });
+
+  it('deleting an inactive version keeps the one in use', async () => {
+    const s = fakeStore();
+    await upload(s, GOOD);
+    await upload(s, other);
+    expect(await deleteOne({ versionId: 'v1', accountId: 'acc-1' }, deps(s))).toEqual({ ok: true, deleted: 1, wasActive: false });
+    const card = await cardState({ accountId: 'acc-1' }, deps(s));
+    expect(card.inUse).toMatchObject({ version: 2 });
+    expect(card.switchBack).toBeNull();
+  });
+});
+
 describe('the agent uses whichever scores are active', () => {
   const stations = [{ id: 'a', code: 'L2_S32' }, { id: 'b', code: 'L2_S15' }, { id: 'c', code: 'L2_S18' }];
   const now = stations.map((s) => ({ stationId: s.id, shift: 'A', parts: 8000, defects: 40, weeks: 4 }));
@@ -178,7 +216,7 @@ describe('real scores are never touched by demo removal or undo', () => {
     const writers = walk('src').filter((f) => f.endsWith('.js')).filter((f) => /(DELETE|UPDATE|INSERT)[^`'"]*ml_score_(versions|events)/i.test(readFileSync(f, 'utf8')));
     expect(writers).toEqual(['src/db/mlScoreQueries.js']);
     const q = readFileSync('src/db/mlScoreQueries.js', 'utf8');
-    expect(q).not.toMatch(/DELETE/i);
+    expect(q).not.toMatch(/DELETE\s+FROM/i); // "Delete version" is a soft delete
     expect(q).toMatch(/demo\)\s*\n\s*VALUES \([^)]*FALSE\)/);
   });
 });

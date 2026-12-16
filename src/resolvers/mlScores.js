@@ -6,7 +6,7 @@ import { loadStations } from '../db/importQueries.js';
 import * as db from '../db/mlScoreQueries.js';
 import { loadConfig } from '../jobs/detect.js';
 import { agentJira } from '../jira/agentJira.js';
-import { cardState, checkUpload, confirmUpload, switchTo } from '../jobs/mlScoreUpload.js';
+import { cardState, checkUpload, confirmUpload, deleteOne, switchTo } from '../jobs/mlScoreUpload.js';
 
 async function displayNames(ids) {
   const out = {};
@@ -52,6 +52,7 @@ export function defineMlScoreResolvers(resolver, { pendingMigrations, queueSetup
   resolver.define('checkMlScores', guard(({ payload }) => checkUpload({ csv: str(payload.csv), card: str(payload.card) }, deps())));
   resolver.define('confirmMlScores', guard(({ payload, accountId }) => (
     confirmUpload({ csv: str(payload.csv), card: str(payload.card), fileName: str(payload.fileName), token: str(payload.token), accountId }, deps()))));
+  resolver.define('deleteMlScores', guard(({ payload, accountId }) => deleteOne({ versionId: String(payload.versionId ?? ''), accountId }, deps())));
   resolver.define('switchMlScores', guard(({ payload, accountId }) => (
     switchTo({ targetId: payload.targetId ? String(payload.targetId) : null, accountId }, deps()))));
 }
