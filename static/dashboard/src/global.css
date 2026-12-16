@@ -267,3 +267,11 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
 .cl-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--ds-text, #172B4D); cursor: pointer; }
 .cl-check input { margin-top: 3px; }
 select.cl-input { min-height: 36px; }
+
+/* Keyboard focus: one visible ring on everything you can tab to (ADS components draw their own). */
+.cl-card[tabindex]:focus-visible, .cl-linkbtn:focus-visible, a:focus-visible, summary:focus-visible,
+input[type="checkbox"]:focus-visible, input[type="range"]:focus-visible, select:focus-visible, [role="button"]:focus-visible {
+  outline: 2px solid var(--ds-border-focused, #388BFF);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

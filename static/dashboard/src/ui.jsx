@@ -40,6 +40,9 @@ export function Card({ look, tight, flush, interactive, accent, className, style
       className={cx('cl-card', look, tight && 'tight', flush && 'flush', interactive && 'interactive', accent && 'accent', className)}
       style={accent ? { '--accent': accent, ...style } : style}
       onClick={onClick}
+      // A clickable card works from the keyboard too: Enter or Space, like a button.
+      onKeyDown={onClick ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(e); } } : undefined}
+      {...(onClick && rest.tabIndex === undefined ? { tabIndex: 0, role: 'button' } : {})}
       {...rest}
     >
       {children}
