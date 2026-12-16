@@ -3,11 +3,11 @@
 //   write:jira-work  POST /rest/api/3/issue, POST /rest/api/3/issue/{key}/comment, POST /rest/api/3/issueLink,
 //                    POST /rest/api/3/issue/{key}/transitions, PUT /rest/api/3/issue/{key}/properties/{p},
 //                    PUT /rest/api/3/issue/{key}/assignee (a training task, when its shift supervisor is set)
-//   read:jira-work   GET /rest/api/3/issue/{key}, GET .../transitions, GET .../properties/{p},
+//   read:jira-work   GET /rest/api/3/issue/{key} (also ?fields=status for the agent's CAPA status), GET .../transitions, GET .../properties/{p},
 //                    GET /rest/api/3/mypermissions (M9: may the user close a CAPA without proof)
 //   read:jira-user   GET /rest/api/3/myself (the approver's display name for the SOP version message),
 //                    GET /rest/api/3/user/assignable/search (picking shift supervisors on Setup)
-// The agent's actions use addComment, createIssue and linkIssues only; they never transition or assign
+// The agent's actions use issueStatuses, addComment, createIssue and linkIssues only; they never transition or assign
 // an issue (create-training-tasks runs the follow-up without moveStatus).
 
 import api, { route } from '@forge/api';
@@ -59,6 +59,24 @@ export const agentJira = {
       body: { type: { name: type }, inwardIssue: { key: fromKey }, outwardIssue: { key: toKey } },
     });
     return true;
+  },
+
+  /**
+   * Jira status of each CAPA as the user sees it: { [key]: { name, category } }. A key that cannot be
+   * read (deleted, no permission, a Jira error) is left out, and the caller falls back to ClosedLoop's stage.
+   */
+  async issueStatuses(keys) {
+    const out = {};
+    await Promise.all([...new Set(keys)].slice(0, 40).map(async (key) => {
+      try {
+        const r = await call(route`/rest/api/3/issue/${key}?fields=status`, { what: 'read CAPA status', allow404: true });
+        const s = r?.fields?.status;
+        if (s) out[key] = { name: s.name, category: s.statusCategory?.key ?? null };
+      } catch (e) {
+        // Unknown: the action says the status comes from ClosedLoop.
+      }
+    }));
+    return out;
   },
 
   /** { accountId, displayName } of the user who clicked. */

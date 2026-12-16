@@ -4,10 +4,11 @@
 // appear only as counts.
 
 import { ML_TRAINED_ON, mlRankingNote, scoresLabel } from '../lib/mlCredit.js';
-import { defectLabel, headline, isoWeek, problemStage, stationLabel, verdictBadge, verdictSentence } from '../lib/present.js';
+import { defectLabel, headline, isoWeek, stationLabel, verdictBadge, verdictSentence } from '../lib/present.js';
 import { evidenceId } from '../engine/evidence.js';
 import { isHumanCategory } from '../engine/rootCause.js';
 import { RULE_TEXT } from '../jira/capaText.js';
+import { capaStatus } from '../lib/capaStatus.js';
 
 export const UNIT = 'bad parts per 100 parts made';
 const DAY_MS = 86_400_000;
@@ -140,8 +141,9 @@ export function rankStations({ line, from, to, stations, now, prev, defects, ml,
 // ---------- get-open-signals ----------
 
 /** Open signals: WATCH, or CAPA/ATTACHED whose CAPA is still open. Newest first, one per series-week. */
-export function openSignals({ signals, capas, line, asOf, includeWatch = false }) {
+export function openSignals({ signals, capas, line, asOf, includeWatch = false, jiraStatus = {} }) {
   const capaOf = new Map(capas.map((c) => [c.issueKey, c]));
+  const statusOf = (key) => (capaOf.get(key) ? capaStatus(capaOf.get(key), [], jiraStatus[key] ?? null) : null);
   const closed = (key) => {
     const c = capaOf.get(key);
     return !c || ['CLOSED', 'UNDONE', 'DELETED'].includes(c.stage) || c.outcome === 'FIXED';
@@ -177,8 +179,9 @@ export function openSignals({ signals, capas, line, asOf, includeWatch = false }
         ? 'Watching: too few parts for a CAPA (fewer than 5 bad parts expected at the normal rate).'
         : s.status === 'REVIEW'
           ? 'For review: found while the time slider set a simulated date, so no CAPA was opened for it.'
-          : `CAPA ${s.capaKey} is open for it.`,
+          : `CAPA ${s.capaKey}: ${statusOf(s.capaKey)?.text ?? 'status unknown.'}`,
       capaKey: s.status === 'WATCH' || s.status === 'REVIEW' ? null : s.capaKey,
+      capaStatus: s.status === 'WATCH' || s.status === 'REVIEW' ? null : statusOf(s.capaKey),
       series: code,
     });
   }
@@ -239,9 +242,9 @@ export function shiftRates({ production, defects, code, stationId }) {
 }
 
 export function capaEvidence({
-  capa, sopChanges, verdicts, proposals, sop, trainingCoverage, spikeShifts, baselineShifts, pastCapas, asOf, simDate,
+  capa, sopChanges, verdicts, proposals, sop, trainingCoverage, spikeShifts, baselineShifts, pastCapas, asOf, simDate, jiraStatus = {},
 }) {
-  const stage = problemStage(capa, sopChanges) ?? 'CLOSED';
+  const status = capaStatus(capa, sopChanges, jiraStatus[capa.issueKey] ?? null);
   const code = capa.defectCode ?? 'QC_FAIL';
   const normal = capa.n0 ? per100(capa.x0, capa.n0) : null;
   const spike = capa.spikeN ? per100(capa.spikeX, capa.spikeN) : (capa.ps !== null ? round2(capa.ps * 100) : null);
@@ -258,7 +261,8 @@ export function capaEvidence({
     shift: capa.shift,
     defectCode: code,
     defect: defectLabel(code),
-    stage: { id: stage, meaning: STAGE_WORDS[stage] },
+    status,
+    stage: { id: status.stage, meaning: STAGE_WORDS[status.stage] },
     reopenCount: capa.reopenCount ?? 0,
     verdictBasis: perCode
       ? { basis: 'PER_CODE', text: `Verdicts count only ${code} defects (x) against parts made (n) at ${capa.stationCode} shift ${capa.shift}.` }
@@ -301,7 +305,7 @@ export function capaEvidence({
       proposals: proposals.map((p) => ({ id: p.id, round: p.round, category: p.category, systemicCause: p.systemicCause, evidenceId: evidenceId.proposal(p.id) })),
     },
     pastCapasOnStation: pastCapas.map((c) => ({
-      capaKey: c.issueKey, defectCode: c.defectCode, shift: c.shift, stage: problemStage(c, []) ?? 'CLOSED',
+      capaKey: c.issueKey, defectCode: c.defectCode, shift: c.shift, status: capaStatus(c, [], jiraStatus[c.issueKey] ?? null),
       cause: c.rootCauseCategory ?? null, outcome: c.outcome ?? null, reopenCount: c.reopenCount ?? 0,
     })),
     asOf, simulatedDate: simDate ?? null,
