@@ -14,6 +14,7 @@
 // Verdicts and comments made on a simulated date (asOf after today) are marked simulated.
 // A verdict row is keyed by CAPA, E and checkpoint, so a repeated run never evaluates one twice.
 
+import { userMessage } from '../lib/plainError.js';
 import { randomUUID } from 'node:crypto';
 import * as sqlDb from '../db/verificationQueries.js';
 import { getSetting, setSetting } from '../db/queries.js';
@@ -106,7 +107,7 @@ export async function verifyBatchJob({ runId, asOf, keys = [] }, deps = defaultD
       run.verdicts.push(...out);
     } catch (e) {
       console.error(`[verify] ${key}: ${e.message}`);
-      run.errors.push({ key, message: String(e.message).slice(0, 300) });
+      run.errors.push({ key, message: userMessage(e, `checking ${key}`) });
     }
   }
   run.batchesDone += 1;

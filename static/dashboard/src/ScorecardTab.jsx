@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import {
-  Card, Columns, H2, H3, IssueLink, LinkButton, Notice, P, Row, Section, Small, Stack, dateText, errorText,
+  Card, Columns, EmptyState, H2, H3, IssueLink, LinkButton, Notice, P, Row, Section, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
 const HELD = 'var(--ds-background-success-bold, #22A06B)';
@@ -50,7 +50,7 @@ function Bar({ held, failed }) {
   );
 }
 
-export default function ScorecardTab() {
+export default function ScorecardTab({ go }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(null);
@@ -64,6 +64,17 @@ export default function ScorecardTab() {
   if (error) return <Notice tone="danger" title="Could not load the scorecard">{error}</Notice>;
   if (!data) return <Spinner label="Loading" />;
   if (data.pending?.length) return <Notice tone="warn" title="ClosedLoop is not set up yet">Open the Setup tab and run setup.</Notice>;
+  if (!data.capaCount) {
+    return (
+      <EmptyState
+        title="No fixes to score yet"
+        actions={[{ label: 'Import data', primary: true, onClick: () => go?.('data') }, { label: 'Try the demo', onClick: () => go?.('demo') }]}
+      >
+        The scorecard shows which fixes held at their day-90 check, by root cause, and what happened to problems closed as
+        &ldquo;operator error&rdquo;. It fills in as CAPAs reach day 90.
+      </EmptyState>
+    );
+  }
   const { info } = data;
   const total = data.held.count + data.failed.count;
   const oe = data.operatorError;

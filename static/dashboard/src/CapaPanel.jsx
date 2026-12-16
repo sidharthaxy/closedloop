@@ -411,10 +411,13 @@ export default function CapaPanel() {
     const t = setTimeout(load, 8000);
     return () => clearTimeout(t);
   }, [data]);
+  const [checking, setChecking] = useState(false);
   const checkAgain = async () => {
     started.current = Date.now();
     setSlow(null);
+    setChecking(true);
     await load();
+    setChecking(false);
   };
 
   if (error) return <Notice tone="danger" title="Could not load ClosedLoop">{error}</Notice>;
@@ -440,7 +443,7 @@ export default function CapaPanel() {
         <Notice tone="warn" title="Still working">
           <Stack gap="xs">
             <Small>{WAITING_TOO_LONG[slow]}</Small>
-            <div><Button onClick={checkAgain}>Check again</Button></div>
+            <div><Button loading={checking} onClick={checkAgain}>Check again</Button></div>
           </Stack>
         </Notice>
       )}

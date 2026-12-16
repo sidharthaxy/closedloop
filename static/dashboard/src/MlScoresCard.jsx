@@ -192,7 +192,7 @@ export default function MlScoresCard({ onChanged }) {
             {state && <InUse inUse={state.inUse} />}
             {back && state.canSwitch && (
               <Row gap="sm">
-                <Button appearance="default" disabled={busy} onClick={() => switchBack(back.targetId, back.label)}>
+                <Button appearance="default" loading={busy} disabled={busy} onClick={() => switchBack(back.targetId, back.label)}>
                   {`Switch back to ${back.label}`}
                 </Button>
                 <Small>Undoes the last change.</Small>
@@ -242,7 +242,7 @@ export default function MlScoresCard({ onChanged }) {
                         {confirmDelete === v.id ? (
                           <Row gap="xs">
                             <Small>Delete version {v.version}{v.active ? ' (in use: uploaded scores switch off)' : ''}? This cannot be undone.</Small>
-                            <Button appearance="danger" spacing="compact" disabled={busy} onClick={() => deleteVersion(v)}>Delete</Button>
+                            <Button appearance="danger" spacing="compact" loading={busy} disabled={busy} onClick={() => deleteVersion(v)}>Delete</Button>
                             <Button appearance="subtle" spacing="compact" onClick={() => setConfirmDelete(null)}>Keep</Button>
                           </Row>
                         ) : (

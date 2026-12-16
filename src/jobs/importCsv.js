@@ -16,6 +16,7 @@
 // A file is imported whole or not at all. Every row is compared with what is stored first, so
 // re-importing the same file writes nothing and reports every row as unchanged.
 
+import { userMessage } from '../lib/plainError.js';
 import { randomUUID } from 'node:crypto';
 import * as sqlDb from '../db/importQueries.js';
 import {
@@ -144,8 +145,8 @@ export async function importChunkJob({ importId, seq, firstLine, text, retryCoun
   } catch (e) {
     // Forge SQL errors carry the database's own message in context.debug.
     const detail = e?.context?.debug?.message;
-    const message = `Import stopped by an error: ${e?.message ?? e}${detail ? ` (${detail})` : ''}`;
-    console.error(`[import] ${importId}: ${message} (attempt ${retryCount + 1})`);
+    console.error(`[import] ${importId}: ${e?.message ?? e}${detail ? ` (${detail})` : ''} (attempt ${retryCount + 1})`);
+    const message = `Import stopped: ${userMessage(e, 'saving the rows').replace(/\.$/, '')}`;
     if (retryCount >= MAX_RETRIES) {
       await db.updateImport(importId, { status: 'FAILED', message: `${message}. Nothing more will be written; import the file again.` });
       await db.deleteChunks(importId);
@@ -170,8 +171,8 @@ export async function importFinishJob({ importId, retryCount = 0 }, db = sqlDb, 
       }
     }
   } catch (e) {
-    const message = `Import stopped by an error: ${e?.message ?? e}`;
-    console.error(`[import] ${importId}: ${message} (attempt ${retryCount + 1})`);
+    console.error(`[import] ${importId}: ${e?.message ?? e} (attempt ${retryCount + 1})`);
+    const message = `Import stopped: ${userMessage(e, 'saving the rows').replace(/\.$/, '')}`;
     if (retryCount >= MAX_RETRIES) {
       await db.updateImport(importId, { status: 'FAILED', message: `${message}. Nothing more will be written; import the file again.` });
       await db.deleteChunks(importId);

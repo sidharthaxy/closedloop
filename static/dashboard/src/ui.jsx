@@ -138,7 +138,22 @@ export function Logo({ size = 44 }) {
 }
 
 export const fmt = (n) => (n === null || n === undefined ? '–' : Number(n).toLocaleString('en-US'));
-export const errorText = (e) => String(e?.message ?? e);
+/** An error this page wrote for people (a file too big, a row to fix): errorText shows it as is. */
+export const userError = (message) => Object.assign(new Error(message), { userFacing: true });
+
+/**
+ * What a person sees when a call fails: our own messages as they are, anything else (the bridge, the
+ * network, a resolver that threw) in plain words with what to do next. The raw error goes to the console.
+ */
+export function errorText(e) {
+  if (e?.userFacing) return String(e.message);
+  if (typeof e === 'string') return e;
+  console.error('[closedloop]', e);
+  const m = String(e?.message ?? '');
+  if (/timed? ?out|timeout/i.test(m)) return 'ClosedLoop took too long to answer. Try again in a minute.';
+  if (/network|failed to fetch|offline|load failed/i.test(m)) return 'ClosedLoop could not be reached. Check your connection, then try again.';
+  return 'ClosedLoop did not answer. Refresh the page and try again; if it keeps happening, open the Setup tab and run its checks.';
+}
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Starts a download of text as a file (the Custom UI iframe allows downloads from a click). */
@@ -180,3 +195,24 @@ export const colors = {
   brand: 'var(--cl-link)', danger: token('color.text.danger'), dangerBg: token('color.background.danger'),
   success: token('color.text.success'), successBg: token('color.background.success'), warnBg: token('color.background.warning'),
 };
+
+/**
+ * An empty tab or section: what it is for, and the one next step (actions: [{ label, onClick, primary }]).
+ */
+export function EmptyState({ title, children, actions = [], tour }) {
+  return (
+    <Card className="cl-empty">
+      <Stack gap="md" style={{ alignItems: 'center', textAlign: 'center' }}>
+        <H2>{title}</H2>
+        <P muted>{children}</P>
+        {actions.length > 0 && (
+          <div {...(tour ? { 'data-tour': tour, className: 'cl-tour-target' } : {})}>
+            <Row gap="sm" wrap style={{ justifyContent: 'center' }}>
+              {actions.map((a) => <Button key={a.label} appearance={a.primary ? 'primary' : 'default'} onClick={a.onClick}>{a.label}</Button>)}
+            </Row>
+          </div>
+        )}
+      </Stack>
+    </Card>
+  );
+}

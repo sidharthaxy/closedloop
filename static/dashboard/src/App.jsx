@@ -13,7 +13,7 @@ import SetupTab from './SetupTab.jsx';
 import { SpotlightManager } from '@atlaskit/onboarding';
 import { TourButton, TourSteps, useTour } from './Tour.jsx';
 import Spinner from '@atlaskit/spinner';
-import { Button, Card, H1, Icon, Logo, P, Row, Small, Stack, dateText, errorText } from './ui.jsx';
+import { Button, Card, EmptyState, H1, Icon, Logo, P, Row, Small, Stack, dateText, errorText } from './ui.jsx';
 
 const TABS = [
   { id: 'overview', label: 'Overview', Component: OverviewTab },
@@ -61,9 +61,20 @@ function UpdatingDatabase() {
   );
 }
 
+/** Before Setup has run: what ClosedLoop is, and the one next step. */
+function SetupFirst({ go }) {
+  return (
+    <EmptyState title="Set up ClosedLoop first" actions={[{ label: 'Open Setup', primary: true, onClick: () => go('setup') }]}>
+      ClosedLoop watches your line data, opens a CAPA when a station spikes, and keeps it open until the data proves the fix held at
+      day 30, 60 and 90. Setup takes about a minute: it creates (or reuses) the CAPA project and the QMS space, and changes nothing it did not create.
+    </EmptyState>
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState(() => Math.max(0, TABS.findIndex((t) => `#${t.id}` === window.location.hash)));
   const [appState, setAppState] = useState(null);
+  const [stateLoaded, setStateLoaded] = useState(false); // tabs wait for the first answer (or failure)
   const [backBusy, setBackBusy] = useState(false);
   const [backError, setBackError] = useState(null);
   const [stamp, setStamp] = useState(0); // bumps when the working date changes, so tabs reload
@@ -77,6 +88,8 @@ export default function App() {
       });
     } catch (e) {
       setAppState(null);
+    } finally {
+      setStateLoaded(true);
     }
   }, []);
   useEffect(() => { refreshAppState(); }, [refreshAppState]);
@@ -147,7 +160,7 @@ export default function App() {
           {TABS.map((t, i) => (
             <TabPanel key={t.id}>
               <div style={{ paddingTop: 24, width: '100%' }}>
-                {i === tab && (updating ? <UpdatingDatabase /> : (
+                {i === tab && (!stateLoaded ? <Spinner label="Loading" /> : updating ? <UpdatingDatabase /> : appState && !appState.setupDone && t.id !== 'setup' ? <SetupFirst go={go} /> : (
                   <t.Component key={t.id === 'demo' ? 'demo' : stamp} appState={appState} refreshAppState={refreshAppState} go={go} />
                 ))}
               </div>

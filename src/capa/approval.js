@@ -19,6 +19,7 @@
 //                     effective date read). At 90% of the CAPA's shift it queues verification for
 //                     the working date, which sets the effective date and starts the proof clock.
 
+import { userError, userMessage } from '../lib/plainError.js';
 import { readSop, replaceStep, setSopVersion } from '../confluence/sopTable.js';
 import { bilingualBrief } from '../confluence/brief.js';
 import { mentionsOperatorId } from '../engine/rootCause.js';
@@ -76,7 +77,7 @@ async function bestEffort(warnings, what, fn) {
     return await fn();
   } catch (e) {
     console.warn(`[approval] ${what}: ${e.message}`);
-    warnings.push(`${what}: ${String(e.message).slice(0, 200)}`);
+    warnings.push(`${what}: ${userMessage(e, what.toLowerCase())}`);
     return null;
   }
 }
@@ -175,7 +176,7 @@ export async function followUpApproval({ capaKey, changeId, moveStatus = false }
       out.statusMoved = true;
     } catch (e) {
       console.warn(`[approval] ${capaKey} status: ${e.message}`);
-      out.errors.push(`${STATUS_NOT_MOVED}: ${String(e.message).slice(0, 300)}`);
+      out.errors.push(`${STATUS_NOT_MOVED}: ${userMessage(e, 'moving the CAPA to In Progress')}`);
     }
   } else if (!out.statusMoved) {
     // Not this caller's to move: keep the last reason on show until a person's Retry moves it.
@@ -224,7 +225,7 @@ export async function followUpApproval({ capaKey, changeId, moveStatus = false }
         note: assigned ? null : sup ? `Not assigned: ${sup.displayName ?? 'the supervisor'} cannot be assigned in this project.` : noSupervisorNote(shift),
       });
     } catch (e) {
-      out.errors.push(`Training task for shift ${shift}: ${String(e.message).slice(0, 200)}`);
+      out.errors.push(`Training task for shift ${shift}: ${userMessage(e, 'creating the training task')}`);
     }
     await save();
   }
@@ -232,7 +233,7 @@ export async function followUpApproval({ capaKey, changeId, moveStatus = false }
   if (!out.brief?.id) {
     try {
       const qms = await space();
-      if (!qms?.briefsPageId) throw new Error('the "Shift briefs" page is not set up: run Setup');
+      if (!qms?.briefsPageId) throw userError('the "Shift briefs" page is not set up: run Setup');
       const p0 = capa.n0 ? capa.x0 / capa.n0 : null;
       const spikeWeeks = capa.spikeEnd && capa.spikeEnd !== capa.spikeStart ? `${isoWeek(capa.spikeStart)}–${isoWeek(capa.spikeEnd)}` : String(isoWeek(capa.spikeStart));
       const brief = bilingualBrief({
@@ -246,7 +247,7 @@ export async function followUpApproval({ capaKey, changeId, moveStatus = false }
         ?? await confluence.createPage({ spaceId: qms.spaceId, parentId: qms.briefsPageId, title: brief.title, storage: brief.storage });
       out.brief = { id: page.id, title: brief.title };
     } catch (e) {
-      out.errors.push(`Shift brief: ${String(e.message).slice(0, 200)}`);
+      out.errors.push(`Shift brief: ${userMessage(e, 'writing the shift brief')}`);
     }
   }
   await save();
@@ -283,7 +284,7 @@ export async function assignWaitingTasks({ key, supervisor }, { db, jira }) {
         assigned.push(x.key);
         changed = true;
       } catch (e) {
-        errors.push(`${x.key}: ${String(e.message).slice(0, 200)}`);
+        errors.push(`${x.key}: ${userMessage(e, 'assigning the training task')}`);
         next.push(x);
       }
     }

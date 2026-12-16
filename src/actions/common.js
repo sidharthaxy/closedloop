@@ -6,6 +6,7 @@
 //   message } }, never a thrown exception, so the agent can tell the user what went wrong.
 // - Each action stops itself well under Rovo's 55 s action limit (ACTION_BUDGET_MS).
 
+import { userMessage } from '../lib/plainError.js';
 import { ensureSchema } from '../db/schema.js';
 import { getSimDate, todayUtc } from '../lib/asOf.js';
 
@@ -53,8 +54,7 @@ export function action(name, fn, deps = {}) {
       return out;
     } catch (e) {
       console.error(`[action] ${name}: ${e?.stack ?? e}`);
-      const detail = e?.context?.debug?.message;
-      return fail('ERROR', `ClosedLoop could not complete ${name}: ${String(e?.message ?? e).slice(0, 300)}${detail ? ` (${detail})` : ''}`);
+      return fail('ERROR', `ClosedLoop could not complete ${name}. ${userMessage(e, `running ${name}`)}`);
     } finally {
       clearTimeout(timer);
     }

@@ -10,6 +10,7 @@
 // The agent's actions use issueStatuses, addComment, createIssue and linkIssues only; they never transition or assign
 // an issue (create-training-tasks runs the follow-up without moveStatus).
 
+import { userError } from '../lib/plainError.js';
 import api, { route } from '@forge/api';
 import { ApiError } from '../lib/apiError.js';
 import { PROPERTY_KEY } from './capaText.js';
@@ -104,7 +105,7 @@ export const agentJira = {
     if (onlyFrom && now !== onlyFrom) return 'moved-on'; // e.g. a CAPA closed since: never pull it back
     const r = await call(route`/rest/api/3/issue/${issueKey}/transitions`, { what: 'read issue transitions' });
     const pick = (r.transitions ?? []).find((t) => t.to?.statusCategory?.key === category);
-    if (!pick) throw new Error(noTransitionReason(issue.fields?.status?.name, category, r.transitions));
+    if (!pick) throw userError(noTransitionReason(issue.fields?.status?.name, category, r.transitions));
     await call(route`/rest/api/3/issue/${issueKey}/transitions`, { method: 'POST', what: 'move issue', body: { transition: { id: pick.id } } });
     return 'moved';
   },

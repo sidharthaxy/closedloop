@@ -1,5 +1,6 @@
 // Resolver bridge for both Custom UI pages (dashboard and CAPA panel).
 
+import { userMessage } from '../lib/plainError.js';
 import Resolver from '@forge/resolver';
 import { getAppContext } from '@forge/api';
 import { enqueueJob } from '../jobs/jobRunner.js';
@@ -233,11 +234,20 @@ resolver.define('getAppState', async () => {
     }
   }
   const schema = await ensureSchema({ enqueue: enqueueJob, reason: 'getAppState' });
+  // Setup done: it has recorded the CAPA project (settings exist only once the schema is there).
+  let setupDone = false;
+  if (schema.ready) {
+    try {
+      setupDone = Boolean((await loadConfig()).projectKey);
+    } catch (e) {
+      setupDone = false;
+    }
+  }
   return {
     simDate, today, asOf: simDate ?? today, origin, hasFix, isDev: isDev(),
     // While migrations are pending the page shows "Updating the database" instead of the tabs.
     // neverSetUp: a fresh install whose first setup has not finished; the Setup tab still opens.
-    updating: !schema.ready, neverSetUp: Boolean(schema.neverSetUp),
+    updating: !schema.ready, neverSetUp: Boolean(schema.neverSetUp), setupDone,
   };
 });
 
@@ -331,7 +341,7 @@ resolver.define('undoImport', async ({ payload }) => {
       sopPage = (await sopClient.deletePage(fixture.sopPageId)) ? 'deleted' : 'already gone';
       await setSetting(AGENT_FIXTURE_KEY, JSON.stringify({ ...fixture, sopPageId: null, status: 'UNDONE', message: `Undone; test SOP page ${sopPage}.` }));
     } catch (e) {
-      sopPage = `not deleted: ${e.message}`;
+      sopPage = `not deleted: ${userMessage(e, 'deleting the test SOP page')}`;
     }
   }
   return { queued: true, jobId, sopPage, briefsDeleted: briefs };

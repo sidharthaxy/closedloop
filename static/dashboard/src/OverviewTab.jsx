@@ -6,7 +6,7 @@ import { invoke, router } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import RateChart from './RateChart.jsx';
 import {
-  Button, Card, H2, H3, Icon, LinkButton, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText,
+  Button, Card, EmptyState, H2, H3, Icon, LinkButton, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
 const STAGE_LOOK = {
@@ -119,18 +119,22 @@ export default function OverviewTab({ go }) {
       </Section>
 
       {empty ? (
-        <Card className="cl-empty">
-          <Stack gap="md" style={{ alignItems: 'center' }}>
-            <H2>No problems yet</H2>
-            <P muted>Import your line data and ClosedLoop checks every station and shift. A station making more bad parts than its normal range opens a CAPA by itself.</P>
-            <div data-tour="start" className="cl-tour-target">
-              <Row gap="sm">
-                <Button appearance="primary" onClick={() => go('data')}>Import data</Button>
-                <Button onClick={() => go('demo')}>Try the demo</Button>
-              </Row>
-            </div>
-          </Stack>
-        </Card>
+        data.stationCount > 0 ? (
+          <EmptyState
+            title="No problems yet" tour="start"
+            actions={[{ label: 'See the stations being watched', primary: true, onClick: () => go('problems') }, { label: 'Import more data', onClick: () => go('data') }]}
+          >
+            Your line data is in ({data.stationCount} station{data.stationCount === 1 ? '' : 's'}) and no station is making more bad parts than its
+            normal range. ClosedLoop checks again after every import and every day; a spike opens a CAPA by itself.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title="No problems yet" tour="start"
+            actions={[{ label: 'Import data', primary: true, onClick: () => go('data') }, { label: 'Try the demo', onClick: () => go('demo') }]}
+          >
+            Import your line data and ClosedLoop checks every station and shift. A station making more bad parts than its normal range opens a CAPA by itself.
+          </EmptyState>
+        )
       ) : (
         <div className="cl-split">
           <Section tour="attention" title="Needs your attention" subtitle={data.attention.length ? `${data.attention.length} item${data.attention.length === 1 ? '' : 's'}` : null}>

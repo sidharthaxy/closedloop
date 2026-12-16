@@ -12,6 +12,7 @@
 // looks for the Jira issue by the signal id in its `closedloop` property: found, the CAPA row is
 // recorded; not found, the claim is dropped and the station's weeks are evaluated again.
 
+import { userMessage } from '../lib/plainError.js';
 import { createHash } from 'node:crypto';
 import * as sqlDb from '../db/detectionQueries.js';
 import { getSetting, setSetting } from '../db/queries.js';
@@ -399,9 +400,8 @@ export async function detectJob({ reason = 'button', importId = null, retryCount
       }
     } catch (e) {
       const detail = e?.context?.debug?.message;
-      const msg = `${station.code}: ${e?.message ?? e}${detail ? ` (${detail})` : ''}`;
-      console.error(`[detect] ${msg}`);
-      summary.errors.push(msg);
+      console.error(`[detect] ${station.code}: ${e?.message ?? e}${detail ? ` (${detail})` : ''}`);
+      summary.errors.push(`${station.code}: ${userMessage(e, `checking ${station.code}`)}`);
     }
   }
 

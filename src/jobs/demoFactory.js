@@ -21,6 +21,7 @@
 // Settings: 'demo.state' (progress and what was created), 'demo.lock' (the batch id while demo data
 // exists or is being loaded or removed: loading twice never duplicates).
 
+import { userMessage } from '../lib/plainError.js';
 import * as importDb from '../db/importQueries.js';
 import * as detectionDb from '../db/detectionQueries.js';
 import * as demoDb from '../db/demoQueries.js';
@@ -118,10 +119,9 @@ export async function demoLoadJob(body, deps = defaultDeps()) {
     step.detail = await PHASES[phase](state, body, deps);
     step.status = 'DONE';
   } catch (e) {
-    const detail = e?.context?.debug?.message;
-    console.error(`[demo] ${phase}: ${e?.stack ?? e}`);
+    console.error(`[demo] ${phase}: ${e?.stack ?? e}${e?.context?.debug?.message ? ` (${e.context.debug.message})` : ''}`);
     step.status = 'FAILED';
-    step.detail = `${e?.message ?? e}${detail ? ` (${detail})` : ''}`.slice(0, 500);
+    step.detail = userMessage(e, `"${step.label}"`);
     Object.assign(state, { status: 'FAILED', message: `Stopped at "${step.label}": ${step.detail} Remove demo data, then load it again.`, finishedAt: deps.now() });
   }
   state.sql = { ...(state.sql ?? {}), [phase]: sqlCount() + 1 }; // + the state write below
@@ -217,7 +217,7 @@ const PHASES = {
       if (c.role === 'operatorError' && c.effectiveDate !== state.today) warnings.push(`${c.key} (${c.station}) clock did not start today.`);
     }
     if (warnings.length) state.warnings = [...(state.warnings ?? []), ...warnings];
-    if (run?.errors?.length) state.warnings = [...(state.warnings ?? []), ...run.errors.map((e) => `${e.key}: ${e.message}`)];
+    if (run?.errors?.length) state.warnings = [...(state.warnings ?? []), ...run.errors.map((x) => `${x.key}: ${x.message}`)];
     const fixed = state.capas.filter((c) => c.role === 'past' && c.outcome === 'FIXED').length;
     return `${run?.verdicts?.length ?? 0} checkpoint verdicts; ${fixed} past CAPAs closed FIXED.`;
   },
@@ -276,11 +276,12 @@ export async function demoRemoveJob({ batchId }, deps = defaultDeps()) {
       out.deleted.push(key);
     } catch (e) {
       try {
-        await deps.jira.addComment(key, doc(para('Demo data removed: ClosedLoop could not delete this demo issue (Jira said: ', t(String(e.message).slice(0, 200)), '), so it closes it instead.')));
+        await deps.jira.addComment(key, doc(para('Demo data removed: ClosedLoop could not delete this demo issue (', t(userMessage(e, 'deleting the issue')), '), so it closes it instead.')));
         await deps.jira.transitionToCategory(key, 'done');
         out.closed.push(key);
       } catch (e2) {
-        out.errors.push(`${key}: ${String(e2.message).slice(0, 200)}`);
+        console.error(`[demo] ${key}: ${e2?.message}`);
+        out.errors.push(`${key}: ${userMessage(e2, `closing ${key}`)}`);
       }
     }
   }

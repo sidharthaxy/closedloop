@@ -9,6 +9,7 @@
 //              as the user, comments, and writes the audit pack page marked "Closed without proof".
 // If Jira refuses the move, nothing of the decision is kept.
 
+import { userMessage } from '../lib/plainError.js';
 import * as sqlDb from '../db/auditQueries.js';
 import { closeCheck, managerClosure } from '../engine/closeRule.js';
 import { CATEGORIES } from '../engine/rootCause.js';
@@ -79,7 +80,7 @@ export async function closeCapa({ capaKey, accountId, reason }, deps = closeDeps
   } catch (e) {
     await deps.jira.mergeProperty(capaKey, { closure: null }).catch(() => null);
     await deps.db.deleteClosure(row.id);
-    return { ok: false, code: 'JIRA_REFUSED', message: `Jira did not move ${capaKey} to Done: ${e.message}` };
+    return { ok: false, code: 'JIRA_REFUSED', message: `Jira did not move ${capaKey} to Done: ${userMessage(e, 'closing the CAPA')}` };
   }
   await deps.db.updateCapa(capaKey, { stage: STAGE.CLOSED_MANUAL, outcome: 'CLOSED_MANUAL', closedOn: asOf });
   await deps.jira.mergeProperty(capaKey, { stage: STAGE.CLOSED_MANUAL });
@@ -98,7 +99,7 @@ export async function closeCapa({ capaKey, accountId, reason }, deps = closeDeps
     }
   } catch (e) {
     console.error(`[close] audit pack for ${capaKey}: ${e.message}`);
-    await deps.db.setAuditPage(row.id, { status: 'FAILED', error: String(e.message).slice(0, 500) });
+    await deps.db.setAuditPage(row.id, { status: 'FAILED', error: userMessage(e, 'writing the audit pack') });
   }
   return { ok: true, basis: 'MANAGER', auditPack, message: `${capaKey} closed without proof.${auditPack ? '' : ' The audit pack will be written the next time the panel opens.'}` };
 }

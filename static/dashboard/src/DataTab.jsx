@@ -10,7 +10,7 @@ import { cancelChecked, checkFile, checkSummary, confirmChecked } from './import
 import MlScoresCard from './MlScoresCard.jsx';
 import {
   Button, Card, Columns, H2, H3, Icon, LinkButton, Lozenge, Notice, P, Row, Section, Small, Stack,
-  downloadText, errorText, fmt, when,
+  downloadText, errorText, fmt, userError, when,
 } from './ui.jsx';
 
 const KIND_TEXT = {
@@ -202,7 +202,7 @@ function useImport(onSaved) {
           phase: 'writing', name, status: r.status, done: Number(r.rows_written ?? 0), total: Number(r.rows_to_write ?? 0),
         }));
         done.push(row);
-        if (row.status !== 'DONE') throw new Error(`${name} was not saved: ${row.message ?? row.status.toLowerCase()}`);
+        if (row.status !== 'DONE') throw userError(`${name} was not saved: ${row.message ?? row.status.toLowerCase()}`);
       }
       setSaved(done);
       setChecks(null);
@@ -338,6 +338,7 @@ export default function DataTab() {
   const [defectsFile, setDefectsFile] = useState(null);
   const [confirmUndo, setConfirmUndo] = useState(null);
   const [undoError, setUndoError] = useState(null);
+  const [undoBusy, setUndoBusy] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -367,12 +368,15 @@ export default function DataTab() {
   async function undo(batchId) {
     setUndoError(null);
     setConfirmUndo(null);
+    setUndoBusy(batchId);
     try {
       const r = await invoke('undoImport', { batchId });
       if (r.error) setUndoError(r.error);
       await refresh();
     } catch (e) {
       setUndoError(errorText(e));
+    } finally {
+      setUndoBusy(null);
     }
   }
 
@@ -484,7 +488,7 @@ export default function DataTab() {
                             <Button appearance="subtle" spacing="compact" onClick={() => setConfirmUndo(null)}>Keep</Button>
                           </Row>
                         ) : (
-                          <LinkButton disabled={anyBusy || undoing} onClick={() => setConfirmUndo(r.id)}>Undo</LinkButton>
+                          undoBusy === r.id ? <Spinner size="small" label="Undoing" /> : <LinkButton disabled={anyBusy || undoing || Boolean(undoBusy)} onClick={() => setConfirmUndo(r.id)}>Undo</LinkButton>
                         )}
                       </td>
                     </tr>

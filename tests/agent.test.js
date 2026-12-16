@@ -355,7 +355,7 @@ describe('actions', () => {
     expect(await ok({ accountId: 'from-model' }, { principal: { accountId: 'acc-real' } })).toEqual({ ok: true, x: 1 });
     expect(seen).toBe('acc-real');
     const boom = action('t', async () => { throw new Error('db down'); }, { notSetUp: async () => false });
-    expect(await boom({}, {})).toEqual({ ok: false, error: { code: 'ERROR', message: 'ClosedLoop could not complete t: db down' } });
+    expect(await boom({}, {})).toEqual({ ok: false, error: { code: 'ERROR', message: 'ClosedLoop could not complete t. Something went wrong while running t. Try again; if it keeps happening, open the Setup tab and run its checks.' } });
     const slow = action('t', () => new Promise(() => {}), { notSetUp: async () => false, budgetMs: 20 });
     expect((await slow({}, {})).error.code).toBe('TIMEOUT');
     expect((await action('t', async () => ({}), { notSetUp: async () => true })({}, {})).error.code).toBe('NOT_SET_UP');

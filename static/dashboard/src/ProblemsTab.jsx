@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
-import { Button, Card, IssueLink, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText, fmt } from './ui.jsx';
+import { Button, Card, EmptyState, IssueLink, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText, fmt } from './ui.jsx';
 
 const STAGE_LOZENGE = {
   DETECTED: 'removed', INVESTIGATING: 'moved', FIXING: 'new', PROVING: 'inprogress', CLOSED: 'success', MANAGER: 'removed',
@@ -18,7 +18,7 @@ const stationLabel = (code) => {
   return m ? `Line ${m[1]} · Station ${m[2]}` : code;
 };
 
-export default function ProblemsTab() {
+export default function ProblemsTab({ go }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState(null);
@@ -77,7 +77,13 @@ export default function ProblemsTab() {
             </table>
           </Card>
         ) : (
-          <Card className="cl-empty"><P muted>No problems yet. A CAPA opens by itself when a station makes more bad parts than its normal range.</P></Card>
+          <EmptyState
+            title="No problems yet"
+            actions={[{ label: 'Import data', primary: true, onClick: () => go?.('data') }, { label: 'Try the demo', onClick: () => go?.('demo') }]}
+          >
+            Every CAPA ClosedLoop opens is listed here with its stage and its last day 30, 60 or 90 check. A CAPA opens by itself when a
+            station makes more bad parts than its normal range.
+          </EmptyState>
         )}
       </Section>
 

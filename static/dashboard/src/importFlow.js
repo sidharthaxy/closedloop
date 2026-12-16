@@ -4,7 +4,7 @@
 
 import { invoke } from '@forge/bridge';
 import { chunkLines, splitLines, stripBom } from '../../../src/engine/csv.js';
-import { sleep } from './ui.jsx';
+import { sleep, userError } from './ui.jsx';
 
 const CHUNK_BYTES = 64_000; // JSON-encoded; a queue event may be at most 100 KB
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -18,13 +18,13 @@ async function waitForSetup() {
     const s = await invoke('getSetupStatus');
     if (!s.pending.length && !s.missing.length) return;
   }
-  throw new Error('The database update is taking too long. Open the Setup tab and check it.');
+  throw userError('The database update is taking too long. Open the Setup tab and check it.');
 }
 
 async function poll(importId, done, onRow) {
   for (;;) {
     const row = await invoke('getImport', { importId });
-    if (row.error) throw new Error(row.error);
+    if (row.error) throw userError(row.error);
     onRow?.(row);
     if (done.has(row.status)) return row;
     await sleep(POLL_MS);
@@ -36,12 +36,12 @@ async function poll(importId, done, onRow) {
  * (CHECKED, REJECTED or FAILED). onProgress({ phase, done, total }) reports sending.
  */
 export async function checkFile(kind, file, { runDetection = true, batchId = null, mode = null, onProgress } = {}) {
-  if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is larger than 20 MB. Split it into smaller files.`);
+  if (file.size > MAX_FILE_BYTES) throw userError(`${file.name} is larger than 20 MB. Split it into smaller files.`);
   const lines = splitLines(stripBom(await file.text()));
-  if (!lines.length || !lines[0].trim()) throw new Error(`${file.name} is empty, or its first line (the header) is blank.`);
+  if (!lines.length || !lines[0].trim()) throw userError(`${file.name} is empty, or its first line (the header) is blank.`);
   const [header, ...data] = lines;
   while (data.length && !data[data.length - 1].trim()) data.pop();
-  if (!data.length) throw new Error(`${file.name} has a header but no rows.`);
+  if (!data.length) throw userError(`${file.name} has a header but no rows.`);
   const chunks = chunkLines(data, 2, CHUNK_BYTES);
 
   const input = { kind, fileName: file.name, header, totalChunks: chunks.length, runDetection, checkOnly: true, ...(batchId ? { batchId } : {}), ...(mode ? { mode } : {}) };
@@ -51,12 +51,12 @@ export async function checkFile(kind, file, { runDetection = true, batchId = nul
     await waitForSetup();
     started = await invoke('startImport', input);
   }
-  if (started.error) throw new Error(`${file.name}: ${started.error}`);
+  if (started.error) throw userError(`${file.name}: ${started.error}`);
 
   for (const [seq, c] of chunks.entries()) {
     onProgress?.({ phase: 'sending', done: seq, total: chunks.length });
     const r = await invoke('importChunk', { importId: started.importId, seq, firstLine: c.firstLine, text: c.text });
-    if (r.error) throw new Error(`Sending part ${seq + 1} of ${chunks.length}: ${r.error}`);
+    if (r.error) throw userError(`Sending part ${seq + 1} of ${chunks.length}: ${r.error}`);
   }
   onProgress?.({ phase: 'checking' });
   return poll(started.importId, CHECK_DONE);
@@ -65,7 +65,7 @@ export async function checkFile(kind, file, { runDetection = true, batchId = nul
 /** Writes a checked import and waits until it is written. */
 export async function confirmChecked(importId, onRow) {
   const r = await invoke('confirmImport', { importId });
-  if (r.error) throw new Error(r.error);
+  if (r.error) throw userError(r.error);
   return poll(importId, WRITE_DONE, onRow);
 }
 

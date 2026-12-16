@@ -1,6 +1,7 @@
 // Resolvers for the Data tab's "ML station scores" card. The account id comes from the invocation
 // context; Jira calls (admin check, display names) are made as the user.
 
+import { userMessage } from '../lib/plainError.js';
 import api, { route } from '@forge/api';
 import { loadStations } from '../db/importQueries.js';
 import * as db from '../db/mlScoreQueries.js';
@@ -44,8 +45,8 @@ export function defineMlScoreResolvers(resolver, { pendingMigrations, queueSetup
     try {
       return await fn({ payload: payload ?? {}, accountId: context?.accountId ?? null });
     } catch (e) {
-      console.error(`[ml-scores] ${e.message}`);
-      return { ok: false, errors: [`Something went wrong: ${e.message}`] };
+      console.error(`[ml-scores] ${e?.stack ?? e}`);
+      return { ok: false, errors: [userMessage(e, 'working with the station scores')] };
     }
   };
   resolver.define('getMlScores', guard(({ accountId }) => cardState({ accountId }, deps())));

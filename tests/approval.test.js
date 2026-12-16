@@ -1,6 +1,7 @@
 // M6: approving, rejecting and training on a drafted SOP change. The approval service runs against
 // an in-memory database, Confluence and Jira; the SOP page is the agent fixture's (SOP-L2-S35 v4).
 
+import { userError } from '../src/lib/plainError.js';
 import { describe, expect, it } from 'vitest';
 import {
   approveSopChange, assignWaitingTasks, followUpApproval, markTrained, rejectSopChange, STALE_MESSAGE, supervisorKey,
@@ -65,7 +66,7 @@ function world({ pageVersion = 3, supervisors = { 'L2|B': { accountId: 'sup-b', 
     async linkIssues(a, b) { this.links.push([a, b]); return true; },
     async addComment(k, body) { this.comments.push({ k, body }); return true; },
     stuck: null, assigned: [],
-    async transitionToCategory(k, cat, opts) { if (this.stuck) throw new Error(this.stuck); this.moved.push([k, cat, opts?.onlyFrom ?? null]); return 'moved'; },
+    async transitionToCategory(k, cat, opts) { if (this.stuck) throw userError(this.stuck); this.moved.push([k, cat, opts?.onlyFrom ?? null]); return 'moved'; },
     async assignIssue(k, accountId) { this.assigned.push([k, accountId]); return true; },
     async mergeProperty() { return {}; },
   };

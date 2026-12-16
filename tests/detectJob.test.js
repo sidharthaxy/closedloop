@@ -172,7 +172,7 @@ describe('detection without setup, and after a run that stopped half way', () =>
     const s = site();
     await s.importPair(fixture.production(), fixture.defects());
     s.db.fail.insertCapa = 1;
-    await expect(s.detect()).rejects.toThrow(/insertCapa failed/);
+    await expect(s.detect()).rejects.toThrow(/detection: L2_S32: Something went wrong while checking L2_S32/);
     expect(s.jira.issues.size).toBe(1);
     expect(s.db.t.capas).toHaveLength(0);
     const run = await s.detect({ retryCount: 1 });
@@ -186,7 +186,7 @@ describe('detection without setup, and after a run that stopped half way', () =>
     const s = site();
     await s.importPair(fixture.production(), fixture.defects());
     s.jira.failCreate = 1;
-    await expect(s.detect()).rejects.toThrow(/Jira create failed/);
+    await expect(s.detect()).rejects.toThrow(/detection: L2_S32: Something went wrong while checking L2_S32/);
     expect(s.jira.issues.size).toBe(0);
     const run = await s.detect({ retryCount: 1 });
     expect(run.created.map((c) => c.station)).toEqual(['L2_S32']);

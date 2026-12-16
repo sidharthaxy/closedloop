@@ -2,6 +2,7 @@
 // user who clicked: they check, create or delete the Confluence pages as that user, then queue the
 // job that does the rest as the app (src/jobs/demoFactory.js).
 
+import { userMessage } from '../lib/plainError.js';
 import { randomUUID } from 'node:crypto';
 import { deleteSetting, getSetting, insertSettingIfMissing, setSetting } from '../db/queries.js';
 import { loadStations } from '../db/importQueries.js';
@@ -72,7 +73,7 @@ export function defineDemoResolvers(resolver, { pendingMigrations }) {
       if (e.status === 404 && !pages.length) {
         return refuse(`The "SOPs" page in the ${space.spaceKey} space is gone (moved, deleted or in the trash). Run Setup again on the Setup tab to recreate it, then load the demo factory.`);
       }
-      return refuse(`Could not create the SOP pages in ${space.spaceKey}: ${e.message}`);
+      return refuse(`Could not create the SOP pages in ${space.spaceKey}. ${userMessage(e, 'creating the SOP pages')}`);
     }
 
     let displayName = null;
@@ -111,7 +112,8 @@ export function defineDemoResolvers(resolver, { pendingMigrations }) {
       try {
         pageResults.push(await sopClient.deleteDemoPage(pid));
       } catch (e) {
-        pageResults.push(`error: ${e.message}`);
+        console.error(`[demo] page ${pid}: ${e?.message}`);
+        pageResults.push(`error: ${userMessage(e, 'deleting a demo page')}`);
       }
     }
     const removedPages = pageResults.filter((r) => r === 'purged' || r === 'trashed').length;

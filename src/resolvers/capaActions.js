@@ -3,6 +3,7 @@
 // open on) and the caller from context.accountId, never from the payload. The work itself is in
 // src/capa/approval.js.
 
+import { userMessage } from '../lib/plainError.js';
 import {
   approveSopChange, assignWaitingTasks, followUpApproval, markTrained, readSupervisors, rejectSopChange, SUPERVISORS_KEY,
 } from '../capa/approval.js';
@@ -26,8 +27,8 @@ function decision(name, pendingMigrations, fn) {
     try {
       return await fn({ capaKey, accountId: context.accountId, payload: payload ?? {} });
     } catch (e) {
-      console.error(`[panel] ${name} on ${capaKey}: ${e.message}`);
-      return { ok: false, code: 'ERROR', message: `ClosedLoop could not ${name}: ${e.message}` };
+      console.error(`[panel] ${name} on ${capaKey}: ${e?.stack ?? e}`);
+      return { ok: false, code: 'ERROR', message: `ClosedLoop could not ${name}. ${userMessage(e, `trying to ${name}`)}` };
     }
   };
 }
@@ -72,7 +73,7 @@ export function defineCapaResolvers(resolver, { pendingMigrations }) {
     try {
       return { users: await agentJira.assignableUsers(projectKey, q) };
     } catch (e) {
-      return { users: [], error: e.message };
+      return { users: [], error: userMessage(e, 'searching for people') };
     }
   });
 
@@ -89,7 +90,7 @@ export function defineCapaResolvers(resolver, { pendingMigrations }) {
       try {
         tasks = await assignWaitingTasks({ key, supervisor: set[key] }, approvalDeps());
       } catch (e) {
-        tasks = { assigned: [], errors: [e.message] };
+        tasks = { assigned: [], errors: [userMessage(e, 'assigning the waiting training tasks')] };
       }
       if (tasks.errors.length) console.warn(`[setup] supervisor ${key}: could not assign ${tasks.errors.join('; ')}`);
     }

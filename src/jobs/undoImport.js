@@ -13,6 +13,7 @@
 //
 // Runs as the app in the job queue, one job at a time with every other database job.
 
+import { userMessage } from '../lib/plainError.js';
 import * as sqlDb from '../db/undoQueries.js';
 import { setSetting } from '../db/queries.js';
 import { buildSeries, detectStation } from '../engine/detection.js';
@@ -126,7 +127,7 @@ export async function undoImportJob({ batchId }, deps = defaultDeps()) {
       }
     } catch (e) {
       console.error(`[undo] ${capa.issueKey}: ${e.message}`);
-      summary.errors.push({ key: capa.issueKey, message: String(e.message).slice(0, 300) });
+      summary.errors.push({ key: capa.issueKey, message: userMessage(e, `updating ${capa.issueKey}`) });
     }
   }
 

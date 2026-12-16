@@ -86,7 +86,8 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
       station: stationLabel(c.stationCode ?? c.stationId), shift: c.shift, defect: defectLabel(c.defectCode), demo: Boolean(c.demo),
     }]));
     const { attempts, ...rest } = view;
-    return { pending: [], asOf, simulated: Boolean(await getSimDate()), ...rest, attempts, info };
+    const capaCount = capas.filter((c) => !['UNDONE', 'DELETED'].includes(c.stage)).length;
+    return { pending: [], asOf, simulated: Boolean(await getSimDate()), ...rest, attempts, info, capaCount };
   });
 
   /** Problems tab: every CAPA with its stage, the latest check, and the stations being watched. */

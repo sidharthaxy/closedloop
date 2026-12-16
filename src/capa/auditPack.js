@@ -7,6 +7,7 @@
 // it under "Audit packs" in the QMS space. A pack whose page exists already (a write that timed out
 // after Confluence created it) is adopted by its title, never written twice.
 
+import { userError, userMessage } from '../lib/plainError.js';
 import * as sqlDb from '../db/auditQueries.js';
 import { auditPackStorage, auditPackTitle } from '../confluence/auditPack.js';
 import { qmsSpace, sopClient } from '../confluence/sop.js';
@@ -46,7 +47,7 @@ export async function backfillFixedClosures({ db = sqlDb } = {}) {
 /** Everything one audit pack shows, from SQL. */
 export async function auditPackData(closure, db = sqlDb) {
   const capa = await db.getCapa(closure.capaKey);
-  if (!capa) throw new Error(`${closure.capaKey} is no longer in ClosedLoop`);
+  if (!capa) throw userError(`${closure.capaKey} is no longer in ClosedLoop`);
   const [verdicts, changes, roster] = await Promise.all([db.verdictsOf(capa.issueKey), db.allSopChanges(), db.activeRosterByShift(capa.stationId)]);
   const mine = changes.filter((c) => c.capaKey === capa.issueKey && c.status === 'APPROVED' && c.newVersion);
   const shiftOps = new Set(roster.get(capa.shift) ?? []);
@@ -104,8 +105,8 @@ export async function writePendingAuditPacks({ limit = 3, budgetMs = 12_000 } = 
       out.written.push(pack.capaKey);
     } catch (e) {
       console.error(`[audit] ${pack.capaKey}: ${e.message}`);
-      await deps.db.setAuditPage(pack.id, { status: 'FAILED', error: String(e.message).slice(0, 500) });
-      out.failed.push({ key: pack.capaKey, message: String(e.message).slice(0, 200) });
+      await deps.db.setAuditPage(pack.id, { status: 'FAILED', error: userMessage(e, 'writing the audit pack') });
+      out.failed.push({ key: pack.capaKey, message: userMessage(e, 'writing the audit pack') });
     }
   }
   out.waiting = Math.max(0, pending.length - out.written.length - out.failed.length);
