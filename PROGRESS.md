@@ -1123,3 +1123,46 @@ Screenshots: `docs/runthrough-2026-12-16/`. Cloudflare WARP on, built-in browser
 ### Known issues
 - The demo loader's progress list says "Shift supervisors and ML scores"; the ML wording could confuse a judge.
 - `Spotlight` in `@atlaskit/onboarding` is deprecated in favour of `@atlaskit/spotlight`.
+
+## Outside removed, ML branch merged (done 16 Dec 2026)
+
+### Why Outside was removed
+ClosedLoop must not credit or claim to use the Hosted "outside competition" data: the competition's data rules forbid use outside that competition, and ClosedLoop uses none of it. The demo data is synthetic. The ML validates its method on SECOM (UCI ML Repository, CC BY 4.0, McCann & Johnston, 2008) and scores stations on the demo plant's own synthetic part data.
+
+### What changed
+- **Wording (no code that reads L<n>_S<n>_F<n> names changed):**
+  - Data tab now reads "The demo plant's data is synthetic. Station codes follow the common L#_S#_F# convention: line, station, measurement." The L#_S#_F# and QC_FAIL explanations stay, without Outside.
+  - Demo tab, Overview footer ("synthetic demo data"), README, code comments, bundle script and CLAUDE.md reworded.
+  - The demo loader step is now "Shift supervisors and station scores" (it used to say "ML scores").
+- **Guard test** `tests/noOutside.test.js` fails on "Outside" or "Hosted" anywhere in src/ (agent actions, Confluence and Jira templates), the dashboard and panel UI, prompts/, samples/, manifest.yml and README.md. ml/ is not scanned (ml/model_card.md states no Outside data was used).
+- **ML branch `ml` merged** (Gemini's work):
+  - What it added: the notebook, features.py, generate_parts.py, check_outputs.py, model card, SECOM results and station/part score CSVs.
+  - `.gitignore` merged with both sides' lines (no conflict).
+  - `npm run ml:bundle` writes the 25 station scores to `src/demo/mlStationScores.js`, which the demo factory loads.
+- **Per-part scores (`ml_part_scores`) are not loaded anywhere:** their risks span only 0.33–0.35, so a top-risk list would be meaningless. A test checks that only the migration names the table.
+- **rank-stations ML_SHAP:**
+  - Returns `shapSharePercent`, plus `model` = { kind, trainedOn, mcc, rowsScored, trainedFrom, trainedTo }.
+  - Its note says "trained on this plant's part data (MCC 0.45)… Scores show where to look, not why".
+  - The prompt tells the agent to give the top station's share and the MCC, and never claim a cause, shift, date or proof.
+  - With no scores it still returns FAILURE_RATE and says so.
+- **ML credit wording lives in one place** (`src/lib/mlCredit.js`). The Data tab shows it under "Station scores" only when `ml_station_scores` has rows; the resolver adds `summary.mlCredit`.
+
+### How it was checked
+- **Gemini's branch:**
+  - `git diff main...ml`: only ml/ and .gitignore changed. No datasets, .venv, ml/data/ or tokens; the largest file is the 67 KB part-score export.
+  - The model card and secom_results.json match:
+    - SECOM OOF MCC 0.1775 (LR baseline 0.1432); demo-data MCC 0.452; L2_S32 first at 12.75%.
+    - The v1→v2 generator change is disclosed.
+    - SECOM is credited (UCI, CC BY 4.0, McCann & Johnston 2008), and the card states no Outside data was used.
+  - `ml/check_outputs.py`: all 16 checks PASS, and every station code exists in factory.js.
+- **Tests:** 310 passing (new: noOutside 2, mlPath 7, updated ML_SHAP test). `forge lint`: no issues. Deployed to development.
+- **Live, with the demo loaded:**
+  - Data tab shows the synthetic-data note and the credit block. Overview footer reads "synthetic demo data".
+  - The agent's starter "What is driving defects on Line 2 this month?" names Line 2 · Station 32 at 12.75% SHAP share, "a model trained on the plant's part data (MCC 0.45)", "where to look rather than the cause".
+  - No Outside or Hosted in the agent answer, in the 11 CAPA issues (summaries, descriptions, comments), in the 3 new Confluence pages, or in the built UI bundle.
+  - Demo data removed afterwards (11 issues, 8,955 rows, 3 pages).
+
+### Known issues
+- In the same answer the agent said CAPA-62 (L2_S18, closed as operator error, Done) "remains open". That is a wording error about stage, not about ML, and is not fixed here.
+- The demo-plant scores are trained on 26 weeks to 7 Dec 2026, so they do not move with the time slider.
+- `docs/ClosedLoop_Build_Guide.pdf` and earlier PROGRESS.md entries still mention Outside (historical record; neither is shown to users).
