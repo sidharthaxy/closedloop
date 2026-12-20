@@ -271,7 +271,7 @@ function ChangeBox({ change, onChanged }) {
         {change.status === 'PUBLISHING' && <Row gap="sm"><Spinner size="small" /><Small>Being published in Confluence…</Small></Row>}
         {change.status === 'STALE' && <Notice tone="warn" title="Not published">{change.staleText}</Notice>}
         {change.status === 'REJECTED' && (
-          <Small><span className="cl-strong" style={{ color: 'var(--cl-text)' }}>Rejected:</span> {change.rejectReason ?? 'no reason recorded'}. The CAPA is back to Investigating; the agent reads this reason when it redrafts.</Small>
+          <Small><span className="cl-strong" style={{ color: 'var(--cl-text)' }}>Rejected:</span> {String(change.rejectReason ?? 'no reason recorded').replace(/[.!?\s]+$/, '')}. The CAPA is back to Investigating; the agent reads this reason when it redrafts.</Small>
         )}
         {change.status === 'APPROVED' && (
           <Stack gap="sm">
@@ -360,6 +360,8 @@ function TrainingCard({ training, own, onChanged }) {
 
 const POLL_MS = 2500;
 const POLL_FOR_MS = 60_000;
+const AGENT_POLL_MS = 8000;
+const AGENT_POLL_FOR_MS = 20 * 60_000;
 const WAITING_TOO_LONG = {
   effectiveDate: 'Setting the effective date is taking longer than usual. ClosedLoop finishes it in the background.',
   publishing: 'Publishing in Confluence is taking longer than usual.',
@@ -487,6 +489,16 @@ export default function CapaPanel() {
     if (!started.current) started.current = Date.now();
     if (Date.now() - started.current > POLL_FOR_MS) { setSlow(waitingFor); return undefined; }
     const t = setTimeout(load, POLL_MS);
+    return () => clearTimeout(t);
+  }, [data]);
+  // The agent works in the Rovo chat beside this panel (it records a cause, drafts or redrafts the SOP
+  // change): while the CAPA is open for investigation, re-read quietly so its work shows without a
+  // page reload. Stops after AGENT_POLL_FOR_MS, and never while a click above is still finishing.
+  const mountedAt = useRef(Date.now());
+  const investigatingNow = data?.stage === 'DETECTED' || data?.stage === 'INVESTIGATING';
+  useEffect(() => {
+    if (!investigatingNow || waitingFor || Date.now() - mountedAt.current > AGENT_POLL_FOR_MS) return undefined;
+    const t = setTimeout(() => { if (typeof document === 'undefined' || !document.hidden) load(); else setData((d) => (d ? { ...d } : d)); }, AGENT_POLL_MS);
     return () => clearTimeout(t);
   }, [data]);
   // After an install or upgrade the database is updated first (about a minute): try again by itself.

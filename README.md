@@ -396,7 +396,7 @@ python ml/retrain.py --data <folder of part CSVs> --current ml/ml_station_scores
 npm test
 ```
 
-All **28 test files (334 tests)** run offline in ~2 seconds via Vitest against an in-memory database and mock Jira/Confluence adapters—covering exact rational-arithmetic verification of `stats.js`, all five verdicts, Western Electric p-chart rules, CSV chunking & undo, idempotent Setup across busy sites, Rovo agent guardrails, SOP approval & stale-page handling, Day 30/60/90 time-slider verification, workflow validator rules, scorecard calculations, and full end-to-end demo factory runs.
+All **34 test files (395 tests)** run offline in ~2 seconds via Vitest against an in-memory database and mock Jira/Confluence adapters—covering exact rational-arithmetic verification of `stats.js`, all five verdicts, Western Electric p-chart rules, CSV chunking & undo, idempotent Setup across busy sites, Rovo agent guardrails, SOP approval & stale-page handling, Day 30/60/90 time-slider verification, workflow validator rules, scorecard calculations, and full end-to-end demo factory runs.
 
 ---
 

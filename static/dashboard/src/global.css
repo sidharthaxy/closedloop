@@ -208,7 +208,12 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
 .cl-progress .done i { background: var(--ds-background-success-bold, #5B7F24); }
 .cl-progress .current i { background: var(--cl-brand); }
 .cl-progress .current span { color: var(--cl-text); font-weight: 653; }
-.cl-progress span { font-size: 12px; color: var(--cl-subtlest); }
+.cl-progress span { font-size: 12px; color: var(--cl-subtlest); white-space: nowrap; }
+/* A narrow panel (Rovo chat open beside it) has no room for five labels: show only the current one. */
+@media (max-width: 420px) {
+  .cl-progress > div:not(.current) span { visibility: hidden; }
+  .cl-progress .current span { overflow: visible; position: relative; z-index: 1; }
+}
 .cl-diff { border-radius: var(--cl-radius-sm); padding: 10px 12px; font-size: 14px; line-height: 20px; }
 .cl-diff.now { background: var(--ds-background-danger, #FFECEB); }
 .cl-diff.now span { text-decoration: line-through; color: var(--cl-subtle); }

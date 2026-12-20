@@ -85,7 +85,7 @@ export async function writeAuditPack(closure, space, deps) {
 }
 
 /**
- * Writes up to `limit` pending packs (oldest first) within `budgetMs`. Returns { written: [keys],
+ * Writes up to `limit` pending packs (newest first, so the CAPA that just closed gets its page first) within `budgetMs`. Returns { written: [keys],
  * failed: [{ key, message }], waiting } (waiting: packs still pending when it stopped).
  */
 export async function writePendingAuditPacks({ limit = 3, budgetMs = 12_000 } = {}, deps = auditDeps()) {
