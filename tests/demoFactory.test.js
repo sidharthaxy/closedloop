@@ -110,7 +110,7 @@ function approveAndTrain(s, state) {
 
 // A Saturday (the harness's date), a Monday and a Sunday: the weeks line up differently on each.
 describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded on %s', (today) => {
-  it('loads through import, detection and verification: 10 past CAPAs and the Line 2 spike', async () => {
+  it('loads through import, detection and verification: 16 past CAPAs and the Line 2 spike', async () => {
     const s = await site(today);
     const state = await s.load();
     expect(state.status, state.message).toBe('DONE');
@@ -123,7 +123,7 @@ describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded o
     for (const m of [s.db.t.production, s.db.t.defects, s.db.t.roster, s.db.t.training]) {
       expect([...m.values()].every((r) => r.batchId === s.batchId && r.demo)).toBe(true);
     }
-    expect(s.db.t.capas).toHaveLength(11);
+    expect(s.db.t.capas).toHaveLength(17);
     expect(s.db.t.capas.every((c) => c.demo && c.batchId === s.batchId)).toBe(true);
     expect([...s.db.t.signals.values()].every((x) => x.demo)).toBe(true);
     expect([...s.db.t.verdicts.values()].every((v) => v.demo)).toBe(true);
@@ -133,9 +133,9 @@ describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded o
     expect(story).toMatchObject({ stationCode: 'L2_S32', shift: 'B', defectCode: 'TORQUE_LOW', stage: 'INVESTIGATE', effectiveDate: null });
     expect(story.ps).toBeCloseTo(110 / 4000);
 
-    // Past CAPAs: 9 closed FIXED by verification, with day 30 and 60 HOLDING first.
+    // Past CAPAs: 15 closed FIXED by verification, with day 30 and 60 HOLDING first.
     const past = state.capas.filter((c) => c.role === 'past');
-    expect(past).toHaveLength(9);
+    expect(past).toHaveLength(15);
     for (const c of past) {
       expect(s.capa(c.key)).toMatchObject({ stage: 'CLOSED', outcome: 'FIXED' });
       expect(s.verdicts(c.key).map((v) => v.verdict)).toEqual(['HOLDING', 'HOLDING', 'FIXED']);
@@ -192,7 +192,7 @@ describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded o
     s.jira.refuseDelete.add(refused);
     const done = await demoRemoveJob({ batchId: s.batchId }, s.deps);
     expect(done.status).toBe('REMOVED');
-    expect(s.jira.deleted).toHaveLength(10);
+    expect(s.jira.deleted).toHaveLength(16);
     expect(done.removed.issuesClosed).toEqual([refused]);
     expect(s.jira.issues.get(refused).category).toBe('done');
     expect(s.db.t.capas).toEqual([]);

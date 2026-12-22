@@ -278,7 +278,7 @@ export function demoSteps({ factory, capas, verdicts, sopChanges, proposals = []
   const systemic = Boolean(story) && (proposals.some((p) => !HUMAN_CAUSES.has(p.category))
     || Boolean(story.rootCauseCategory && !HUMAN_CAUSES.has(story.rootCauseCategory)));
   const steps = [
-    { title: 'Load the demo factory', sub: 'Line data, SOPs, roster, training and 10 past CAPAs', done: loaded },
+    { title: 'Load the demo factory', sub: 'Line data, SOPs, roster, training and 16 past CAPAs', done: loaded },
     { title: 'See the spike', sub: story ? `${key} opened by itself: Line 2 · Station 32, shift B` : 'Line 2 · Station 32, shift B opens a CAPA by itself', done: Boolean(story), key },
     { title: 'Ask the agent why', sub: 'In Rovo Chat. Try telling it “operator error”.', done: systemic },
     { title: 'Approve the SOP change', sub: 'On the CAPA. Training tasks follow.', done: mine(sopChanges).some((c) => c.status === 'APPROVED') },

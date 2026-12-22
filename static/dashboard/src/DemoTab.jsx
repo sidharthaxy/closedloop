@@ -359,7 +359,7 @@ export default function DemoTab({ appState, refreshAppState }) {
               <FactoryProgress factory={factory} isDev={appState?.isDev} />
               <Small faint>
                 Synthetic line data (L<i>n</i>_S<i>n</i> stations, a few defects per thousand
-                parts), with roster, training, SOP pages and 10 past CAPAs. It goes through the real import, detection and verification
+                parts), with roster, training, SOP pages and 16 past CAPAs. It goes through the real import, detection and verification
                 code, and everything it adds is tagged demo.
               </Small>
             </Stack>
