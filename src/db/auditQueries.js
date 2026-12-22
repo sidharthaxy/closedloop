@@ -57,11 +57,11 @@ export async function allClosures() {
 const STALE_CLAIM_MS = 5 * 60_000;
 const staleBefore = () => new Date(Date.now() - STALE_CLAIM_MS).toISOString().slice(0, 19).replace('T', ' ');
 
-/** Closures whose page is not written yet, oldest first. */
+/** Closures whose page is not written yet, newest first (the close a person just watched comes first). */
 export async function pendingAuditPacks(limit = 3) {
   const r = await run(
     `SELECT ${COLUMNS} FROM audit_packs WHERE status IN ('PENDING', 'FAILED') OR (status = 'WRITING' AND claimed_at < ?)
-     ORDER BY created_at LIMIT ${Number(limit)}`,
+     ORDER BY created_at DESC LIMIT ${Number(limit)}`,
     [staleBefore()],
   );
   return r.rows.map(closureRow);

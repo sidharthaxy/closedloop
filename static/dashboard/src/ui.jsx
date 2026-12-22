@@ -2,8 +2,8 @@
 // static stylesheet, always allowed in Forge's Custom UI iframe) on the Atlassian Design System token
 // variables; buttons, lozenges, tabs, messages and the slider are ADS components.
 
-import React from 'react';
-import { router } from '@forge/bridge';
+import React, { useState } from 'react';
+import { rovo, router } from '@forge/bridge';
 import ADSButton from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
 import Lozenge from '@atlaskit/lozenge';
@@ -132,12 +132,53 @@ export function Logo({ size = 44 }) {
   return (
     <div className="cl-logo" style={{ width: size, height: size, borderRadius: size * 0.27 }} aria-hidden="true">
       <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none">
-        <path d="M20 12a8 8 0 1 1-2.34-5.66" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
-        <path d="M20 4v4.5h-4.5" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="m8.5 12.2 2.4 2.4 4.6-4.8" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M20 12a8 8 0 1 1-2.34-5.66" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M20 4v4.5h-4.5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="m8.5 12.2 2.4 2.4 4.6-4.8" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </div>
   );
+}
+
+/** A grey placeholder bar while a tab loads: w and h in px or any CSS length. */
+export function Skeleton({ w = '100%', h = 12, r, style }) {
+  return <span className="cl-skel" style={{ width: w, height: h, borderRadius: r, ...style }} aria-hidden="true" />;
+}
+
+/** Wraps placeholders shaped like the content on its way; read as "Loading" by screen readers. */
+export function Loading({ label = 'Loading', className, children }) {
+  return <div className={cx('cl-loading', className)} role="status" aria-busy="true" aria-label={label}>{children}</div>;
+}
+
+/** Placeholder heading and line for a Section while it loads. */
+export const SkeletonHead = ({ sub = '60%' }) => (
+  <Stack gap="sm"><Skeleton w={220} h={16} /><Skeleton w={sub} h={12} style={{ maxWidth: 520 }} /></Stack>
+);
+
+/** Our Rovo agent; the key matches the rovo:agent module in manifest.yml. */
+const AGENT = { type: 'forge', agentKey: 'closedloop-agent', agentName: 'ClosedLoop Quality Agent' };
+export const AGENT_FALLBACK = 'Open Ask Rovo in the top bar and pick ClosedLoop Quality Agent.';
+
+/**
+ * Opens Rovo chat with the ClosedLoop agent and a question already typed. ask(prompt, id); busy is
+ * the id of the button still opening; failed is true when Rovo could not be opened from here.
+ */
+export function useAskAgent() {
+  const [busy, setBusy] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const ask = async (prompt, id = prompt) => {
+    setFailed(false);
+    setBusy(id);
+    try {
+      await rovo.open({ ...AGENT, prompt });
+    } catch (e) {
+      console.error('[closedloop] rovo.open', e);
+      setFailed(true);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return { ask, busy, failed };
 }
 
 export const fmt = (n) => (n === null || n === undefined ? '–' : Number(n).toLocaleString('en-US'));

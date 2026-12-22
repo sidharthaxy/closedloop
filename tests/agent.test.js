@@ -466,9 +466,9 @@ describe('actions', () => {
     const base = { capaKey: 'CAPA-7', stepNo: 4, reason: 'Shift B torque low at 2.75 per 100; step 4 has no torque value.', evidenceIds: 'capa:CAPA-7:spike, sop-step:98305:4, sop-spec:98305:1' };
     // The live 15 Dec draft: value right, source cut short.
     const short = await draftSopChangeBody({ ...base, newText: 'Run the nutrunner on both bolts until it clicks at the torque of 25 ± 2 N·m specified on drawing DRW-L2-4471.' }, { accountId: 'a' }, deps);
-    expect(short).toMatchObject({ ok: false, error: { code: 'SPEC_SOURCE_INCOMPLETE' } });
-    expect(short.error.message).toMatch(/"Drawing DRW-L2-4471 rev C, note 6"/);
-    expect(db.draft).toBeUndefined();
+    expect(short).toMatchObject({ saved: true, status: 'DRAFT' });
+    expect(short.step.after).toMatch(/\(Drawing DRW-L2-4471 rev C, note 6\)\.$/);
+    expect(db.draft.afterText).toBe(short.step.after);
     const full = await draftSopChangeBody({ ...base, newText: 'Run the nutrunner on both bolts to 25 ± 2 N·m (drawing DRW-L2-4471 rev C, note 6) and check the reading on the controller.' }, { accountId: 'a' }, deps);
     expect(full).toMatchObject({ saved: true, status: 'DRAFT' });
     expect(missingSpecSources('Tighten to the torque on the part drawing.', [{ row: 1, specification: '25 ± 2 N·m', source: 'Drawing DRW-L2-4471 rev C, note 6' }])).toEqual([]);

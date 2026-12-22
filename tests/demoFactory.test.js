@@ -2,6 +2,7 @@
 // the real import, detection and verification code against an in-memory database and Jira; then the
 // story's approval and the time slider; then "Remove demo data".
 
+import { problemStage } from '../src/lib/present.js';
 import { describe, expect, it } from 'vitest';
 import { demoLoadJob, demoRemoveJob, DEMO_STATE_KEY, LOAD_PHASES, readDemoState } from '../src/jobs/demoFactory.js';
 import { detectJob } from '../src/jobs/detect.js';
@@ -110,7 +111,7 @@ function approveAndTrain(s, state) {
 
 // A Saturday (the harness's date), a Monday and a Sunday: the weeks line up differently on each.
 describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded on %s', (today) => {
-  it('loads through import, detection and verification: 10 past CAPAs and the Line 2 spike', async () => {
+  it('loads through import, detection and verification: 16 past CAPAs and the Line 2 spike', async () => {
     const s = await site(today);
     const state = await s.load();
     expect(state.status, state.message).toBe('DONE');
@@ -123,7 +124,7 @@ describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded o
     for (const m of [s.db.t.production, s.db.t.defects, s.db.t.roster, s.db.t.training]) {
       expect([...m.values()].every((r) => r.batchId === s.batchId && r.demo)).toBe(true);
     }
-    expect(s.db.t.capas).toHaveLength(11);
+    expect(s.db.t.capas).toHaveLength(20);
     expect(s.db.t.capas.every((c) => c.demo && c.batchId === s.batchId)).toBe(true);
     expect([...s.db.t.signals.values()].every((x) => x.demo)).toBe(true);
     expect([...s.db.t.verdicts.values()].every((v) => v.demo)).toBe(true);
@@ -133,14 +134,21 @@ describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded o
     expect(story).toMatchObject({ stationCode: 'L2_S32', shift: 'B', defectCode: 'TORQUE_LOW', stage: 'INVESTIGATE', effectiveDate: null });
     expect(story.ps).toBeCloseTo(110 / 4000);
 
-    // Past CAPAs: 9 closed FIXED by verification, with day 30 and 60 HOLDING first.
+    // Past CAPAs: 15 closed FIXED by verification, with day 30 and 60 HOLDING first.
     const past = state.capas.filter((c) => c.role === 'past');
-    expect(past).toHaveLength(9);
+    expect(past).toHaveLength(15);
     for (const c of past) {
       expect(s.capa(c.key)).toMatchObject({ stage: 'CLOSED', outcome: 'FIXED' });
       expect(s.verdicts(c.key).map((v) => v.verdict)).toEqual(['HOLDING', 'HOLDING', 'FIXED']);
       expect(s.jira.issues.get(c.key).category).toBe('done');
       expect(s.capa(c.key).rootCauseCategory).not.toBe('OPERATOR_ERROR');
+    }
+    // Open CAPAs part-way through: one each in Investigating, Fixing and Needs a manager.
+    const open = state.capas.filter((c) => c.role === 'inFlight');
+    expect(open.map((c) => c.expected)).toEqual(['INVESTIGATING', 'FIXING', 'MANAGER']);
+    for (const c of open) {
+      const changes = [...(Array.isArray(s.db.t.sopChanges) ? s.db.t.sopChanges : s.db.t.sopChanges.values())].filter((x) => x.capaKey === c.key);
+      expect(problemStage(s.capa(c.key), changes), c.key).toBe(c.expected);
     }
     // L2_S18: closed as operator error; its clock starts today.
     const oe = s.capa(state.operatorErrorKey);
@@ -192,7 +200,7 @@ describe.each(['2026-12-12', '2026-12-14', '2026-12-20'])('demo factory loaded o
     s.jira.refuseDelete.add(refused);
     const done = await demoRemoveJob({ batchId: s.batchId }, s.deps);
     expect(done.status).toBe('REMOVED');
-    expect(s.jira.deleted).toHaveLength(10);
+    expect(s.jira.deleted).toHaveLength(19);
     expect(done.removed.issuesClosed).toEqual([refused]);
     expect(s.jira.issues.get(refused).category).toBe('done');
     expect(s.db.t.capas).toEqual([]);

@@ -12,7 +12,7 @@
    for every check to turn green. ClosedLoop creates its own CAPA project and QMS space; if those keys are
    taken it picks free ones and never touches your existing data.
 3. Go to **Demo** and click **Load demo factory** (about a minute). It loads a synthetic plant: 25 stations,
-   SOP pages, a roster, training records and 10 past CAPAs, through the same import, detection and verdict
+   SOP pages, a roster, training records and 16 past CAPAs, through the same import, detection and verdict
    code as real files.
 
 **Demo walk (about 10 minutes)**

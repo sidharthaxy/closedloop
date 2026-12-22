@@ -18,6 +18,7 @@
   --cl-brand: var(--ds-background-brand-bold, #1868DB);
   --cl-radius: 12px;
   --cl-radius-sm: 8px;
+  --cl-border-hover: var(--ds-border-bold, #7D818A);
 
   /* stage accents */
   --cl-detected: var(--ds-icon-danger, #C9372C);
@@ -41,7 +42,9 @@ button, input, select, textarea { font-family: inherit; }
 * { box-sizing: border-box; }
 
 /* ---------- type ---------- */
+/* One scale, the ADS heading sizes: 24 (page), 20 (headline), 16 (section), 14 (card). */
 .cl-h1 { font-size: 24px; line-height: 28px; font-weight: 653; letter-spacing: -0.01em; margin: 0; }
+.cl-headline { font-size: 20px; line-height: 24px; letter-spacing: -0.005em; }
 .cl-h2 { font-size: 16px; line-height: 20px; font-weight: 653; margin: 0; }
 .cl-h3 { font-size: 14px; line-height: 20px; font-weight: 653; margin: 0; }
 .cl-p { margin: 0; font-size: 14px; line-height: 20px; }
@@ -74,7 +77,7 @@ button, input, select, textarea { font-family: inherit; }
 
 .cl-page { max-width: 1240px; margin: 0 auto; padding: 24px 32px 48px; }
 .cl-section { display: flex; flex-direction: column; gap: 12px; }
-.cl-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.cl-section-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
 .cl-divider { height: 1px; background: var(--cl-border); border: 0; margin: 0; }
 
 /* ---------- cards ---------- */
@@ -87,7 +90,7 @@ button, input, select, textarea { font-family: inherit; }
   position: relative;
 }
 .cl-card.tight { padding: 16px; }
-.cl-card.flush { padding: 0; overflow: hidden; }
+.cl-card.flush { padding: 0; overflow: hidden; overflow: clip; } /* clip, not hidden: a sticky table header still sticks */
 .cl-card.dashed { box-shadow: none; background: transparent; border: 1.5px dashed var(--cl-border); }
 .cl-card.selected { box-shadow: 0 0 0 2px var(--ds-border-selected, #1868DB), var(--cl-card-shadow); }
 .cl-card.danger { background: var(--ds-background-danger, #FFECEB); box-shadow: none; }
@@ -105,7 +108,7 @@ button, input, select, textarea { font-family: inherit; }
 .cl-logo {
   width: 44px; height: 44px; border-radius: 12px; flex: 0 0 auto; display: grid; place-items: center;
   background: linear-gradient(135deg, var(--ds-background-brand-bold, #1868DB) 0%, var(--ds-background-accent-teal-bolder, #206A83) 100%);
-  box-shadow: 0 4px 12px #1868DB40;
+  box-shadow: var(--cl-card-shadow); color: var(--ds-icon-inverse, #FFFFFF);
 }
 .cl-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px;
@@ -120,10 +123,17 @@ button, input, select, textarea { font-family: inherit; }
 .cl-tabs { margin-top: 4px; }
 
 /* ---------- stage pipeline ---------- */
-.cl-pipeline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.cl-pipeline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 16px; }
 @media (max-width: 1000px) { .cl-pipeline { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.cl-stage { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-.cl-stage-top { display: flex; align-items: center; justify-content: space-between; }
+.cl-card.cl-stage {
+  padding: 16px; display: flex; flex-direction: column; gap: 8px; height: 100%;
+  box-shadow: none; border: 1px solid var(--cl-border); transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+.cl-stage.interactive:hover { border-color: var(--cl-border-hover); box-shadow: var(--cl-card-shadow); }
+.cl-stage-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.cl-stage .cl-metric { font-size: 32px; line-height: 40px; }
+.cl-stage-text .cl-p { overflow-wrap: anywhere; }
+.cl-stage-bar { margin-top: auto; }
 .cl-stage-icon {
   width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center;
   background: color-mix(in srgb, var(--stage) 14%, transparent); color: var(--stage);
@@ -134,15 +144,23 @@ button, input, select, textarea { font-family: inherit; }
 .cl-stage-bar > span { display: block; height: 100%; background: var(--stage); border-radius: 2px; }
 
 /* ---------- attention ---------- */
-.cl-attn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 18px 20px 18px 24px; }
+.cl-attn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 16px 16px 24px; }
+/* Needs your attention: the accent runs the full height and tints the card a little, so it reads first. */
+.cl-attn-card { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--cl-border)); background: color-mix(in srgb, var(--accent) 5%, var(--cl-card)); }
+.cl-attn-card.accent::before { top: 0; bottom: 0; border-radius: 0; }
+@media (max-width: 520px) { .cl-attn { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- tables ---------- */
 .cl-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .cl-table th {
   text-align: left; font-size: 12px; line-height: 16px; font-weight: 653; color: var(--cl-subtle);
-  padding: 10px 16px; background: var(--ds-background-neutral-subtle, transparent); border-bottom: 1px solid var(--cl-border);
+  padding: 12px 16px; background: var(--cl-card); border-bottom: 2px solid var(--cl-border);
+  position: sticky; top: 0; z-index: 1;
 }
-.cl-table td { padding: 14px 16px; border-bottom: 1px solid var(--cl-border); vertical-align: middle; }
+.cl-table td { padding: 12px 16px; height: 56px; border-bottom: 1px solid var(--cl-border); vertical-align: middle; }
+.cl-table.top td { vertical-align: top; padding-top: 16px; padding-bottom: 16px; }
+.cl-table-problems .cl-col-problem { width: 52%; }
+.cl-table-problems .cl-col-stage { width: 1%; white-space: nowrap; }
 .cl-table tr:last-child td { border-bottom: 0; }
 .cl-table tbody tr { transition: background 100ms ease; }
 .cl-table tbody tr:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240A); }
@@ -167,6 +185,8 @@ button, input, select, textarea { font-family: inherit; }
 .cl-linkbtn:disabled { color: var(--ds-text-disabled, #080F214A); cursor: default; text-decoration: none; }
 .cl-bar { height: 8px; border-radius: 4px; background: var(--ds-background-neutral, #0515240F); overflow: hidden; display: flex; gap: 2px; }
 .cl-bar > span { display: block; height: 100%; border-radius: 4px; }
+.cl-bar.lg { height: 12px; border-radius: 6px; }
+.cl-bar.lg > span { border-radius: 6px; }
 .cl-code {
   font-family: var(--ds-font-family-code, ui-monospace, Menlo, monospace); font-size: 12px;
   background: var(--ds-background-neutral, #0515240F); padding: 2px 8px; border-radius: 6px;
@@ -197,8 +217,11 @@ button, input, select, textarea { font-family: inherit; }
 .cl-marks > span { position: absolute; top: 0; transform: translateX(-50%); }
 
 /* ---------- panel ---------- */
-.cl-panel { padding: 4px 2px 16px; display: flex; flex-direction: column; gap: 20px; background: var(--ds-surface, #FFF); }
-.cl-panel .cl-card { box-shadow: none; border: 1px solid var(--cl-border); }
+.cl-panel { padding: 4px 2px 16px; display: flex; flex-direction: column; gap: 16px; background: var(--ds-surface, #FFF); min-width: 0; overflow-wrap: break-word; }
+.cl-panel .cl-card { box-shadow: none; border: 1px solid var(--cl-border); padding: 16px; border-radius: var(--cl-radius-sm); }
+.cl-panel .cl-card.tight { padding: 12px; }
+.cl-panel .cl-h2 { overflow-wrap: anywhere; }
+.cl-panel .cl-divider { margin: 4px 0; }
 .cl-panel .cl-card.danger { border-color: transparent; }
 .cl-panel .cl-card.dashed { border: 1.5px dashed var(--cl-border); }
 html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
@@ -208,15 +231,29 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
 .cl-progress .done i { background: var(--ds-background-success-bold, #5B7F24); }
 .cl-progress .current i { background: var(--cl-brand); }
 .cl-progress .current span { color: var(--cl-text); font-weight: 653; }
-.cl-progress span { font-size: 12px; color: var(--cl-subtlest); }
-.cl-diff { border-radius: var(--cl-radius-sm); padding: 10px 12px; font-size: 14px; line-height: 20px; }
+.cl-progress span { font-size: 12px; color: var(--cl-subtlest); white-space: nowrap; }
+/* A narrow panel (Rovo chat open beside it) has no room for five labels: show only the current one. */
+@media (max-width: 420px) {
+  .cl-progress > div:not(.current) span { visibility: hidden; }
+  .cl-progress .current span { overflow: visible; position: relative; z-index: 1; }
+}
+.cl-diff { border-radius: var(--cl-radius-sm); padding: 8px 12px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .cl-diff.now { background: var(--ds-background-danger, #FFECEB); }
 .cl-diff.now span { text-decoration: line-through; color: var(--cl-subtle); }
 .cl-diff.new { background: var(--ds-background-success, #EFFFD6); }
 .cl-diff b { font-size: 11px; letter-spacing: 0.06em; margin-right: 6px; }
 
+/* ---------- loading placeholders (ADS skeleton tokens, so they follow the theme) ---------- */
+.cl-skel {
+  display: block; flex: 0 0 auto; max-width: 100%; border-radius: 4px;
+  background: var(--ds-skeleton, #0515240F); animation: cl-skel-pulse 1.4s ease-in-out infinite alternate;
+}
+@keyframes cl-skel-pulse { from { background-color: var(--ds-skeleton, #0515240F); } to { background-color: var(--ds-skeleton-subtle, #05152408); } }
+.cl-loading .cl-card { pointer-events: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .cl-card.interactive, .cl-details > summary::before, .cl-table tbody tr { transition: none; }
+  .cl-skel { animation: none; }
 }
 
 /* ---------- setup tab (older markup inside a card) ---------- */
@@ -237,6 +274,10 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
   position: absolute; top: 0; pointer-events: none; white-space: nowrap; font-size: 12px; line-height: 16px;
   background: var(--ds-background-neutral-bold, #292A2E); color: var(--ds-text-inverse, #FFFFFF); padding: 4px 8px; border-radius: 6px;
 }
+
+/* Overview: At a glance */
+.cl-glance { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 20px; }
+.cl-glance li::marker { color: var(--cl-subtlest); }
 
 /* M6: reject reason and the "Mark trained" list on the CAPA panel. */
 .cl-input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: var(--cl-radius-sm); font-size: 14px; line-height: 20px;

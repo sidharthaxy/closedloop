@@ -112,7 +112,7 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
   const { capa } = found;
 
   const stepNo = Math.trunc(Number(payload.stepNo));
-  const newText = String(payload.newText ?? '').trim();
+  let newText = String(payload.newText ?? '').trim();
   const reason = String(payload.reason ?? '').trim();
   const reasonHi = String(payload.reasonHi ?? '').trim();
   if (!Number.isInteger(stepNo) || stepNo < 1) return fail('BAD_STEP', 'stepNo must be the number of an SOP step (1 or more).');
@@ -151,10 +151,12 @@ export async function draftSopChangeBody(payload, { accountId }, deps = {}) {
 
   // A value with a unit (25 Nm, 3 mm, 40 °C, 5 s, 95 %) must come from the current SOP or the cited evidence.
   // A value quoted from the part specification names its source in full (drawing, revision, note).
+  // The source is added here rather than refused: a refusal made Rovo ask the person to confirm the
+  // same draft twice (live 20 Dec). The source text is the page's own, so nothing is invented.
   const uncited = missingSpecSources(newText, sop.specs);
   if (uncited.length) {
-    return fail('SPEC_SOURCE_INCOMPLETE', `The new step quotes ${uncited.map((u) => `"${u.specification}"`).join(', ')} from the part specification. `
-      + `Name its source in full, as written there: ${uncited.map((u) => `"${u.source}"`).join(', ')}.`, { specs: uncited });
+    const sources = [...new Set(uncited.map((u) => u.source))].join('; ');
+    newText = `${newText.replace(/[\s.]+$/, '')} (${sources}).`;
   }
 
   const invented = unsourcedQuantities(newText, [storageText(page.storage), ...sop.steps.flatMap((x) => [x.instruction, x.keyPoint, x.reason]), ...(await evidenceFigures(ids, { db, capa }))]);

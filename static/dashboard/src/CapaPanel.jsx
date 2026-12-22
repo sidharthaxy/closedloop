@@ -8,7 +8,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { invoke, rovo, router } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import {
-  Button, Card, Columns, Eyebrow, H2, H3, IssueLink, LinkButton, Lozenge, Notice, P, Row, Small, Stack, dateText, errorText,
+  AGENT_FALLBACK, Button, Card, Columns, Eyebrow, H2, H3, IssueLink, LinkButton, Loading, Lozenge, Notice, P, Row, Skeleton, Small, Stack, dateText,
+  errorText, useAskAgent,
 } from './ui.jsx';
 
 const STEPS = ['Detected', 'Investigating', 'Fixing', 'Proving', 'Closed'];
@@ -91,6 +92,27 @@ function InvestigationForm({ onSaved, onCancel, rovoOff }) {
         </Row>
       </Stack>
     </Card>
+  );
+}
+
+/** The panel's shape while it loads: stage, headline, progress, the three numbers and the proof days. */
+function PanelSkeleton() {
+  return (
+    <Loading label="Loading ClosedLoop" className="cl-panel">
+      <Row between><Skeleton w={72} h={10} /><Skeleton w={88} h={16} r={3} /></Row>
+      <Stack gap="xs"><Skeleton w="85%" h={18} /><Skeleton w="60%" h={12} /></Stack>
+      <div className="cl-progress">{STEPS.map((x) => <div key={x}><Skeleton h={4} r={2} /><Skeleton w="70%" h={10} /></div>)}</div>
+      <Columns min={150} gap={12}>
+        {[0, 1, 2].map((i) => (
+          <Card key={i} tight><Stack gap="xs"><Skeleton w="50%" h={10} /><Skeleton w="40%" h={24} /><Skeleton w="70%" h={10} /></Stack></Card>
+        ))}
+      </Columns>
+      <Stack gap="sm"><Skeleton w={110} h={14} /><Skeleton h={12} /><Skeleton w="75%" h={12} /></Stack>
+      <Stack gap="sm">
+        <Skeleton w={160} h={14} />
+        <Columns min={140} gap={12}>{[30, 60, 90].map((d) => <Card key={d} tight><Stack gap="xs"><Skeleton w={56} h={14} /><Skeleton w="80%" h={10} /></Stack></Card>)}</Columns>
+      </Stack>
+    </Loading>
   );
 }
 
@@ -240,7 +262,7 @@ function ChangeBox({ change, onChanged }) {
   return (
     <Card>
       <Stack gap="md">
-        <Row between gap="md">
+        <Row between wrap gap="sm">
           <H3>{title}</H3>
           {change.pageId && <LinkButton onClick={() => router.open(wikiPage(change.pageId))}>Open SOP in Confluence</LinkButton>}
         </Row>
@@ -250,7 +272,7 @@ function ChangeBox({ change, onChanged }) {
 
         {pending && !rejecting && (
           <Stack gap="sm">
-            <Row gap="sm">
+            <Row gap="sm" wrap>
               <Button appearance="primary" loading={busy === 'approve'} disabled={Boolean(busy)} onClick={() => decide('approve', {})}>Approve and publish</Button>
               <Button disabled={Boolean(busy)} onClick={() => { setRejecting(true); setResult(null); }}>Reject with a reason</Button>
             </Row>
@@ -262,7 +284,7 @@ function ChangeBox({ change, onChanged }) {
             <label className="cl-small cl-strong" htmlFor="cl-reject">Why is this change wrong? The agent reads this when it redrafts.</label>
             <textarea id="cl-reject" className="cl-input" rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder="For example: 24 Nm is the spec for M8 bolts; these hinges use M10 at 45 Nm." />
-            <Row gap="sm">
+            <Row gap="sm" wrap>
               <Button appearance="danger" loading={busy === 'reject'} disabled={Boolean(busy) || reason.trim().length < 10} onClick={() => decide('reject', { reason })}>Reject</Button>
               <Button appearance="subtle" disabled={Boolean(busy)} onClick={() => setRejecting(false)}>Cancel</Button>
             </Row>
@@ -271,7 +293,7 @@ function ChangeBox({ change, onChanged }) {
         {change.status === 'PUBLISHING' && <Row gap="sm"><Spinner size="small" /><Small>Being published in Confluence…</Small></Row>}
         {change.status === 'STALE' && <Notice tone="warn" title="Not published">{change.staleText}</Notice>}
         {change.status === 'REJECTED' && (
-          <Small><span className="cl-strong" style={{ color: 'var(--cl-text)' }}>Rejected:</span> {change.rejectReason ?? 'no reason recorded'}. The CAPA is back to Investigating; the agent reads this reason when it redrafts.</Small>
+          <Small><span className="cl-strong" style={{ color: 'var(--cl-text)' }}>Rejected:</span> {String(change.rejectReason ?? 'no reason recorded').replace(/[.!?\s]+$/, '')}. The CAPA is back to Investigating; the agent reads this reason when it redrafts.</Small>
         )}
         {change.status === 'APPROVED' && (
           <Stack gap="sm">
@@ -312,7 +334,7 @@ function TrainingCard({ training, own, onChanged }) {
   return (
     <Card>
       <Stack gap="md">
-        <Row between gap="md">
+        <Row between wrap gap="sm">
           <H3>Training on {training.sop}</H3>
           <Small faint>90% of shift {own} starts the clock</Small>
         </Row>
@@ -360,6 +382,8 @@ function TrainingCard({ training, own, onChanged }) {
 
 const POLL_MS = 2500;
 const POLL_FOR_MS = 60_000;
+const AGENT_POLL_MS = 8000;
+const AGENT_POLL_FOR_MS = 20 * 60_000;
 const WAITING_TOO_LONG = {
   effectiveDate: 'Setting the effective date is taking longer than usual. ClosedLoop finishes it in the background.',
   publishing: 'Publishing in Confluence is taking longer than usual.',
@@ -420,7 +444,7 @@ function CloseCard({ close, onChanged }) {
                 <label className="cl-small cl-strong" htmlFor="cl-close-reason">Why close without proof? This goes on the CAPA and at the top of its audit pack.</label>
                 <textarea id="cl-close-reason" className="cl-input" rows={3} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)}
                   placeholder="For example: the station was removed from the line on 1 Feb, so no more parts can be measured." />
-                <Row gap="sm">
+                <Row gap="sm" wrap>
                   <Button appearance="danger" loading={busy} disabled={busy || reason.trim().length < 30} onClick={() => submit(true)}>Close without proof</Button>
                   <Button appearance="subtle" disabled={busy} onClick={() => setWriting(false)}>Cancel</Button>
                 </Row>
@@ -489,6 +513,16 @@ export default function CapaPanel() {
     const t = setTimeout(load, POLL_MS);
     return () => clearTimeout(t);
   }, [data]);
+  // The agent works in the Rovo chat beside this panel (it records a cause, drafts or redrafts the SOP
+  // change): while the CAPA is open for investigation, re-read quietly so its work shows without a
+  // page reload. Stops after AGENT_POLL_FOR_MS, and never while a click above is still finishing.
+  const mountedAt = useRef(Date.now());
+  const investigatingNow = data?.stage === 'DETECTED' || data?.stage === 'INVESTIGATING';
+  useEffect(() => {
+    if (!investigatingNow || waitingFor || Date.now() - mountedAt.current > AGENT_POLL_FOR_MS) return undefined;
+    const t = setTimeout(() => { if (typeof document === 'undefined' || !document.hidden) load(); else setData((d) => (d ? { ...d } : d)); }, AGENT_POLL_MS);
+    return () => clearTimeout(t);
+  }, [data]);
   // After an install or upgrade the database is updated first (about a minute): try again by itself.
   useEffect(() => {
     if (!data?.updating) return undefined;
@@ -496,6 +530,7 @@ export default function CapaPanel() {
     return () => clearTimeout(t);
   }, [data]);
   const [checking, setChecking] = useState(false);
+  const agent = useAskAgent();
   const checkAgain = async () => {
     started.current = Date.now();
     setSlow(null);
@@ -505,7 +540,7 @@ export default function CapaPanel() {
   };
 
   if (error) return <Notice tone="danger" title="Could not load ClosedLoop">{error}</Notice>;
-  if (!data) return <Spinner label="Loading" />;
+  if (!data) return <PanelSkeleton />;
   if (data.updating) return <Notice tone="info" title="Updating ClosedLoop">ClosedLoop is updating its database after an install or upgrade. This takes about a minute; this panel continues by itself.</Notice>;
   if (data.error) return <Notice tone="info">{data.error}</Notice>;
   if (data.pending?.length) return <Notice tone="warn">ClosedLoop needs its setup run first: open the ClosedLoop page from the Apps menu.</Notice>;
@@ -515,9 +550,9 @@ export default function CapaPanel() {
 
   return (
     <div className="cl-panel">
-      <Row between>
+      <Row between wrap gap="sm">
         <Eyebrow>ClosedLoop</Eyebrow>
-        <Row gap="sm">
+        <Row gap="xs" wrap>
           {data.simulated && <Lozenge appearance="moved">Simulated · {dateText(data.asOf)}</Lozenge>}
           <Lozenge appearance={data.stageLozenge.appearance} isBold>{data.stageLozenge.text}</Lozenge>
         </Row>
@@ -535,6 +570,15 @@ export default function CapaPanel() {
       <Stack gap="xs">
         <H2>{headline.title}</H2>
         <P muted>{headline.sub}</P>
+      </Stack>
+
+      <Stack gap="xs">
+        <div>
+          <Button spacing="compact" loading={Boolean(agent.busy)} onClick={() => agent.ask(`Investigate ${data.key} and propose a root cause.`)}>
+            Ask the agent about this CAPA
+          </Button>
+        </div>
+        {agent.failed && <Small>{AGENT_FALLBACK}</Small>}
       </Stack>
 
       <Progress index={data.progress} />
@@ -594,7 +638,7 @@ export default function CapaPanel() {
             return (
               <Card key={d.day} tight look={waiting ? 'dashed' : undefined}>
                 <Stack gap="xs">
-                  <Row between>
+                  <Row between wrap gap="xs">
                     <P strong>Day {d.day}</P>
                     {!waiting && <Lozenge appearance={d.badge.appearance} isBold>{d.badge.text}</Lozenge>}
                   </Row>

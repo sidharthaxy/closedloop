@@ -1,12 +1,12 @@
-// Overview: where every problem stands, what needs attention, the rate chart of the newest spike and
-// how many fixes held. Everything comes from getOverview (src/lib/present.js), as of the working date.
+// Overview: where every problem stands, a few sentences at a glance, questions for the ClosedLoop
+// agent, what needs attention and how many fixes held. Numbers and text only: everything comes from
+// getOverview (src/lib/present.js), as of the working date.
 
 import React, { useEffect, useState } from 'react';
 import { invoke, router } from '@forge/bridge';
-import Spinner from '@atlaskit/spinner';
-import RateChart from './RateChart.jsx';
 import {
-  Button, Card, EmptyState, H2, H3, Icon, LinkButton, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText,
+  AGENT_FALLBACK, Button, Card, EmptyState, H2, H3, Icon, LinkButton, Loading, Lozenge, Notice, P, Row, Section, Skeleton, SkeletonHead, Small, Stack,
+  dateText, errorText, useAskAgent,
 } from './ui.jsx';
 
 const STAGE_LOOK = {
@@ -36,7 +36,7 @@ function Pipeline({ stages, go }) {
               <span className="cl-metric">{s.count}</span>
               <span className="cl-stage-icon"><Icon name={look.icon} size={16} /></span>
             </div>
-            <Stack gap="0">
+            <Stack gap="xs" className="cl-stage-text">
               <P strong>{s.label}</P>
               <Small>{s.hint}</Small>
             </Stack>
@@ -48,9 +48,82 @@ function Pipeline({ stages, go }) {
   );
 }
 
+/** The station an attention item is about, from its title ("Line 2 · Station 32 is making …"). */
+function stationOf(a) {
+  if (a.kind === 'NEW') return a.title.replace(/ is making .*$/, '');
+  if (a.kind === 'MANAGER') return a.title.replace(/ needs a manager.*$/, '');
+  if (a.kind === 'REOPENED') return a.title.replace(/^An old fix did not hold: /, '').replace(/ is back above normal$/, '');
+  return a.key;
+}
+const listOf = (items, fmt) => {
+  const shown = items.slice(0, 3).map(fmt).join(', ');
+  return items.length > 3 ? `${shown} and ${items.length - 3} more` : shown;
+};
+
+/** 3 to 5 plain sentences from what getOverview returned; a count of 0 says nothing. */
+export function glanceSentences(data) {
+  const of = (kind) => data.attention.filter((a) => a.kind === kind);
+  const stage = (id) => data.stages.find((s) => s.id === id)?.count ?? 0;
+  const out = [];
+  const spikes = of('NEW');
+  if (spikes.length) out.push(`${spikes.length} new spike${spikes.length === 1 ? '' : 's'}: ${listOf(spikes, (a) => `${stationOf(a)} (${a.key})`)}.`);
+  const manager = of('MANAGER');
+  if (manager.length) out.push(`${manager.length} problem${manager.length === 1 ? ' needs' : 's need'} a manager: ${listOf(manager, stationOf)}.`);
+  const reopened = of('REOPENED');
+  if (reopened.length) {
+    out.push(`${reopened.length} old fix${reopened.length === 1 ? ' did' : 'es did'} not hold and ${reopened.length === 1 ? 'was' : 'were'} reopened: ${listOf(reopened, (a) => `${stationOf(a)} (${a.key})`)}.`);
+  }
+  const approvals = of('APPROVAL');
+  if (approvals.length) out.push(`${approvals.length} SOP change${approvals.length === 1 ? ' is' : 's are'} waiting for your approval.`);
+  if (data.fixes?.total) out.push(`${data.fixes.held} of ${data.fixes.total} proven fix${data.fixes.total === 1 ? '' : 'es'} held.`);
+  const fixing = stage('FIXING');
+  if (fixing) out.push(`${fixing} fix${fixing === 1 ? ' is' : 'es are'} waiting on training.`);
+  const proving = stage('PROVING');
+  if (proving) out.push(`${proving} fix${proving === 1 ? ' is' : 'es are'} being proven at day 30, 60 and 90.`);
+  const investigating = stage('INVESTIGATING');
+  if (investigating) out.push(`${investigating} problem${investigating === 1 ? ' is' : 's are'} being investigated.`);
+  return out.slice(0, 5);
+}
+
+function AtAGlance({ data }) {
+  const lines = glanceSentences(data);
+  return (
+    <Section title="At a glance">
+      <Card>
+        {lines.length ? (
+          <ul className="cl-glance">{lines.map((t) => <li key={t}>{t}</li>)}</ul>
+        ) : <P muted>Nothing needs you right now</P>}
+      </Card>
+    </Section>
+  );
+}
+
+const QUESTIONS = [
+  { id: 'week', label: 'Summarise this week', prompt: 'Summarise this week\'s quality: open CAPAs, new spikes, and anything waiting on me.' },
+  { id: 'newest', label: 'Investigate the newest CAPA', prompt: 'Investigate the newest CAPA and propose a root cause.' },
+  { id: 'held', label: 'Which fixes did not hold?', prompt: 'Which past CAPAs did not hold, and why?' },
+];
+
+/** Buttons that open Rovo chat with the ClosedLoop agent and the question typed in. */
+function AskAgent() {
+  const { ask, busy, failed } = useAskAgent();
+  return (
+    <Section title="Ask the ClosedLoop agent">
+      <Card>
+        <Stack gap="sm">
+          {QUESTIONS.map((q) => (
+            <Button key={q.id} shouldFitContainer loading={busy === q.id} onClick={() => ask(q.prompt, q.id)}>{q.label}</Button>
+          ))}
+          {failed && <Small>{AGENT_FALLBACK}</Small>}
+        </Stack>
+      </Card>
+    </Section>
+  );
+}
+
 function AttentionCard({ a }) {
   return (
-    <Card flush accent={ATTENTION_ACCENT[a.kind] ?? 'var(--cl-brand)'}>
+    <Card flush className="cl-attn-card" accent={ATTENTION_ACCENT[a.kind] ?? 'var(--cl-brand)'}>
       <div className="cl-attn">
         <Stack gap="sm">
           <div><Lozenge appearance={a.appearance} isBold={a.kind !== 'APPROVAL'}>{a.badge}</Lozenge></div>
@@ -97,6 +170,49 @@ function FixesHeld({ fixes, go }) {
   );
 }
 
+/** The overview's shape while it loads: six stage cards, then attention cards beside the chart. */
+function OverviewSkeleton() {
+  return (
+    <Loading label="Loading the overview">
+      <Stack gap="xxl">
+        <Stack gap="md">
+          <SkeletonHead />
+          <div className="cl-pipeline">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <Card key={i} tight className="cl-stage cl-stage-skel">
+                <div className="cl-stage-top"><Skeleton w={40} h={32} /><Skeleton w={32} h={32} r={10} /></div>
+                <Stack gap="xs"><Skeleton w="70%" h={14} /><Skeleton w="90%" h={10} /></Stack>
+                <Skeleton h={4} r={2} style={{ marginTop: 'auto' }} />
+              </Card>
+            ))}
+          </div>
+        </Stack>
+        <div className="cl-split">
+          <Stack gap="md">
+            <Skeleton w={110} h={16} />
+            <Card><Stack gap="sm"><Skeleton w="60%" h={12} /><Skeleton w="50%" h={12} /><Skeleton w="40%" h={12} /></Stack></Card>
+          </Stack>
+          <Stack gap="md">
+            <Skeleton w={200} h={16} />
+            <Card><Stack gap="sm">{[0, 1, 2].map((i) => <Skeleton key={i} h={32} r={4} />)}</Stack></Card>
+          </Stack>
+        </div>
+        <div className="cl-split">
+          <Stack gap="md">
+            <SkeletonHead sub={80} />
+            {[0, 1].map((i) => (
+              <Card key={i}>
+                <Stack gap="sm"><Skeleton w={72} h={16} r={3} /><Skeleton w="65%" h={14} /><Skeleton w="45%" h={10} /></Stack>
+              </Card>
+            ))}
+          </Stack>
+          <Card><Stack gap="md"><Skeleton w="40%" h={14} /><Skeleton w={56} h={32} /><Skeleton h={8} r={4} /></Stack></Card>
+        </div>
+      </Stack>
+    </Loading>
+  );
+}
+
 export default function OverviewTab({ go }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -105,7 +221,7 @@ export default function OverviewTab({ go }) {
   }, []);
 
   if (error) return <Notice tone="danger" title="Could not load the overview">{error}</Notice>;
-  if (!data) return <Spinner label="Loading" />;
+  if (!data) return <OverviewSkeleton />;
   if (data.pending?.length) {
     return <Notice tone="warn" title="ClosedLoop is not set up yet">Open the Setup tab and run setup. It creates the database tables, the CAPA project and the SOP space.</Notice>;
   }
@@ -136,6 +252,11 @@ export default function OverviewTab({ go }) {
           </EmptyState>
         )
       ) : (
+        <>
+        <div className="cl-split">
+          <AtAGlance data={data} />
+          <AskAgent />
+        </div>
         <div className="cl-split">
           <Section tour="attention" title="Needs your attention" subtitle={data.attention.length ? `${data.attention.length} item${data.attention.length === 1 ? '' : 's'}` : null}>
             {data.attention.length ? (
@@ -150,22 +271,9 @@ export default function OverviewTab({ go }) {
               </Card>
             )}
           </Section>
-          <Stack gap="lg">
-            {data.chart?.points?.length > 0 && (
-              <Card data-tour="chart">
-                <Stack gap="md">
-                  <Stack gap="xs">
-                    <H3>{data.chart.title}</H3>
-                    <Small>{data.chart.sub}</Small>
-                  </Stack>
-                  <RateChart points={data.chart.points} />
-                  <Small>Grey band: the normal range, from the 8 weeks before the spike. Red: weeks outside it.</Small>
-                </Stack>
-              </Card>
-            )}
-            <FixesHeld fixes={data.fixes} go={go} />
-          </Stack>
+          <FixesHeld fixes={data.fixes} go={go} />
         </div>
+        </>
       )}
       <Small faint>
         {data.stationCount} station{data.stationCount === 1 ? '' : 's'} checked · as of {dateText(data.asOf)}

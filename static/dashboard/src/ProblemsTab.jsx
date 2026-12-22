@@ -3,8 +3,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
-import Spinner from '@atlaskit/spinner';
-import { Button, Card, EmptyState, IssueLink, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText, fmt } from './ui.jsx';
+import {
+  Button, Card, EmptyState, IssueLink, Loading, Lozenge, Notice, P, Row, Section, Skeleton, SkeletonHead, Small, Stack, dateText, errorText, fmt,
+} from './ui.jsx';
 
 const STAGE_LOZENGE = {
   DETECTED: 'removed', INVESTIGATING: 'moved', FIXING: 'new', PROVING: 'inprogress', CLOSED: 'success', MANAGER: 'removed',
@@ -18,6 +19,34 @@ const stationLabel = (code) => {
   return m ? `Line ${m[1]} · Station ${m[2]}` : code;
 };
 
+/** The problems table's shape while it loads: filter buttons, a header row and a few problem rows. */
+function ProblemsSkeleton() {
+  return (
+    <Loading label="Loading the problems">
+      <Stack gap="md">
+        <div className="cl-section-head">
+          <SkeletonHead />
+          <Row gap="xs">{[64, 96, 84].map((w) => <Skeleton key={w} w={w} h={32} r={4} />)}</Row>
+        </div>
+        <Card flush>
+          <table className="cl-table top cl-table-problems">
+            <thead><tr><th className="cl-col-problem"><Skeleton w={56} h={10} /></th><th className="cl-col-stage"><Skeleton w={40} h={10} /></th><th><Skeleton w={64} h={10} /></th></tr></thead>
+            <tbody>
+              {[0, 1, 2, 3].map((i) => (
+                <tr key={i}>
+                  <td><Stack gap="xs"><Skeleton w="75%" h={14} /><Skeleton w="50%" h={10} /></Stack></td>
+                  <td><Skeleton w={80} h={16} r={3} /></td>
+                  <td><Stack gap="xs"><Skeleton w={96} h={16} r={3} /><Skeleton w="85%" h={10} /></Stack></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </Stack>
+    </Loading>
+  );
+}
+
 export default function ProblemsTab({ go }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -25,7 +54,7 @@ export default function ProblemsTab({ go }) {
   useEffect(() => { invoke('getProblems').then(setData).catch((e) => setError(errorText(e))); }, []);
 
   if (error) return <Notice tone="danger" title="Could not load the problems">{error}</Notice>;
-  if (!data) return <Spinner label="Loading" />;
+  if (!data) return <ProblemsSkeleton />;
   if (data.pending?.length) return <Notice tone="warn">Open the Setup tab and run setup first.</Notice>;
   const label = Object.fromEntries(data.stages.map((s) => [s.id, s.label]));
   const rows = filter ? data.rows.filter((r) => r.stage === filter) : data.rows;
@@ -46,9 +75,9 @@ export default function ProblemsTab({ go }) {
       >
         {rows.length ? (
           <Card flush>
-            <table className="cl-table">
+            <table className="cl-table top cl-table-problems">
               <thead>
-                <tr><th style={{ width: '52%' }}>Problem</th><th>Stage</th><th>Last check</th></tr>
+                <tr><th className="cl-col-problem">Problem</th><th className="cl-col-stage">Stage</th><th>Last check</th></tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
@@ -62,11 +91,11 @@ export default function ProblemsTab({ go }) {
                         </Small>
                       </Stack>
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}><Lozenge appearance={STAGE_LOZENGE[r.stage]}>{label[r.stage]}</Lozenge></td>
+                    <td className="cl-col-stage"><Lozenge appearance={STAGE_LOZENGE[r.stage]}>{label[r.stage]}</Lozenge></td>
                     <td>
                       <Stack gap="xs">
                         {r.day !== null && (
-                          <Row gap="sm"><Lozenge appearance={r.badge.appearance} isBold>{r.badge.text}</Lozenge><Small faint>Day {r.day}</Small></Row>
+                          <Row gap="sm" wrap><Lozenge appearance={r.badge.appearance} isBold>{r.badge.text}</Lozenge><Small faint>Day {r.day}</Small></Row>
                         )}
                         <Small>{r.sentence}</Small>
                       </Stack>

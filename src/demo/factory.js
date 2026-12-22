@@ -75,34 +75,69 @@ const STATIONS = [
  * weeks later. Each is on its own station and defect code, as detection keys CAPAs.
  */
 export const PAST_FIXES = [
-  { station: 'L1_S5', shift: 'A', code: 'WELD_POROSITY', spike: 10, counts: [48, 51], category: 'EQUIPMENT', step: 2,
+  { station: 'L1_S3', shift: 'A', code: 'WELD_POROSITY', spike: 9, counts: [44, 47], category: 'EQUIPMENT', step: 2,
+    cause: 'The shielding gas regulator wore and the flow drifted low; nothing checked the flow at start-up.',
+    after: 'Check the gas flow meter at shift start and after each bottle change; replace the regulator if it reads outside the range on the weld card.' },
+  { station: 'L1_S10', shift: 'B', code: 'MISALIGNED', spike: 11, counts: [34, 37], category: 'METHOD', step: 2,
+    cause: 'Step 2 did not say to push the panel against both datum stops before clamping.',
+    after: 'Push the panel against both datum stops, then close the clamp.' },
+  { station: 'L1_S17', shift: 'A', code: 'MISSING_NUT', spike: 13, counts: [38, 41], category: 'ORGANISATIONAL', step: 1,
+    cause: 'Nut feeder refills were left to the operator, who also covered the next station during breaks.',
+    after: 'The team leader refills the nut feeder at each break; do not leave the station with the feeder below the refill line.' },
+  { station: 'L2_S21', shift: 'B', code: 'LABEL_WRONG', spike: 15, counts: [27, 29], category: 'DESIGN', step: 3,
+    cause: 'The label template kept the previous order\'s variant after a changeover; the default was removed from the template.',
+    after: 'Scan the order barcode before printing and check the variant on the label matches the order sheet.' },
+  { station: 'L3_S44', shift: 'A', code: 'LEAK', spike: 17, counts: [40, 42], category: 'MATERIAL', step: 2,
+    cause: 'A new O-ring supplier\'s parts ran slightly undersized and goods-in had no gauge check.',
+    after: 'Check each new O-ring lot with the go/no-go gauge at goods-in before it reaches the line.' },
+  { station: 'L1_S20', shift: 'B', code: 'SCRATCH', spike: 19, counts: [35, 38], category: 'ENVIRONMENT', step: 1,
+    cause: 'After the rack layout changed, parts were stacked without separators.',
+    after: 'Put a foam separator between parts on the rack; never stack parts directly.' },
+  { station: 'L1_S5', shift: 'A', code: 'WELD_POROSITY', spike: 10, counts: [32, 35], category: 'EQUIPMENT', step: 2,
     cause: 'Weld tips were dressed once per shift, not by weld count, so they wore out on long runs.',
     after: 'Dress the weld tips when the controller\'s weld counter reaches the limit on the tip card, and at shift start.' },
   { station: 'L1_S14', shift: 'B', code: 'SEALANT_GAP', spike: 12, counts: [46, 50], category: 'MATERIAL', step: 1,
     cause: 'A new sealant lot ran thinner and nothing at goods-in checked viscosity.',
     after: 'Check the sealant lot\'s viscosity label against the incoming inspection record before loading the drum.' },
-  { station: 'L2_S15', shift: 'A', code: 'CONNECTOR_UNSEATED', spike: 14, counts: [40, 44], category: 'METHOD', step: 3,
+  { station: 'L2_S15', shift: 'A', code: 'CONNECTOR_UNSEATED', spike: 14, counts: [30, 33], category: 'METHOD', step: 3,
     cause: 'Step 3 had no push-pull check after seating the connector.',
     after: 'Seat the connector until the latch clicks, then pull back on the housing to confirm it is locked.' },
-  { station: 'L2_S24', shift: 'B', code: 'TORQUE_HIGH', spike: 16, counts: [40, 42], category: 'MEASUREMENT', step: 5,
+  { station: 'L2_S24', shift: 'B', code: 'TORQUE_HIGH', spike: 16, counts: [52, 55], category: 'MEASUREMENT', step: 5,
     cause: 'The nutrunner was checked by calendar only and drifted between checks.',
     after: 'Run the torque check on the test joint and record it on the tool card before the first part of the shift.' },
-  { station: 'L2_S27', shift: 'A', code: 'MISALIGNED', spike: 18, counts: [45, 47], category: 'METHOD', step: 3,
+  { station: 'L2_S27', shift: 'A', code: 'MISALIGNED', spike: 18, counts: [36, 38], category: 'METHOD', step: 3,
     cause: 'Step 3 did not say to seat the mirror base on the locating pins before clamping.',
     after: 'Seat the mirror base on both locating pins, then close the clamp.' },
   { station: 'L3_S38', shift: 'B', code: 'LEAK', spike: 20, counts: [60, 62], category: 'EQUIPMENT', step: 2,
     cause: 'The leak tester\'s test-head seal had no inspection or change rule.',
     after: 'Inspect the test-head seal at shift start and replace it if it is cut or flattened.' },
-  { station: 'L3_S42', shift: 'A', code: 'PAINT_RUN', spike: 22, counts: [44, 46], category: 'ENVIRONMENT', step: 1,
+  { station: 'L3_S42', shift: 'A', code: 'PAINT_RUN', spike: 22, counts: [28, 30], category: 'ENVIRONMENT', step: 1,
     cause: 'Booth humidity rose with the season and the spray step had no humidity limit.',
     after: 'Check the booth humidity reading before spraying; stop and call the team leader if it is outside the range on the booth panel.' },
   { station: 'L3_S46', shift: 'B', code: 'MISSING_CLIP', spike: 24, counts: [36, 38], category: 'ORGANISATIONAL', step: 1,
     cause: 'Clip bin refills were not part of the shift handover, so shift B started with empty bins.',
     after: 'At handover, check both clip bins are full and sign the handover sheet.' },
-  { station: 'L3_S50', shift: 'A', code: 'ELECTRICAL_TEST', spike: 26, counts: [44, 46], category: 'DESIGN', step: 4,
+  { station: 'L3_S50', shift: 'A', code: 'ELECTRICAL_TEST', spike: 26, counts: [58, 61], category: 'DESIGN', step: 4,
     cause: 'The harness routing let the connector pull loose before the end-of-line test; a routing clip was added to the drawing.',
     after: 'Route the harness through the clip on the bracket before connecting it.' },
 ];
+
+/**
+ * Open CAPAs part-way through, so every stage on the Overview has work in it: each spiked four and
+ * five weeks ago. Investigating has a cause recorded; Fixing has an approved SOP change with the shift
+ * still training; the manager case reopened twice.
+ */
+export const IN_FLIGHT = [
+  { station: 'L1_S8', shift: 'A', code: 'SEALANT_GAP', counts: [36, 39], stage: 'INVESTIGATING', category: 'MATERIAL',
+    cause: 'The sealant drums from the new warehouse sat in an unheated bay; cold sealant may be flowing short at the nozzle.' },
+  { station: 'L3_S40', shift: 'B', code: 'CONNECTOR_UNSEATED', counts: [26, 28], stage: 'FIXING', category: 'METHOD', step: 2,
+    cause: 'Step 2 did not say to check the connector latch after seating it.',
+    after: 'Seat the connector until the latch clicks, then pull back on the housing to confirm it is locked.' },
+  { station: 'L2_S12', shift: 'A', code: 'SCRATCH', counts: [33, 35], stage: 'MANAGER', category: 'ENVIRONMENT',
+    cause: 'Two fixes to the part racks did not hold; the scratches come back within weeks. A manager has to decide on new racks.' },
+];
+const IN_FLIGHT_SPIKE = PAST_WEEKS - 6; // weeks 38 and 39 of 44: about a month before the last full week
+const IN_FLIGHT_TRAINED = 3; // Fixing: 3 of 8 per shift trained on the new SOP version so far
 
 const L2_S18_SPIKE = 38; // weeks 38 and 39: six weeks before the last full week
 const L2_S18_COUNTS = [40, 42];
@@ -156,6 +191,8 @@ export function buildDemoFactory(today) {
       }
       if (st.code === OPERATOR_ERROR.station && shift === OPERATOR_ERROR.shift && code === OPERATOR_ERROR.code
         && past >= L2_S18_SPIKE && past < L2_S18_SPIKE + 2) return L2_S18_COUNTS[past - L2_S18_SPIKE];
+      const open = IN_FLIGHT.find((x) => x.station === st.code && x.shift === shift && x.code === code);
+      if (open && past >= IN_FLIGHT_SPIKE && past < IN_FLIGHT_SPIKE + 2) return open.counts[past - IN_FLIGHT_SPIKE];
       return pattern(mean, past);
     }
     if (fix) return Math.round(mean * 0.7) + POST[k % 4];
@@ -202,6 +239,10 @@ export function buildDemoFactory(today) {
           // The refresher on v2: 8 of 10 of shift A in the last week, the last two today (90% today).
           if (shift === OPERATOR_ERROR.shift) training.push([op, sop, opError.toVersion, i < 8 ? addDays(today, -8 + i) : today]);
           else training.push([op, sop, opError.toVersion, addDays(today, -5)]);
+        } else if (IN_FLIGHT.some((x) => x.station === st.code && x.stage === 'FIXING')) {
+          // The approved change is live; only the first few of each shift have trained on it.
+          training.push([op, sop, st.sopVersion, addDays(today, -300)]);
+          if (i < IN_FLIGHT_TRAINED) training.push([op, sop, st.sopVersion + 1, addDays(today, -3)]);
         } else if (fix) {
           training.push([op, sop, fix.fromVersion, addDays(today, -400)]);
           training.push([op, sop, fix.fromVersion + 1, fix.trainedOn]);
@@ -244,6 +285,19 @@ export function buildDemoFactory(today) {
         expected: 'CLOSED_MANUAL',
       },
     ],
+    // Open CAPAs part-way through (Investigating, Fixing, Needs a manager).
+    inFlight: IN_FLIGHT.map((x) => {
+      const st = STATIONS.find((s) => s.code === x.station);
+      return {
+        station: x.station, shift: x.shift, code: x.code, stage: x.stage, category: x.category, systemicCause: x.cause,
+        decidedOn: addDays(today, -14),
+        sopChange: x.stage === 'FIXING'
+          ? { sopCode: sopCodeOf(x.station), baseVersion: st.sopVersion, newVersion: st.sopVersion + 1, stepNo: x.step, afterText: x.after,
+            reason: x.cause, publishedOn: addDays(today, -4) }
+          : null,
+        reopenedOn: x.stage === 'MANAGER' ? addDays(today, -10) : null,
+      };
+    }),
     story: { ...STORY, spikeWeeks: pastWeeks.slice(-2) },
     operatorError: { ...OPERATOR_ERROR, effectiveDate: today, spikeWeeks: pastWeeks.slice(L2_S18_SPIKE, L2_S18_SPIKE + 2) },
   };
