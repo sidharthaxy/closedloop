@@ -8,7 +8,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { invoke, rovo, router } from '@forge/bridge';
 import Spinner from '@atlaskit/spinner';
 import {
-  Button, Card, Columns, Eyebrow, H2, H3, IssueLink, LinkButton, Loading, Lozenge, Notice, P, Row, Skeleton, Small, Stack, dateText, errorText,
+  AGENT_FALLBACK, Button, Card, Columns, Eyebrow, H2, H3, IssueLink, LinkButton, Loading, Lozenge, Notice, P, Row, Skeleton, Small, Stack, dateText,
+  errorText, useAskAgent,
 } from './ui.jsx';
 
 const STEPS = ['Detected', 'Investigating', 'Fixing', 'Proving', 'Closed'];
@@ -529,6 +530,7 @@ export default function CapaPanel() {
     return () => clearTimeout(t);
   }, [data]);
   const [checking, setChecking] = useState(false);
+  const agent = useAskAgent();
   const checkAgain = async () => {
     started.current = Date.now();
     setSlow(null);
@@ -568,6 +570,15 @@ export default function CapaPanel() {
       <Stack gap="xs">
         <H2>{headline.title}</H2>
         <P muted>{headline.sub}</P>
+      </Stack>
+
+      <Stack gap="xs">
+        <div>
+          <Button spacing="compact" loading={Boolean(agent.busy)} onClick={() => agent.ask(`Investigate ${data.key} and propose a root cause.`)}>
+            Ask the agent about this CAPA
+          </Button>
+        </div>
+        {agent.failed && <Small>{AGENT_FALLBACK}</Small>}
       </Stack>
 
       <Progress index={data.progress} />

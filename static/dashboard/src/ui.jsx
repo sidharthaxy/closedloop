@@ -2,8 +2,8 @@
 // static stylesheet, always allowed in Forge's Custom UI iframe) on the Atlassian Design System token
 // variables; buttons, lozenges, tabs, messages and the slider are ADS components.
 
-import React from 'react';
-import { router } from '@forge/bridge';
+import React, { useState } from 'react';
+import { rovo, router } from '@forge/bridge';
 import ADSButton from '@atlaskit/button/new';
 import SectionMessage from '@atlaskit/section-message';
 import Lozenge from '@atlaskit/lozenge';
@@ -154,6 +154,32 @@ export function Loading({ label = 'Loading', className, children }) {
 export const SkeletonHead = ({ sub = '60%' }) => (
   <Stack gap="sm"><Skeleton w={220} h={16} /><Skeleton w={sub} h={12} style={{ maxWidth: 520 }} /></Stack>
 );
+
+/** Our Rovo agent; the key matches the rovo:agent module in manifest.yml. */
+const AGENT = { type: 'forge', agentKey: 'closedloop-agent', agentName: 'ClosedLoop Quality Agent' };
+export const AGENT_FALLBACK = 'Open Ask Rovo in the top bar and pick ClosedLoop Quality Agent.';
+
+/**
+ * Opens Rovo chat with the ClosedLoop agent and a question already typed. ask(prompt, id); busy is
+ * the id of the button still opening; failed is true when Rovo could not be opened from here.
+ */
+export function useAskAgent() {
+  const [busy, setBusy] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const ask = async (prompt, id = prompt) => {
+    setFailed(false);
+    setBusy(id);
+    try {
+      await rovo.open({ ...AGENT, prompt });
+    } catch (e) {
+      console.error('[closedloop] rovo.open', e);
+      setFailed(true);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return { ask, busy, failed };
+}
 
 export const fmt = (n) => (n === null || n === undefined ? '–' : Number(n).toLocaleString('en-US'));
 /** An error this page wrote for people (a file too big, a row to fix): errorText shows it as is. */
