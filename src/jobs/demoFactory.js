@@ -195,6 +195,31 @@ const PHASES = {
       }
       state.capas.push({ key: capa.issueKey, station: h.station, shift: h.shift, code: h.code, role: h.closedManually ? 'operatorError' : 'past', expected: h.expected });
     }
+    for (const h of f.inFlight) {
+      const capa = find(h.station, h.shift, h.code);
+      if (!capa) throw new Error(`detection did not open the expected CAPA for ${h.station} shift ${h.shift} ${h.code}`);
+      await deps.detectionDb.updateCapa(capa.issueKey, { rootCauseCategory: h.category, systemicCause: h.systemicCause });
+      await deps.jira.mergeProperty(capa.issueKey, { rootCause: { category: h.category, systemicCause: h.systemicCause, proposedBy: null, pickedBy: null }, demo: true });
+      const lines = [para(bold('Plant history (demo factory). '), `Root cause recorded on ${h.decidedOn}: ${CATEGORIES[h.category] ?? h.category}. ${h.systemicCause}`)];
+      if (h.sopChange) {
+        const c = h.sopChange;
+        await deps.db.insertHistorySopChange({
+          id: `${state.batchId.slice(0, 20)}-${capa.issueKey}`, capaKey: capa.issueKey, pageId: pageOf(h.station),
+          baseVersion: c.baseVersion, stepNo: c.stepNo, afterText: c.afterText, reason: c.reason, sopCode: c.sopCode,
+          newVersion: c.newVersion, publishedOn: c.publishedOn, batchId: state.batchId,
+        });
+        lines.push(para(`Fix approved: ${c.sopCode} v${c.newVersion}, step ${c.stepNo}, published ${c.publishedOn}. The proof clock starts when 90% of shift ${h.shift} has trained on it.`));
+        await deps.jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new');
+      }
+      if (h.stage === 'MANAGER') {
+        await deps.detectionDb.updateCapa(capa.issueKey, { reopenCount: 2, lastReopenOn: h.reopenedOn, escalated: true });
+        await deps.jira.mergeProperty(capa.issueKey, { escalated: true });
+        lines.push(para('Reopened twice: two earlier fixes did not hold at their checks. ClosedLoop handed it to a manager on ' + h.reopenedOn + '.'));
+        await deps.jira.transitionToCategory(capa.issueKey, 'indeterminate', 'new');
+      }
+      await deps.jira.addComment(capa.issueKey, doc(...lines));
+      state.capas.push({ key: capa.issueKey, station: h.station, shift: h.shift, code: h.code, role: 'inFlight', expected: h.stage });
+    }
     const story = find(f.story.station, f.story.shift, f.story.code);
     if (!story) throw new Error(`detection did not open the CAPA for the ${f.story.station} shift ${f.story.shift} spike`);
     state.storyKey = story.issueKey;

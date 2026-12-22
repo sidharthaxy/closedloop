@@ -122,6 +122,23 @@ export const PAST_FIXES = [
     after: 'Route the harness through the clip on the bracket before connecting it.' },
 ];
 
+/**
+ * Open CAPAs part-way through, so every stage on the Overview has work in it: each spiked four and
+ * five weeks ago. Investigating has a cause recorded; Fixing has an approved SOP change with the shift
+ * still training; the manager case reopened twice.
+ */
+export const IN_FLIGHT = [
+  { station: 'L1_S8', shift: 'A', code: 'SEALANT_GAP', counts: [36, 39], stage: 'INVESTIGATING', category: 'MATERIAL',
+    cause: 'The sealant drums from the new warehouse sat in an unheated bay; cold sealant may be flowing short at the nozzle.' },
+  { station: 'L3_S40', shift: 'B', code: 'CONNECTOR_UNSEATED', counts: [26, 28], stage: 'FIXING', category: 'METHOD', step: 2,
+    cause: 'Step 2 did not say to check the connector latch after seating it.',
+    after: 'Seat the connector until the latch clicks, then pull back on the housing to confirm it is locked.' },
+  { station: 'L2_S12', shift: 'A', code: 'SCRATCH', counts: [33, 35], stage: 'MANAGER', category: 'ENVIRONMENT',
+    cause: 'Two fixes to the part racks did not hold; the scratches come back within weeks. A manager has to decide on new racks.' },
+];
+const IN_FLIGHT_SPIKE = PAST_WEEKS - 6; // weeks 38 and 39 of 44: about a month before the last full week
+const IN_FLIGHT_TRAINED = 3; // Fixing: 3 of 8 per shift trained on the new SOP version so far
+
 const L2_S18_SPIKE = 38; // weeks 38 and 39: six weeks before the last full week
 const L2_S18_COUNTS = [40, 42];
 const STORY_COUNTS = [52, 58]; // the last two full weeks
@@ -174,6 +191,8 @@ export function buildDemoFactory(today) {
       }
       if (st.code === OPERATOR_ERROR.station && shift === OPERATOR_ERROR.shift && code === OPERATOR_ERROR.code
         && past >= L2_S18_SPIKE && past < L2_S18_SPIKE + 2) return L2_S18_COUNTS[past - L2_S18_SPIKE];
+      const open = IN_FLIGHT.find((x) => x.station === st.code && x.shift === shift && x.code === code);
+      if (open && past >= IN_FLIGHT_SPIKE && past < IN_FLIGHT_SPIKE + 2) return open.counts[past - IN_FLIGHT_SPIKE];
       return pattern(mean, past);
     }
     if (fix) return Math.round(mean * 0.7) + POST[k % 4];
@@ -220,6 +239,10 @@ export function buildDemoFactory(today) {
           // The refresher on v2: 8 of 10 of shift A in the last week, the last two today (90% today).
           if (shift === OPERATOR_ERROR.shift) training.push([op, sop, opError.toVersion, i < 8 ? addDays(today, -8 + i) : today]);
           else training.push([op, sop, opError.toVersion, addDays(today, -5)]);
+        } else if (IN_FLIGHT.some((x) => x.station === st.code && x.stage === 'FIXING')) {
+          // The approved change is live; only the first few of each shift have trained on it.
+          training.push([op, sop, st.sopVersion, addDays(today, -300)]);
+          if (i < IN_FLIGHT_TRAINED) training.push([op, sop, st.sopVersion + 1, addDays(today, -3)]);
         } else if (fix) {
           training.push([op, sop, fix.fromVersion, addDays(today, -400)]);
           training.push([op, sop, fix.fromVersion + 1, fix.trainedOn]);
@@ -262,6 +285,19 @@ export function buildDemoFactory(today) {
         expected: 'CLOSED_MANUAL',
       },
     ],
+    // Open CAPAs part-way through (Investigating, Fixing, Needs a manager).
+    inFlight: IN_FLIGHT.map((x) => {
+      const st = STATIONS.find((s) => s.code === x.station);
+      return {
+        station: x.station, shift: x.shift, code: x.code, stage: x.stage, category: x.category, systemicCause: x.cause,
+        decidedOn: addDays(today, -14),
+        sopChange: x.stage === 'FIXING'
+          ? { sopCode: sopCodeOf(x.station), baseVersion: st.sopVersion, newVersion: st.sopVersion + 1, stepNo: x.step, afterText: x.after,
+            reason: x.cause, publishedOn: addDays(today, -4) }
+          : null,
+        reopenedOn: x.stage === 'MANAGER' ? addDays(today, -10) : null,
+      };
+    }),
     story: { ...STORY, spikeWeeks: pastWeeks.slice(-2) },
     operatorError: { ...OPERATOR_ERROR, effectiveDate: today, spikeWeeks: pastWeeks.slice(L2_S18_SPIKE, L2_S18_SPIKE + 2) },
   };
