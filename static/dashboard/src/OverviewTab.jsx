@@ -3,10 +3,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { invoke, router } from '@forge/bridge';
-import Spinner from '@atlaskit/spinner';
 import RateChart from './RateChart.jsx';
 import {
-  Button, Card, EmptyState, H2, H3, Icon, LinkButton, Lozenge, Notice, P, Row, Section, Small, Stack, dateText, errorText,
+  Button, Card, EmptyState, H2, H3, Icon, LinkButton, Loading, Lozenge, Notice, P, Row, Section, Skeleton, SkeletonHead, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
 const STAGE_LOOK = {
@@ -36,7 +35,7 @@ function Pipeline({ stages, go }) {
               <span className="cl-metric">{s.count}</span>
               <span className="cl-stage-icon"><Icon name={look.icon} size={16} /></span>
             </div>
-            <Stack gap="0">
+            <Stack gap="xs" className="cl-stage-text">
               <P strong>{s.label}</P>
               <Small>{s.hint}</Small>
             </Stack>
@@ -50,7 +49,7 @@ function Pipeline({ stages, go }) {
 
 function AttentionCard({ a }) {
   return (
-    <Card flush accent={ATTENTION_ACCENT[a.kind] ?? 'var(--cl-brand)'}>
+    <Card flush className="cl-attn-card" accent={ATTENTION_ACCENT[a.kind] ?? 'var(--cl-brand)'}>
       <div className="cl-attn">
         <Stack gap="sm">
           <div><Lozenge appearance={a.appearance} isBold={a.kind !== 'APPROVAL'}>{a.badge}</Lozenge></div>
@@ -97,6 +96,42 @@ function FixesHeld({ fixes, go }) {
   );
 }
 
+/** The overview's shape while it loads: six stage cards, then attention cards beside the chart. */
+function OverviewSkeleton() {
+  return (
+    <Loading label="Loading the overview">
+      <Stack gap="xxl">
+        <Stack gap="md">
+          <SkeletonHead />
+          <div className="cl-pipeline">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <Card key={i} tight className="cl-stage cl-stage-skel">
+                <div className="cl-stage-top"><Skeleton w={40} h={32} /><Skeleton w={32} h={32} r={10} /></div>
+                <Stack gap="xs"><Skeleton w="70%" h={14} /><Skeleton w="90%" h={10} /></Stack>
+                <Skeleton h={4} r={2} style={{ marginTop: 'auto' }} />
+              </Card>
+            ))}
+          </div>
+        </Stack>
+        <div className="cl-split">
+          <Stack gap="md">
+            <SkeletonHead sub={80} />
+            {[0, 1].map((i) => (
+              <Card key={i}>
+                <Stack gap="sm"><Skeleton w={72} h={16} r={3} /><Skeleton w="65%" h={14} /><Skeleton w="45%" h={10} /></Stack>
+              </Card>
+            ))}
+          </Stack>
+          <Stack gap="lg">
+            <Card><Stack gap="md"><Skeleton w="60%" h={14} /><Skeleton h={160} r={8} /></Stack></Card>
+            <Card><Stack gap="md"><Skeleton w="40%" h={14} /><Skeleton w={56} h={32} /><Skeleton h={8} r={4} /></Stack></Card>
+          </Stack>
+        </div>
+      </Stack>
+    </Loading>
+  );
+}
+
 export default function OverviewTab({ go }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -105,7 +140,7 @@ export default function OverviewTab({ go }) {
   }, []);
 
   if (error) return <Notice tone="danger" title="Could not load the overview">{error}</Notice>;
-  if (!data) return <Spinner label="Loading" />;
+  if (!data) return <OverviewSkeleton />;
   if (data.pending?.length) {
     return <Notice tone="warn" title="ClosedLoop is not set up yet">Open the Setup tab and run setup. It creates the database tables, the CAPA project and the SOP space.</Notice>;
   }

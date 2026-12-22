@@ -13,7 +13,9 @@ import SetupTab from './SetupTab.jsx';
 import { SpotlightManager } from '@atlaskit/onboarding';
 import { TourButton, TourSteps, useTour } from './Tour.jsx';
 import Spinner from '@atlaskit/spinner';
-import { Button, Card, EmptyState, H1, Icon, Logo, P, Row, Small, Stack, dateText, errorText } from './ui.jsx';
+import {
+  Button, Card, EmptyState, H1, Icon, Loading, Logo, P, Row, Skeleton, SkeletonHead, Small, Stack, dateText, errorText,
+} from './ui.jsx';
 
 const TABS = [
   { id: 'overview', label: 'Overview', Component: OverviewTab },
@@ -58,6 +60,18 @@ function UpdatingDatabase() {
         </Stack>
       </Row>
     </Card>
+  );
+}
+
+/** Before the first answer about the app's state: a neutral page shape, so no spinner flashes before a tab's own placeholder. */
+function PageSkeleton() {
+  return (
+    <Loading>
+      <Stack gap="md">
+        <SkeletonHead />
+        <Card><Stack gap="sm"><Skeleton w="40%" h={14} /><Skeleton h={12} /><Skeleton w="70%" h={12} /></Stack></Card>
+      </Stack>
+    </Loading>
   );
 }
 
@@ -160,7 +174,7 @@ export default function App() {
           {TABS.map((t, i) => (
             <TabPanel key={t.id}>
               <div style={{ paddingTop: 24, width: '100%' }}>
-                {i === tab && (!stateLoaded ? <Spinner label="Loading" /> : updating ? <UpdatingDatabase /> : appState && !appState.setupDone && t.id !== 'setup' ? <SetupFirst go={go} /> : (
+                {i === tab && (!stateLoaded ? <PageSkeleton /> : updating ? <UpdatingDatabase /> : appState && !appState.setupDone && t.id !== 'setup' ? <SetupFirst go={go} /> : (
                   <t.Component key={t.id === 'demo' ? 'demo' : stamp} appState={appState} refreshAppState={refreshAppState} go={go} />
                 ))}
               </div>

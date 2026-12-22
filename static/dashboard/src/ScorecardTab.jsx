@@ -5,9 +5,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
-import Spinner from '@atlaskit/spinner';
 import {
-  Card, Columns, EmptyState, H2, H3, IssueLink, Notice, P, Row, Section, Small, Stack, dateText, errorText,
+  Card, Columns, EmptyState, H2, H3, IssueLink, Loading, Notice, P, Row, Section, Skeleton, SkeletonHead, Small, Stack, dateText, errorText,
 } from './ui.jsx';
 
 const HELD = 'var(--ds-background-success-bold, #22A06B)';
@@ -54,14 +53,37 @@ function KeyList({ keys, info }) {
   );
 }
 
-function Bar({ held, failed }) {
+function Bar({ held, failed, big }) {
   const total = held + failed;
   if (!total) return null;
   return (
-    <div className="cl-bar" role="img" aria-label={`${held} held, ${failed} failed`}>
+    <div className={`cl-bar${big ? ' lg' : ''}`} role="img" aria-label={`${held} held, ${failed} failed`}>
       {held > 0 && <span style={{ flex: `${(100 * held) / total} 0 0`, background: HELD }} />}
       {failed > 0 && <span style={{ flex: `${(100 * failed) / total} 0 0`, background: FAILED }} />}
     </div>
+  );
+}
+
+/** The scorecard's shape while it loads: the headline card, then a bar per root cause. */
+function ScorecardSkeleton() {
+  return (
+    <Loading label="Loading the scorecard">
+      <Stack gap="xxl">
+        <Card>
+          <Stack gap="md"><Skeleton w="45%" h={24} /><Skeleton h={12} r={6} /><Row gap="lg"><Skeleton w={64} h={12} /><Skeleton w={140} h={12} /></Row></Stack>
+        </Card>
+        <Stack gap="md">
+          <SkeletonHead />
+          <Card>
+            <Stack gap="lg">
+              {[0, 1, 2].map((i) => (
+                <Stack gap="sm" key={i}><Row between><Skeleton w={160} h={14} /><Skeleton w={96} h={12} /></Row><Skeleton h={8} r={4} /></Stack>
+              ))}
+            </Stack>
+          </Card>
+        </Stack>
+      </Stack>
+    </Loading>
   );
 }
 
@@ -77,7 +99,7 @@ export default function ScorecardTab({ go }) {
   const toggle = (id) => () => setOpen((o) => (o === id ? null : id));
 
   if (error) return <Notice tone="danger" title="Could not load the scorecard">{error}</Notice>;
-  if (!data) return <Spinner label="Loading" />;
+  if (!data) return <ScorecardSkeleton />;
   if (data.pending?.length) return <Notice tone="warn" title="ClosedLoop is not set up yet">Open the Setup tab and run setup.</Notice>;
   if (!data.capaCount) {
     return (
@@ -99,11 +121,11 @@ export default function ScorecardTab({ go }) {
     <Stack gap="xxl">
       <Card data-tour="scorecard">
         <Stack gap="md">
-          <H2>{data.sentence}</H2>
+          <H2 className="cl-headline">{data.sentence}</H2>
           {data.note && <P>{data.note}</P>}
           {total > 0 && (
             <>
-              <Bar held={data.held.count} failed={data.failed.count} />
+              <Bar big held={data.held.count} failed={data.failed.count} />
               <Row gap="lg" wrap>
                 <Small>
                   <Count n={data.held.count} keys={data.held.keys} info={info} tone="held" label="held" open={open === 'held'} onOpen={toggle('held')} /> held
@@ -127,8 +149,8 @@ export default function ScorecardTab({ go }) {
           <Card>
             <Stack gap="lg">
               {data.byCategory.map((r) => (
-                <Stack gap="xs" key={r.category}>
-                  <Row between wrap>
+                <Stack gap="sm" key={r.category} className="cl-cat">
+                  <Row between wrap gap="sm">
                     <P strong>{r.label}</P>
                     <Small>
                       <Count n={r.held.length} keys={r.held} info={info} tone="held" label="held" open={open === `h-${r.category}`} onOpen={toggle(`h-${r.category}`)} /> held

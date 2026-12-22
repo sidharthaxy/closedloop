@@ -132,13 +132,28 @@ export function Logo({ size = 44 }) {
   return (
     <div className="cl-logo" style={{ width: size, height: size, borderRadius: size * 0.27 }} aria-hidden="true">
       <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none">
-        <path d="M20 12a8 8 0 1 1-2.34-5.66" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
-        <path d="M20 4v4.5h-4.5" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="m8.5 12.2 2.4 2.4 4.6-4.8" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M20 12a8 8 0 1 1-2.34-5.66" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M20 4v4.5h-4.5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="m8.5 12.2 2.4 2.4 4.6-4.8" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </div>
   );
 }
+
+/** A grey placeholder bar while a tab loads: w and h in px or any CSS length. */
+export function Skeleton({ w = '100%', h = 12, r, style }) {
+  return <span className="cl-skel" style={{ width: w, height: h, borderRadius: r, ...style }} aria-hidden="true" />;
+}
+
+/** Wraps placeholders shaped like the content on its way; read as "Loading" by screen readers. */
+export function Loading({ label = 'Loading', className, children }) {
+  return <div className={cx('cl-loading', className)} role="status" aria-busy="true" aria-label={label}>{children}</div>;
+}
+
+/** Placeholder heading and line for a Section while it loads. */
+export const SkeletonHead = ({ sub = '60%' }) => (
+  <Stack gap="sm"><Skeleton w={220} h={16} /><Skeleton w={sub} h={12} style={{ maxWidth: 520 }} /></Stack>
+);
 
 export const fmt = (n) => (n === null || n === undefined ? '–' : Number(n).toLocaleString('en-US'));
 /** An error this page wrote for people (a file too big, a row to fix): errorText shows it as is. */
