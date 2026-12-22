@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { isoDate, nowUtc } from './importQueries.js';
 
 export {
-  loadStations, loadProduction, loadDefects, loadCapas, getCapa, updateCapa,
+  loadStations, loadProduction, loadDefects, loadCapas, getCapa, updateCapa, plantWeekly,
 } from './detectionQueries.js';
 
 const run = (query, params = []) => sql.prepare(query).bindParams(...params).execute();

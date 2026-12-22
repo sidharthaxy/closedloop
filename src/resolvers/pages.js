@@ -22,6 +22,7 @@ import {
   addDays, blameNote, capaPanel, daysBetween, defectLabel, demoCards, demoSteps, headline, overview, problemStage, rateChart, stationLabel,
   sliderOrigin, problemSentence, verdictBadge,
 } from '../lib/present.js';
+import { plantTrend } from '../lib/trend.js';
 
 const asOfNow = async () => (await getSimDate()) ?? todayUtc();
 const readJson = async (key) => {
@@ -62,15 +63,16 @@ export function definePageResolvers(resolver, { pendingMigrations }) {
     const pending = await pendingMigrations();
     if (pending.length) return { pending };
     const asOf = await asOfNow();
-    const [capas, verdicts, sopChanges, stations, demo] = await Promise.all([
-      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), vdb.loadStations(), vdb.demoLoaded(),
+    const [capas, verdicts, sopChanges, stations, demo, weekly] = await Promise.all([
+      vdb.loadCapas(), vdb.recentVerdicts(200), vdb.allSopChanges(), vdb.loadStations(), vdb.demoLoaded(), vdb.plantWeekly(asOf),
     ]);
     const view = overview({ capas, verdicts, sopChanges, asOf });
+    const trend = plantTrend({ rows: weekly, capas, asOf });
     const chart = await chartFor(capas.find((c) => c.issueKey === view.chartKey), asOf);
     // "Fixes that held" uses the scorecard's own count (M9), so the two never disagree.
     const score = scorecardView({ capas, verdicts: await adb.allVerdicts(), proposals: await adb.allProposals() });
     const fixes = { held: score.held.count, failed: score.failed.count, total: score.held.count + score.failed.count, note: score.note };
-    return { pending: [], ...view, fixes, chart, stationCount: stations.length, demo };
+    return { pending: [], ...view, fixes, chart, trend, stationCount: stations.length, demo };
   });
 
   /** Scorecard tab (M9): computed from the verdicts table each time; every number names its CAPAs. */

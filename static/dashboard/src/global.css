@@ -275,6 +275,24 @@ html.cl-in-panel, html.cl-in-panel body { background: var(--ds-surface, #FFF); }
   background: var(--ds-background-neutral-bold, #292A2E); color: var(--ds-text-inverse, #FFFFFF); padding: 4px 8px; border-radius: 6px;
 }
 
+/* Overview: plant-wide trend (PlantTrendCard.jsx) */
+.cl-trend { position: relative; }
+.cl-t-label { font-size: 11px; }
+.cl-t-line { fill: none; stroke-width: 1.5; stroke-opacity: 0.7; stroke-linejoin: round; stroke-linecap: round; }
+.cl-t-plant { fill: none; stroke: var(--ds-chart-brand, #1868DB); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.cl-t-mark { cursor: pointer; outline: none; }
+.cl-t-opened { fill: var(--ds-chart-danger-bold, #C9372C); stroke: var(--ds-surface-raised, #FFFFFF); stroke-width: 2; }
+.cl-t-fixed { fill: var(--ds-chart-success-bold, #6A9A23); stroke: var(--ds-surface-raised, #FFFFFF); stroke-width: 2; }
+.cl-t-ring { fill: none; stroke: var(--ds-border-focused, #388BFF); stroke-width: 2; }
+.cl-t-tip { top: -12px; white-space: normal; max-width: min(420px, 90%); z-index: 2; }
+.cl-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; line-height: 16px; color: var(--cl-subtle); }
+.cl-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.cl-legend-line { display: inline-block; width: 16px; height: 2px; border-radius: 1px; opacity: 0.8; }
+.cl-legend-line.plant { height: 3px; opacity: 1; background: var(--ds-chart-brand, #1868DB); }
+.cl-legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.cl-legend-dot.opened { background: var(--ds-chart-danger-bold, #C9372C); }
+.cl-legend-dot.fixed { background: var(--ds-chart-success-bold, #6A9A23); }
+
 /* M6: reject reason and the "Mark trained" list on the CAPA panel. */
 .cl-input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: var(--cl-radius-sm); font-size: 14px; line-height: 20px;
   color: var(--ds-text, #172B4D); background: var(--ds-background-input, #FFFFFF); border: 1px solid var(--ds-border-input, #8590A2); resize: vertical; }
