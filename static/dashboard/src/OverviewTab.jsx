@@ -4,7 +4,6 @@
 import React, { useEffect, useState } from 'react';
 import { invoke, router } from '@forge/bridge';
 import RateChart from './RateChart.jsx';
-import PlantTrendCard from './PlantTrendCard.jsx';
 import {
   Button, Card, EmptyState, H2, H3, Icon, LinkButton, Loading, Lozenge, Notice, P, Row, Section, Skeleton, SkeletonHead, Small, Stack, dateText, errorText,
 } from './ui.jsx';
@@ -114,7 +113,6 @@ function OverviewSkeleton() {
             ))}
           </div>
         </Stack>
-        <Card><Stack gap="md"><Skeleton w={280} h={14} /><Skeleton w="55%" h={10} /><Skeleton h={180} r={8} /></Stack></Card>
         <div className="cl-split">
           <Stack gap="md">
             <SkeletonHead sub={80} />
@@ -154,8 +152,6 @@ export default function OverviewTab({ go }) {
       <Section tour="stages" title="Where every problem stands" subtitle="Each problem moves left to right. It only closes when the data proves the fix held.">
         <Pipeline stages={data.stages} go={go} />
       </Section>
-
-      <PlantTrendCard trend={data.trend} />
 
       {empty ? (
         data.stationCount > 0 ? (

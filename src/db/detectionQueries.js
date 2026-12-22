@@ -64,24 +64,6 @@ export async function loadProduction(stationIds, from, to) {
   return out;
 }
 
-/**
- * Parts and defects per production line and week up to asOf, all stations, shifts and sources added
- * up, in one grouped read (the Overview's plant-wide trend): [{ week, line, parts, defects }]. The
- * line is its code (L2); a line with no code yet goes by its id.
- */
-export async function plantWeekly(asOf) {
-  const r = await run(
-    `SELECT COALESCE(l.code, s.line_id) AS line, p.week_start, SUM(p.parts) AS parts, SUM(p.defects) AS defects
-     FROM production_weekly p
-     JOIN stations s ON s.id = p.station_id
-     LEFT JOIN \`lines\` l ON l.id = s.line_id
-     WHERE p.week_start <= ?
-     GROUP BY s.line_id, l.code, p.week_start`,
-    [asOf],
-  );
-  return r.rows.map((x) => ({ week: date(x.week_start), line: x.line, parts: Number(x.parts), defects: Number(x.defects) }));
-}
-
 /** Defects per station, week, shift and code in [from, to], all sources added up. */
 export async function loadDefects(stationIds, from, to) {
   const out = [];
